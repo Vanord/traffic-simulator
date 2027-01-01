@@ -13,13 +13,14 @@ Under **Traffic** in the **City** tab:
 
 ![An area in Paris marked as a school](images/area.jpg)
 
-1. Press **Draw an area** and click the corners of the outline.
-2. Click the green dot, or press **Close outline**.
-3. Move the sliders for **Vehicles setting out from here** and **Vehicles coming here**.
+1. Press **Draw an area**. The menu on the map shows what the area can be, each in its own colour: a school, shops, homes and so on. Choose one, or leave it at **As on the map**.
+2. Click the corners of the outline.
+3. Click the green dot, or press **Close outline**.
+4. Move the sliders for **Vehicles setting out from here** and **Vehicles coming here**.
 
 Drag the blue corners later to change the shape.
 
-To try something that isn't there yet, choose a kind under **What is here**: a housing estate, offices or a factory, a school, shops or a supermarket, fast food, a restaurant or café, a pub or bar, or a hospital. The area then gets the typical traffic of such a place, at its size and at this time of day, in place of what the map shows there. You can also make [a kind of your own](Time-of-day#your-own-kinds-of-place), such as a stadium.
+To try something that isn't there yet, choose a kind in the menu on the map, before or after drawing, or under **What is here** in the panel: a housing estate, offices or a factory, a school, shops or a supermarket, fast food, a restaurant or café, a pub or bar, or a hospital. The area then gets the typical traffic of such a place, at its size and at this time of day, in place of what the map shows there. You can also make [a kind of your own](Time-of-day#your-own-kinds-of-place), such as a stadium.
 
 ## Traffic at the edge of the map
 

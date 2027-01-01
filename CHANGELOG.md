@@ -10,6 +10,7 @@ Finished changes that are not on the website yet.
 
 - **Crossings with lights for people on foot.** Put one anywhere along a street, drag it to move it, and watch people press the button and cross. You choose how long after the button the lights change, how long people have green, and how soon they can get green again. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
 - **A step for people on foot at junctions with lights**, added with one button. Every street with a light waits while people cross. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
+- **Choose what an area is right on the map.** Press **Draw an area** and pick a school, shops, homes or one of your own kinds of place from the coloured buttons before you draw. Click an area later to change it the same way. ([#26](https://github.com/Vanord/traffic-simulator/pull/26))
 
 ### Good to know
 
