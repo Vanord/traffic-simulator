@@ -1763,7 +1763,7 @@ async function speak() {
   if (k === 'en' && opt.lang in T.LANGS && opt.lang !== 'en') toast('That language did not load, so the page is in English.');
   for (const e of document.querySelectorAll('[data-tr]')) { e.dataset.en ??= e.textContent; e.textContent = tr(e.dataset.en); }
   for (const e of document.querySelectorAll('[data-tr-label]')) { e.dataset.enLabel ??= e.getAttribute('aria-label'); e.setAttribute('aria-label', tr(e.dataset.enLabel)); }
-  const box = $('lang'); box.replaceChildren(new Option(`${tr('Browser language')} (${T.LANGS[T.guess()]})`, 'auto'), ...Object.entries(T.LANGS).map(([k, l]) => new Option(l, k))); box.value = Object.hasOwn(T.LANGS, opt.lang) ? opt.lang : 'auto';
+  const box = $('lang'); box.replaceChildren(new Option(T.LANGS[T.guess()] + ' (auto)', 'auto'), ...Object.entries(T.LANGS).map(([k, l]) => new Option(l, k))); box.value = Object.hasOwn(T.LANGS, opt.lang) ? opt.lang : 'auto';
   // what was made in the other language
   tried = null; if (draft) draft.why = check(level, draft.plan, base); if (pave && pave.pts.length) paved();
   bar(); listMaps(); view.dirty = true; for (const n of view.names || []) n.w = undefined; if (sim) { render(); stats(); }
