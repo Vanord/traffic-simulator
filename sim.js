@@ -369,7 +369,7 @@ function reseat(old, fresh, plan) {
   const refs = o => Object.fromEntries(Object.entries(o).map(([l, list]) => [l, list.map(ref).filter(Boolean)]).filter(x => x[1].length)), out = {...plan, nodes: {}, roads: {}};
   for (const n in plan.nodes) {
     const e = {...plan.nodes[n]}, k = node(n); if (k < 0) continue;
-    if (e.stages) e.stages = e.stages.map(s => Object.fromEntries(Object.entries(s).map(([a, m]) => [arm(+a, +n), m]).filter(x => x[0] !== undefined)));
+    if (e.stages) e.stages = e.stages.map(s => Object.fromEntries(Object.entries(s).map(([a, m]) => [arm(+a, +n), Array.isArray(m) ? m.map(b => arm(+b, +n)).filter(b => b !== undefined) : m]).filter(x => x[0] !== undefined)));
     for (const f of ['signs', 'joins']) if (e[f]) { const q = {}; for (const a in e[f]) { const j = arm(+a, +n); if (j !== undefined) q[j] = f === 'joins' ? refs(e[f][a]) : e[f][a]; } e[f] = q; }
     out.nodes[k] = e;
   }
@@ -401,7 +401,7 @@ function reseat(old, fresh, plan) {
 //          because a roundabout or an extra lane adds nodes of its own.
 //   joins  link.joins.get(next)[lane] lists the lanes of the next link that this lane leads into.
 // A network is never changed after it is built. Every edit builds a new one, and Sim.adopt moves the vehicles over.
-// plan = {nodes: {id: {control, greens, split, stages: [{road: mask}],   steps of the lights: who has green in each, by arrow mask. greens: seconds for each step
+// plan = {nodes: {id: {control, greens, split, stages: [{road: 7 or [road, …]}],   steps of the lights: who has green in each, 7 for every way on, or the streets one may drive to. greens: seconds for each step
 //                      signs: {road: sign}, ring: {r, lanes},
 //                      joins: {arm: {lane: ['<link key>:<lane>', ...]}}}},      on a roundabout: the stretch after the arm with that street
 //         roads: {id: {lanes: [there, back], kmh, bus: [bool, bool], noLorry, arrows: {dir: [mask per lane]},
@@ -673,6 +673,7 @@ class Network {
       if (!l.out.length) l.out = all;                            // better a tight turn than a dead end
       const masks = l.road.arrows[l.dir];
       l.masks = masks && masks.length === l.n ? masks : null;
+      l.ways = l.out;                                            // every way on, also those that the plan closes with arrows
       l.possible = l.out.reduce((m, o) => m | this.heading(l, o), 0);
       if (l.masks) { const any = l.masks.reduce((x, y) => x | y, 0); l.out = l.out.filter(o => this.heading(l, o) & any); }
       // lanes that the plan connects by hand
@@ -684,11 +685,11 @@ class Network {
       });
       l.byHand = l.fixed.some(Boolean);
       l.usual = l.fixed.every(Boolean) ? [] : l.out;
-      if (l.byHand) { l.out = [...new Set([...l.usual, ...l.fixed.flatMap(f => f ? f.map(t => t.b) : [])])]; l.possible = l.out.reduce((m, o) => m | this.heading(l, o), l.possible); }
+      if (l.byHand) { l.out = [...new Set([...l.usual, ...l.fixed.flatMap(f => f ? f.map(t => t.b) : [])])]; l.possible = l.out.reduce((m, o) => m | this.heading(l, o), l.possible); l.ways = [...new Set([...l.ways, ...l.out])]; }
     }
     const into = this._into = () => { for (const l of this.links) l.into = []; for (const l of this.links) for (const o of l.out) o.into.push(l); };
     into();
-    for (const l of this.trapped()) if (!l.masks && !l.byHand) for (const o of this.nodes[l.to].out) if (o.road !== l.road && !l.out.includes(o)) l.out.push(o);
+    for (const l of this.trapped()) if (!l.masks && !l.byHand) for (const o of this.nodes[l.to].out) if (o.road !== l.road && !l.out.includes(o)) { l.out.push(o); if (!l.ways.includes(o)) l.ways = [...l.ways, o]; }
     into();
     for (const n of this.nodes) if (!n.gate && !n.dome && new Set([...n.in, ...n.out].map(l => l.road)).size < 3) for (const l of n.in) { l.sign = 'auto'; l.prio = l.rank; }      // a side street was closed: its signs go too
   }
@@ -794,8 +795,9 @@ class Network {
   leave(x, o) { if (o.out.includes(x)) return x; const on = this.onward(o); return on && this.lanesFor(x).get(on)?.some(Boolean) ? on : undefined; }
   // The exit that a vehicle on route r takes when it comes out of lane i of link l, if that lane is only for some exits. Otherwise null, and it may choose on the way round.
   exitOf(r, l, i = this.bestLane(r, l)) { return l.goes?.[i] && r.exit.get(l.base + i) || null; }
-  // Lights. They go through steps, and every step says who has green: n.steps = [{<road>: mask}], with the arrow masks of above, as in the
-  // plan. Without steps in the plan they are made here. n.phases: the links with a green in each step. l.post: the junction whose lights
+  // Lights. They go through steps, and every step says who has green: n.steps = [{<road>: 7 or [<road>, …]}], 7 for everybody from that
+  // street, a list for those on the way to these streets. A plan can also hold arrow masks, from before there were lists. They can't tell
+  // two ways on apart that bend to the same side, so greens() turns them into lists. Without steps in the plan they are made here. n.phases: the links with a green in each step. l.post: the junction whose lights
   // stop link l. l.green: for every way on, in which steps it is green. l.phase: the first of them, or -1 for a link without a light.
   _signals() {
     for (const n of this.nodes) { n.phases = []; n.steps = []; n.now = 0; n.next = null; n.clock = (n.id * 7.3) % 20; }
@@ -803,7 +805,7 @@ class Network {
       const ring = this.rings[n.id], lit = n.control ? n.control === 'lights' : n.signal;
       if (n.gate || n.ringNode || !(ring ? n.stages : lit)) continue;
       const ins = this.entries(n), here = new Set(ins.map(l => String(l.road.id)));
-      let steps = (n.stages || []).map(s => Object.fromEntries(Object.entries(s).filter(([r, m]) => m && here.has(r))));
+      let steps = (n.stages || []).map(s => Object.fromEntries(Object.entries(s).filter(([r, m]) => m && here.has(r)).map(([r, m]) => [r, ring ? 7 : this.greens(ins.find(l => l.road.id === +r), m)])));
       const own = steps.length > 1 && steps.some(s => Object.keys(s).length);
       if (!own) {
         if (ring) continue;
@@ -811,23 +813,31 @@ class Network {
         if (steps.length < 2) continue;
       }
       n.steps = steps;
-      const light = (l, go, ways) => { l.post = n; l.go = go; l.phase = go.indexOf(true); l.green = new Map(l.out.map(b => [b, ways(b)])); go.forEach((g, i) => { if (g) (n.phases[i] || (n.phases[i] = [])).push(l); }); };
+      const light = (l, go, ways) => { l.post = n; l.go = go; l.phase = go.indexOf(true); l.green = new Map(l.ways.map(b => [b, ways(b)])); go.forEach((g, i) => { if (g) (n.phases[i] || (n.phases[i] = [])).push(l); }); };
       n.phases = steps.map(() => []);
       for (const l of ins) {
         const mask = steps.map(s => s[l.road.id] || 0), go = mask.map(Boolean);
         if (!go.some(Boolean)) { if (own && !ring && this._roomy(l)) l.prio = -1; continue; }      // without a light it waits for those who have one
-        light(l, go, b => { const way = ring ? go : mask.map(m => (m & this.heading(l, b)) > 0); return way.some(Boolean) ? way : go; });      // a way without any green goes along with the rest
-        l.turnLights = !ring && new Set([...l.green.values()].map(String)).size > 1;
+        light(l, go, b => { const way = ring ? go : mask.map(m => m === 7 || !!m && m.includes(b.road.id)); return way.some(Boolean) ? way : go; });      // a way without any green goes along with the rest
+        l.turnLights = !ring && new Set(l.out.map(b => String(l.green.get(b)))).size > 1;
         // on a roundabout, whoever goes round waits while this street has green; those who leave here are in nobody's way
         const round = ring && this.nodes[l.to].in.find(o => o.road.ring !== undefined);
         if (round && go.every(Boolean)) this.error = this.error || `Traffic on the roundabout would never get past ${l.road.name || 'one of the streets'}. Take its green away in at least one step.`;
         else if (round) light(round, go.map(g => !g), b => b.road.ring !== undefined ? go.map(g => !g) : go.map(() => true));
       }
-      n.greens = n.greens && n.greens.length === steps.length ? n.greens.slice() : steps.map(s => this.usualGreen(s));
+      n.greens = n.greens && n.greens.length === steps.length ? n.greens.slice() : steps.map(s => this.usualGreen(n, s));
     }
   }
   // Seconds of green when nobody has chosen: short for steps with nothing but turns, or with no green at all.
-  usualGreen(s) { const m = Object.values(s); return !m.length ? 10 : m.some(x => x & 2 || x === 7) ? GREEN : 9; }
+  usualGreen(n, s) {
+    const ins = this.entries(n).filter(l => s[l.road.id]), on = (l, b) => this.heading(l, b) === 2 || ins.some(o => o.road === b.road && this.facing(o, l));
+    return !ins.length ? 10 : ins.some(l => s[l.road.id] === 7 || l.ways.some(b => s[l.road.id].includes(b.road.id) && on(l, b))) ? GREEN : 9;
+  }
+  // Who from link l has green, in the form of n.steps. m: an arrow mask, a list of streets, or a question about each way on.
+  greens(l, m) {
+    const ways = l.ways.filter(typeof m === 'function' ? m : Array.isArray(m) ? b => m.includes(b.road.id) : b => m & this.heading(l, b));
+    return m === 7 || ways.length === l.ways.length ? 7 : ways.map(b => b.road.id);
+  }
   // The links that lead into junction n from outside, also when it is a roundabout.
   entries(n) { const g = this.rings[n.id]; return g ? g.links.flatMap(o => this.nodes[o.to].in.filter(l => l.road.ring === undefined)) : n.in; }
   // A short stretch between two junctions gets no light of its own unless somebody asks for it, so that it stays clear.
@@ -848,10 +858,12 @@ class Network {
         if (best >= 0) group.push(...todo.splice(best, 1));
       }
       const all = m => Object.fromEntries(group.map(l => [l.road.id, m(l)]).filter(x => x[1]));
-      if (how !== 'turns' || group.length < 2 || !group.some(l => l.possible & mid)) { out.push(all(() => 7)); continue; }
-      const first = all(l => l.possible & mid ? l.possible & ~mid && 7 & ~mid : 7);      // where the other side has no such turn, the whole approach may go
+      // where a street bends, the way to the street on the other side is no turn, even if the angle looks like one
+      const over = l => b => this.heading(l, b) === mid && !group.some(o => o.road === b.road), turns = l => l.ways.some(over(l));
+      if (how !== 'turns' || group.length < 2 || !group.some(turns)) { out.push(all(() => 7)); continue; }
+      const first = all(l => l.ways.every(over(l)) ? 0 : this.greens(l, b => !over(l)(b)));      // where the other side has no such turn, the whole approach may go
       if (Object.keys(first).length) out.push(first);
-      out.push(all(l => l.possible & mid ? group.some(o => o !== l && o.possible & mid) ? mid : 7 : 0));
+      out.push(all(l => turns(l) ? group.some(o => o !== l && turns(o)) ? this.greens(l, over(l)) : 7 : 0));
     }
     if (out.length === 1 && fill) out.push({});
     return out;

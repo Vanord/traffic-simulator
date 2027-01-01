@@ -7,7 +7,7 @@ Click any junction on the map to change it. Streets that arrive there get a lett
 | Type | How it works |
 | --- | --- |
 | **Give way** | No lights. Traffic from the smaller streets waits for the bigger ones, unless you put up other signs. |
-| **Lights** | Streets take turns. See [[Traffic lights|Traffic-lights]]. |
+| **Lights** | Streets take turns. See [Traffic lights](Traffic-lights). |
 | **Mini roundabout** | A painted circle that everybody drives round. Real ones suit slow streets with one lane each way. |
 | **Roundabout** | A real island. Traffic already going round has priority. |
 

@@ -671,7 +671,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   for (const n in plan.nodes || {}) {
     const e = JSON.parse(JSON.stringify(plan.nodes[n])), k = node(+n); let ok = k >= 0;
     for (const f of ['signs', 'joins']) if (e[f]) { const q = {}; for (const a in e[f]) { const r = road(+a), v = f === 'joins' ? lanes(e[f][a]) : e[f][a]; if (!r || !v) ok = false; else q[r[0]] = v; } e[f] = q; }
-    if (e.stages) e.stages = e.stages.map(s => { const q = {}; for (const a in s) { const r = road(+a); if (!r) ok = false; else q[r[0]] = s[a]; } return q; });
+    if (e.stages) e.stages = e.stages.map(s => { const q = {}; for (const a in s) { const r = road(+a), v = Array.isArray(s[a]) ? s[a].map(b => road(+b)?.[0]) : s[a]; if (!r || Array.isArray(v) && v.includes(undefined)) ok = false; else q[r[0]] = v; } return q; });
     items.push(ok ? ['nodes', k, e] : null);
   }
   for (const i in plan.roads || {}) {
@@ -699,7 +699,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
 // these instead of the map, so that the plan finds its streets on a fresh copy. Junctions: {number: [x, y]}. Streets: {number: [both ends, middle, length]}.
 function marksOf(level, plan) {
   const N = new Set(Object.keys(plan.nodes || {})), R = new Set(Object.keys(plan.roads || {})), n = {}, r = {}, R0 = v => Math.round(v) || 0;
-  for (const e of Object.values(plan.nodes || {})) for (const o of [e.signs, e.joins, ...(e.stages || [])]) for (const a in o) R.add(a);      // everything that names a street
+  for (const e of Object.values(plan.nodes || {})) for (const o of [e.signs, e.joins, ...(e.stages || [])]) for (const a in o) { R.add(a); if (Array.isArray(o[a])) o[a].forEach(b => R.add(String(b))); }      // everything that names a street
   for (const e of Object.values(plan.roads || {})) for (const L of Object.values(e.exits || {})) Object.values(L).flat().forEach(a => R.add(String(a)));
   const text = JSON.stringify([plan.nodes, plan.roads]); for (const m of text.matchAll(/"r(\d+)[<>]:\d"/g)) R.add(m[1]); for (const m of text.matchAll(/"o(\d+):(\d+)>:\d"/g)) { N.add(m[1]); R.add(m[2]); }
   for (const k of N) if (level.nodes[k]) n[k] = [level.nodes[k].x, level.nodes[k].y].map(R0);
