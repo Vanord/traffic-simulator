@@ -280,7 +280,7 @@ class View {
     }
     if (extra.areas) this.outlines(g, extra.areas, extra.pen);
     if (extra.route) this.route(g, extra.route);
-    this.marks(g, extra); this.labels(g); this.apply(g); if (extra.joins) this.curves(g, extra.joins);
+    this.marks(g, extra); this.labels(g); this.apply(g); if (extra.place) this.place(g, extra.place); if (extra.joins) this.curves(g, extra.joins);
     const a = this.rect.slice(0, 2), b = this.rect.slice(2), big = Math.max(1, 1.5 / z);
     if (!this.city) for (const l of net.links) {
       if (!this.sees(l.road.box)) continue;
@@ -414,6 +414,11 @@ class View {
     for (const t of J.to) { if (J.active && (t.b.road === J.active.l.road || t.b.from !== J.active.l.to)) continue; dot(t.p, J.over === t ? 1.35 : J.active ? 1.1 : .75, J.over === t ? '#fff' : '#14181c', '#fff'); }
     for (const f of J.from) { g.globalAlpha = J.active && J.active !== f ? .4 : 1; dot(f.p, J.active === f || J.hover === f ? 1.35 : 1, f.color, '#fff'); }
     g.globalAlpha = 1;
+  }
+  // A green square round a part of the map, in metres. Seen from far away it keeps a size one can find.
+  place(g, [x0, y0, x1, y1]) {
+    const px = 1 / this.cam.z, w = Math.max(x1 - x0, 44 * px), h = Math.max(y1 - y0, 44 * px), at = [(x0 + x1 - w) / 2, (y0 + y1 - h) / 2, w, h];
+    g.fillStyle = '#1e9e4a38'; g.fillRect(...at); g.strokeStyle = '#fff'; g.lineWidth = 7 * px; g.strokeRect(...at); g.strokeStyle = '#1e9e4a'; g.lineWidth = 4 * px; g.strokeRect(...at);
   }
   // What the pointer is over, what is chosen, and streets the plan closes.
   marks(g, extra) {

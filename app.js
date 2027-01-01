@@ -24,6 +24,8 @@ let result = null, tried = null, busy = null, load = 0;
 const cities = {}, SIZES = [[12, 'Small, 24 m'], [16, 'Medium, 32 m'], [22, 'Large, 44 m'], [30, 'Very large, 60 m']];
 const settings = () => ({time: T.TIMES[opt.time] ? opt.time : 'midday', volume: opt.volume, accidents: opt.accidents, areas: plan.areas || NONE, day: dayNow(), kinds: plan.kinds || null, from: sim ? sim.demand.clock / 3600 : 6, pace: 60 / opt.pace}), NONE = [];
 let pave = null, brush = null, sub = null;                         // a road being drawn, a sign to put up, the open part of the menu on the map
+// tab: which half of the home panel is open, 'city' or 'plan'. places: what changes() gave when the panel was written. spot: the key of the place the pointer is on in that list.
+let tab = 'city', places = [], spot = null, spotWait;
 let overZone = null, pen = null, knob = null;                     // an area being drawn, a corner being moved
 // Steps of the sliders for an area.
 const STEPS = [0, .25, .5, .75, 1, 1.5, 2, 3, 4, 6, 10];
@@ -107,19 +109,18 @@ function control(p, n, kind, extra) { const e = node(p, n);
 const SIDES = () => net.side < 0 ? [['kerb', 'left'], ['mid', 'right']] : [['mid', 'left'], ['kerb', 'right']];
 const extraOf = (i, d, side) => plan.roads[i]?.extra?.[d]?.[side] || 0;
 const mouthOf = (i, d) => { const l = net.along(i, d).at(-1); return l ? l.road.trim[1 - d] + (net.rings[level.roads[i][d ? 'a' : 'b']]?.r || 0) : 8; };
-function setExtra(i, d, side, len) {              // len: metres from the middle of the junction, below 0 to take a lane away, 0 for as it was
+const setExtra = (i, d, side, len) => edit(p => putExtra(p, i, d, side, len));
+function putExtra(p, i, d, side, len) {           // len: metres from the middle of the junction, below 0 to take a lane away, 0 for as it was
   const kerb = side === 'kerb', by = Math.sign(len) - Math.sign(extraOf(i, d, side));
-  return edit(p => {
-    const e = road(p, i); e.extra = {...e.extra, [d]: {...e.extra?.[d], [side]: Math.round(len)}};
-    let n = net.along(i, d).at(-1)?.n || 1;
-    for (let k = 0; k < Math.abs(by); k++) {     // the lanes beside it keep their directions
-      const at = kerb ? 0 : n - 1, more = by > 0;
-      if (e.arrows?.[d]) { const m = e.arrows[d].slice(); if (more) m.splice(kerb ? 0 : n, 0, m[at]); else m.splice(at, 1); e.arrows = {...e.arrows, [d]: m}; }
-      if (e.joins?.[d]) { const J = {}; for (const l in e.joins[d]) if (more || +l !== at) J[+l + (kerb ? more ? 1 : -1 : 0)] = e.joins[d][l]; e.joins = {...e.joins, [d]: J}; }
-      if (e.first?.[d]) e.first = {...e.first, [d]: e.first[d].filter(l => more || l !== at).map(l => l + (kerb ? more ? 1 : -1 : 0))};
-      n += more ? 1 : -1;
-    }
-  });
+  const e = road(p, i); e.extra = {...e.extra, [d]: {...e.extra?.[d], [side]: Math.round(len)}};
+  let n = net.along(i, d).at(-1)?.n || 1;
+  for (let k = 0; k < Math.abs(by); k++) {     // the lanes beside it keep their directions
+    const at = kerb ? 0 : n - 1, more = by > 0;
+    if (e.arrows?.[d]) { const m = e.arrows[d].slice(); if (more) m.splice(kerb ? 0 : n, 0, m[at]); else m.splice(at, 1); e.arrows = {...e.arrows, [d]: m}; }
+    if (e.joins?.[d]) { const J = {}; for (const l in e.joins[d]) if (more || +l !== at) J[+l + (kerb ? more ? 1 : -1 : 0)] = e.joins[d][l]; e.joins = {...e.joins, [d]: J}; }
+    if (e.first?.[d]) e.first = {...e.first, [d]: e.first[d].filter(l => more || l !== at).map(l => l + (kerb ? more ? 1 : -1 : 0))};
+    n += more ? 1 : -1;
+  }
 }
 const roomFor = (i, d) => { const r = level.roads[i], ring = n => ringOf(plan, n) && kindOf(n) === 'ring' ? ringOf(plan, n).r + 6 : 8, L = T.lengths(r.pts).pop(); return level.nodes[r[d ? 'a' : 'b']].gate ? [1, 0] : [ring(d ? r.a : r.b) + 14, Math.min(L - (level.nodes[r[d ? 'b' : 'a']].gate ? 8 : ring(d ? r.b : r.a)) - 16, 200)]; };
 function extraHtml(i, d) {
@@ -127,23 +128,54 @@ function extraHtml(i, d) {
   return SIDES().map(([side, name]) => { const v = extraOf(i, d, side); return `<div class="row"><span>On the ${name}: ${v > 0 ? 'lane added' : v ? 'lane removed' : 'no change'}</span>${step('extra', v ? (v > 0 ? '+' : '−') + Math.round(Math.abs(v) - mouthOf(i, d)) : '0', ' m', `data-r="${i}" data-d="${d}" data-side="${side}"`, `lane on the ${name} before the junction`)}</div>`; }).join('');
 }
 
-// The plan in words, one entry for each junction or street.
+// The plan in words, place by place: a junction, a street or a drawn road. Lanes just before a junction belong to that junction.
+// box: the part of the map it covers, in metres. items: the changes there, one by one. drop takes a change out of a copy of the plan.
+// Taking a drawn road away shifts numbers, so that one is marked with gone and goes through rebuilt().
 function changes() {
-  const out = [];
-  for (const n in plan.nodes) {
-    const e = plan.nodes[n], t = [];
-    if (e.control === 'ring') t.push(`roundabout, ${e.ring.r * 2} m wide${e.ring.lanes > 1 ? ', two lanes' : ''}`); else if (e.control === 'lights') t.push('traffic lights'); else if (e.control === 'mini') t.push('mini roundabout'); else if (e.control === 'priority') t.push('no lights');
-    if (e.split) t.push('one approach at a time'); if (e.greens) t.push('green times ' + e.greens.join(', ') + ' s'); if (e.signs) t.push('priority signs'); if (e.joins) t.push('lane choices');
-    out.push({kind: 'node', id: +n, name: nodeName(+n), text: t.join(', ')});
+  const all = new Map();
+  const place = (key, make) => { if (!all.has(key)) all.set(key, {key, items: [], ...make()}); return all.get(key); };
+  const atNode = n => place('node' + n, () => { const c = level.nodes[n], g = net.rings[n], r = g ? g.r + g.half + 6 : 22; return {kind: 'node', id: n, name: nodeName(n), box: [c.x - r, c.y - r, c.x + r, c.y + r]}; });
+  const around = L => { const P = L.flatMap(i => level.roads[i].pts), X = P.map(q => q[0]), Y = P.map(q => q[1]); return [Math.min(...X) - 8, Math.min(...Y) - 8, Math.max(...X) + 8, Math.max(...Y) + 8]; };
+  // A drawn road can cut a street in pieces. They stay one place here, and the same change on two pieces counts once.
+  const atRoad = i => {
+    const r = level.roads[i], own = r.built !== undefined, k = r.root ?? i;
+    return place('road' + k, () => ({kind: own ? 'built' : 'road', id: own ? r.built : i, name: roadName(i), box: around(level.roads.map((_, j) => j).filter(j => (level.roads[j].root ?? j) === k && (own || plan.roads[j])))}));
+  };
+  const add = (to, text, drop) => { const same = to.kind !== 'node' && to.items.find(x => x.text === text && x.drop); if (same) { const first = same.drop; same.drop = p => { first(p); drop(p); }; } else to.items.push({text, drop}); };
+  for (const b of plan.built || []) { const i = pieceOf(b.id); if (i >= 0) atRoad(i).items.push({text: `New ${T.BUILD[b.type].label.toLowerCase()}${b.over ? ' on a bridge' : ''}, ${far(T.lengths(T.shape(b.pts)).pop())}`, gone: b.id}); }
+  for (const key in plan.nodes) {
+    const n = +key, e = plan.nodes[n], to = atNode(n), today = todayKind(n);
+    // Green times need control to be 'lights', also where lights are there today. Then the lights are no change of their own, and go with the last thing that needs them.
+    const spare = p => { const q = node(p, n); if (q.control === today && !q.ring && !q.greens && !q.split) delete q.control; };
+    const type = {ring: () => `Roundabout, ${e.ring.r * 2} m wide${e.ring.lanes > 1 ? ', two lanes' : ''}`, lights: () => 'Traffic lights', mini: () => 'Mini roundabout', priority: () => 'No lights'}[e.control];
+    if (type && (e.control !== today || e.ring || !e.split && !e.greens && !e.signs && !e.joins)) add(to, type(), p => { control(p, n, today); delete node(p, n).joins; });
+    if (e.split) add(to, 'Lights for one approach at a time', p => { const q = node(p, n); delete q.split; delete q.greens; spare(p); });
+    if (e.greens) add(to, `Green times ${e.greens.join(', ')} s`, p => { delete node(p, n).greens; spare(p); });
+    for (const i in e.signs) add(to, `${{main: 'Main road', yield: 'Give way', stop: 'Stop'}[e.signs[i]]} sign on ${roadName(i)}`, p => { const q = node(p, n); if (q.signs) { delete q.signs[i]; if (!Object.keys(q.signs).length) { delete q.signs; spare(p); } } });
+    if (e.joins) add(to, 'Lanes inside the roundabout', p => { delete node(p, n).joins; });
   }
-  for (const i in plan.roads) {
-    const e = plan.roads[i], t = [];
-    if (e.lanes) t.push(!e.lanes[0] && !e.lanes[1] ? 'closed' : !e.lanes[1] ? `one-way ${bound(i, 0).toLowerCase()}, ${lanes(e.lanes[0])}` : !e.lanes[0] ? `one-way ${bound(i, 1).toLowerCase()}, ${lanes(e.lanes[1])}` : `${e.lanes[0]} + ${e.lanes[1]} lanes`);
-    if (e.kmh) t.push(`${shown(e.kmh)} ${unit()}`); if (e.bus) t.push('bus lane'); if (e.noLorry) t.push('no lorries'); if (e.extra) { const v = Object.values(e.extra).flatMap(x => Object.values(x)); if (v.some(x => x > 0)) t.push('extra lane before the junction'); if (v.some(x => x < 0)) t.push('one lane fewer before the junction'); }; if (e.arrows || e.joins) t.push('lane directions'); if (e.first) t.push('lane for the first exit only');
-    out.push({kind: 'road', id: +i, name: roadName(i), text: t.join(', ')});
+  for (const key in plan.roads) {
+    const i = +key, e = plan.roads[i], r = level.roads[i], to = (text, drop) => add(atRoad(i), text, drop);
+    if (e.lanes) to(!e.lanes[0] && !e.lanes[1] ? 'Closed' : !e.lanes[1] ? `One-way ${bound(i, 0).toLowerCase()}, ${lanes(e.lanes[0])}` : !e.lanes[0] ? `One-way ${bound(i, 1).toLowerCase()}, ${lanes(e.lanes[1])}` : `${e.lanes[0]} + ${e.lanes[1]} lanes`, p => {
+      const q = road(p, i); delete q.lanes;
+      for (const d of [0, 1]) if (r.lanes[d] !== e.lanes[d]) { for (const k of ['arrows', 'joins', 'first']) if (q[k]) delete q[k][d]; if (q.bus && r.lanes[d] < 2) q.bus[d] = false; }      // they were made for another number of lanes
+    });
+    if (e.kmh) to(`Speed limit ${shown(e.kmh)} ${unit()}`, p => { delete road(p, i).kmh; });
+    if (e.bus) to('Bus lane', p => { delete road(p, i).bus; });
+    if (e.noLorry) to('No lorries', p => { delete road(p, i).noLorry; });
+    for (const d of [0, 1]) {
+      const n = d ? r.a : r.b, end = (text, drop) => add(atNode(n), `${text} on ${roadName(i)}, ${bound(i, d).toLowerCase()}`, drop);
+      for (const [side, name] of SIDES()) { const v = e.extra?.[d]?.[side]; if (v) end(v > 0 ? `Extra lane on the ${name}` : `One lane fewer on the ${name}`, p => putExtra(p, i, d, side, 0)); }
+      if (e.arrows?.[d] || e.joins?.[d]) end('Lane directions', p => { const q = road(p, i); for (const k of ['arrows', 'joins']) if (q[k]) delete q[k][d]; });
+      if (e.first?.[d]) end('Lane for the first exit only', p => { const q = road(p, i); if (q.first) delete q.first[d]; });
+    }
   }
-  for (const b of plan.built || []) out.push({kind: 'built', id: b.id, name: b.name, text: `new ${T.BUILD[b.type].label.toLowerCase()}${b.over ? ' on a bridge' : ''}, ${far(T.lengths(T.shape(b.pts)).pop())}`});
-  return out;
+  return [...all.values()].filter(x => x.items.length);
+}
+// Takes these changes out of the plan.
+function dropItems(items) {
+  const own = items.find(x => x.gone !== undefined);
+  return own ? rebuilt(L => L.filter(x => x.id !== own.gone)) : edit(p => items.forEach(x => x.drop(p)));
 }
 const lanes = n => n + (n === 1 ? ' lane' : ' lanes');
 
@@ -314,20 +346,19 @@ const pickOne = (id, items, now, more = '') => `<select id="${id}" ${more}>${ite
 function render() {
   if (!sim) return;
   const keep = panel.scrollTop, focus = document.activeElement && panel.contains(document.activeElement) ? [...panel.querySelectorAll('button,select,input')].indexOf(document.activeElement) : -1;
-  panel.innerHTML = busy ? busyHtml() : screen === 'result' ? resultHtml() : screen === 'import' ? importHtml() : screen === 'zone' ? zoneHtml() : screen === 'day' ? dayHtml() : pave ? paveHtml() : brush ? brushHtml() : pen ? penHtml() : sel ? sel.area !== undefined ? areaHtml(sel.area) : sel.car ? carHtml(sel.car) : sel.node !== undefined ? nodeHtml(sel.node) : roadHtml(sel.road) : homeHtml();
-  panel.scrollTop = keep;
+  places = changes();
+  panel.innerHTML = busy ? busyHtml() : screen === 'result' ? resultHtml() : screen === 'import' ? importHtml() : screen === 'zone' ? zoneHtml() : screen === 'day' ? dayHtml() : pave ? paveHtml() : brush ? brushHtml() : pen ? penHtml() : sel ? sel.area !== undefined ? areaHtml(sel.area) : sel.car ? carHtml(sel.car) : sel.node !== undefined ? nodeHtml(sel.node) : roadHtml(sel.road) : tab === 'plan' ? planHtml() : homeHtml();
+  panel.scrollTop = keep; spot = null; if (planOpen()) point(placeAt(panel.querySelector('[data-at]:hover')));
   if (focus >= 0) panel.querySelectorAll('button,select,input')[focus]?.focus({preventScroll: true});
   if (!sel && !pen && !pave && !brush && !busy && screen === 'home') { jams(); aims(); }
   menu();
 }
 function busyHtml() { if (busy.plain) return `<h2>${busy.title}</h2><p class="soft">${busy.plain}</p><progress max="1" ${busy.value === undefined ? '' : `value="${busy.value}"`}></progress>${busy.quits ? '<p style="margin-top:14px"><button data-do="stop">Cancel</button></p>' : ''}`; return `<h2>${busy.title}</h2><p class="soft">Running the same trips through each layout, ${busy.note}.</p><progress id="bar" max="1" value="0"></progress><p style="margin-top:14px"><button data-do="stop">Cancel</button></p>`; }
 function homeHtml() {
-  const c = changes(), K = LOOK[view.dark ? 'dark' : 'light'];
-  return `<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? 'Import a map, or manage my maps' : 'Import my own map'}</button>${mine[opt.city] ? `<div class="pair" style="margin-bottom:14px"><button data-do="again" data-v="${esc(opt.city)}">Import this map again</button><button data-do="dropmap" data-v="${esc(opt.city)}">Remove this map</button></div>${view.free?.length ? `<p class="soft">Click a grey zone round the map to add it with all its streets.${level.zoned?.have.length > 1 ? '' : ' That way a map can grow to about 12 km across.'}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">Remove the zone added last</button>` : ''}` : ''}<h2>Where it jams now</h2><ul class="list" id="jams"></ul>
+  const K = LOOK[view.dark ? 'dark' : 'light'];
+  return `${tabsHtml()}<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? 'Import a map, or manage my maps' : 'Import my own map'}</button>${mine[opt.city] ? `<div class="pair" style="margin-bottom:14px"><button data-do="again" data-v="${esc(opt.city)}">Import this map again</button><button data-do="dropmap" data-v="${esc(opt.city)}">Remove this map</button></div>${view.free?.length ? `<p class="soft">Click a grey zone round the map to add it with all its streets.${level.zoned?.have.length > 1 ? '' : ' That way a map can grow to about 12 km across.'}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">Remove the zone added last</button>` : ''}` : ''}<h2>Where it jams now</h2><ul class="list" id="jams"></ul>
   <p class="soft" style="margin-top:10px">Click any junction or street on the map to change it.</p>
   <h3>New roads</h3><p class="soft">Draw a local road, a link to a car park or a highway, straight or curved.</p><button class="full" data-do="newroad">Draw a new road</button>
-  <h3>Your plan</h3>${c.length ? `<ul class="list">${c.map(x => `<li class="row" style="margin:0"><button class="jam" data-do="go" data-k="${x.kind}" data-v="${x.id}"><b>${esc(x.name)}</b><br><span class="soft">${esc(x.text)}</span></button><button data-do="drop" data-k="${x.kind}" data-v="${x.id}" aria-label="Remove the change at ${esc(x.name)}">Remove</button></li>`).join('')}</ul>` : '<p class="soft">No changes yet. This is the street layout on the map today.</p>'}
-  <p style="margin-top:12px"><button class="main" data-do="test" ${c.length ? '' : 'disabled'}>Test my plan against today</button></p>${c.length ? '<button data-do="clear" class="full">Remove all changes</button>' : ''}
   ${timeHtml()}
   <h3>Traffic from one area</h3><p class="soft">Draw round a housing estate, a shopping street or any other part of the map, then raise or lower its traffic. You can also mark it as a school, shops, homes and so on.</p>
   ${plan.areas ? `<ul class="list" style="margin-bottom:10px">${plan.areas.map((a, i) => `<li><button class="jam" data-do="go" data-k="area" data-v="${i}"><b>${esc(a.name)}</b><br><span class="soft">${percent(a.out)} setting out, ${percent(a.in)} arriving</span></button></li>`).join('')}</ul>` : ''}<button class="full" data-do="draw">Draw an area</button>
@@ -336,9 +367,33 @@ function homeHtml() {
   <label for="volume" class="row"><span>Amount of traffic</span><b id="vol">${Math.round(opt.volume * 100)}%</b></label><input type="range" id="volume" min="0.4" max="2" step="0.1" value="${opt.volume}">
   <div class="row"><label for="accidents">Breakdowns and crashes</label>${pickOne('accidents', [['off', 'Off'], ['rare', 'Rare'], ['often', 'Often']], opt.accidents)}</div>
   <p class="soft">${level.notes?.length ? esc(level.notes.join(' ')) + ' ' : ''}Streets, lights and bus lines come from OpenStreetMap. The amount of traffic, light timings and some lane counts are estimates, and there are no pedestrians, cyclists or parked cars. So read results as better or worse, not as a forecast.</p>
-  <details><summary>Save or load a plan</summary><p class="soft">Your plan is kept in this browser. Copy the text to keep it elsewhere or send it to someone.</p><textarea id="code" aria-label="Plan as text">${esc(JSON.stringify({city: opt.city, ...plan}))}</textarea><div class="row"><button data-do="copy">Copy</button><button data-do="paste">Load this text</button></div></details>
   <details><summary>Map colours</summary><div class="key">${Object.entries(USES).map(([k, l]) => `<span><i style="background:${K[k]}"></i>${l}</span>`).join('')}</div></details>`;
 }
+// The two halves of the home panel. The number of changes shows on the tab, so that nobody has to look for them.
+function tabsHtml() { const n = places.reduce((s, x) => s + x.items.length, 0); return seg('tab', [['city', 'City'], ['plan', `My plan${n ? ` (${n})` : ''}`]], tab, 'tabs'); }
+const planOpen = () => tab === 'plan' && screen === 'home' && !sel && !pen && !pave && !brush && !busy;
+// Every change on its own line. A place with more than one gets a heading. data-at ties a place to its square on the map.
+function planHtml() {
+  const many = n => n + (n === 1 ? ' change' : ' changes');
+  const group = x => `<li class="group" data-at="${x.key}"><div class="row"><button class="jam" data-do="go" data-k="${x.kind}" data-v="${x.id}"><b>${esc(x.name)}</b><br><span class="soft">${many(x.items.length)}</span></button><button data-do="drop" data-v="${x.key}" aria-label="Remove all changes at ${esc(x.name)}">Remove all</button></div><ul class="list">${x.items.map((c, i) => `<li class="row"><span>${esc(c.text)}</span><button data-do="drop" data-v="${x.key}" data-i="${i}" aria-label="Remove: ${esc(c.text)}, at ${esc(x.name)}">Remove</button></li>`).join('')}</ul></li>`;
+  const single = x => `<li class="row" data-at="${x.key}"><button class="jam" data-do="go" data-k="${x.kind}" data-v="${x.id}"><b>${esc(x.name)}</b><br><span class="soft">${esc(x.items[0].text)}</span></button><button data-do="drop" data-v="${x.key}" aria-label="Remove the change at ${esc(x.name)}">Remove</button></li>`;
+  return `${tabsHtml()}<h2>My plan</h2>${places.length ? `<p class="soft">Point at a place to see it on the map in a green square. Click it to go there.</p><ul class="list">${places.map(x => x.items.length > 1 ? group(x) : single(x)).join('')}</ul>` : '<p class="soft">No changes yet. This is the street layout on the map today. Click any junction or street on the map to change it.</p>'}
+  <p style="margin-top:14px"><button class="main" data-do="test" ${places.length ? '' : 'disabled'}>Test my plan against today</button></p>${places.length ? '<button data-do="clear" class="full">Remove all changes</button>' : ''}
+  <details><summary>Save or load a plan</summary><p class="soft">Your plan is kept in this browser. Copy the text to keep it elsewhere or send it to someone.</p><textarea id="code" aria-label="Plan as text">${esc(JSON.stringify({city: opt.city, ...plan}))}</textarea><div class="row"><button data-do="copy">Copy</button><button data-do="paste">Load this text</button></div></details>`;
+}
+// Marks the place under the pointer, or the one that has the keyboard focus. When it is out of sight, the map moves there after a moment.
+function point(key) {
+  if (key === spot) return; spot = key; clearTimeout(spotWait);
+  const b = places.find(x => x.key === key)?.box; if (!b) return;
+  spotWait = setTimeout(() => {
+    if (spot !== key || !planOpen()) return;
+    const p = view.screen(b.slice(0, 2)), q = view.screen(b.slice(2)), edge = 30;
+    if (p[0] < edge || p[1] < edge || q[0] > view.w - edge || q[1] > view.h - edge) glide((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.min(view.cam.z, (view.w - 2 * edge) / (b[2] - b[0]), (view.h - 2 * edge) / (b[3] - b[1])));
+  }, 250);
+}
+const placeAt = e => e?.closest?.('[data-at]')?.dataset.at ?? null;
+panel.addEventListener('pointerover', e => point(placeAt(e.target))); panel.addEventListener('pointerleave', () => point(null));
+panel.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) point(placeAt(e.target)); }); panel.addEventListener('focusout', () => { if (!panel.matches(':hover')) point(null); });
 const percent = v => Math.round(v * 100) + '%';
 const bars = (o, unit) => { const all = Object.entries(o).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), m = all[0]?.[1] || 1; return all.length ? `<div class="aims">${all.map(([k, v]) => `<div><i style="background:${T.WHY[k].color}"></i><span>${T.WHY[k].label}</span><u><s style="width:${v / m * 100}%;background:${T.WHY[k].color}"></s></u><b>${unit(v)}</b></div>`).join('')}</div>` : '<p class="soft">Nobody right now.</p>'; };
 function aims() {
@@ -598,7 +653,8 @@ const press = ev => {                             // also used by the menu on th
     draw: () => { pave = null; brush = null; pen = {pts: [], at: null}; sel = null; joins = null; hover = null; panel.scrollTop = 0; stage.style.cursor = 'crosshair'; render(); },
     shut: shutPen, unpen: () => { pen.pts.pop(); render(); }, nopen: () => { pen = null; render(); },
     noarea: () => edit(p => { p.areas.splice(sel.area, 1); }),
-    drop: () => b.dataset.k === 'built' ? rebuilt(L => L.filter(x => x.id !== +v)) : edit(p => { delete p[b.dataset.k + 's'][v]; }),
+    tab: () => { tab = v; panel.scrollTop = 0; render(); },
+    drop: () => { const x = places.find(x => x.key === v); if (x) dropItems(b.dataset.i ? [x.items[b.dataset.i]] : x.items); },
     clear: () => edit(p => { p.nodes = {}; p.roads = {}; delete p.built; }),
     import: showImport, fetchmap: getMap, openmap: () => open(v), dropmap: () => dropMap(v, b), again: () => again(v), dropzone: () => dropZone(), getzones: () => getZones(), savemaps: () => saveMaps(), savemap: () => saveMaps(opt.city),
     test, stop: () => busy.stop(), try: () => tryAll(n),
@@ -1075,7 +1131,7 @@ async function open(city) {
   if (cities[city].big) await new Promise(r => setTimeout(r, 40));   // let the message appear first
   if (turn !== load) return;
   opt.city = city; $('city').value = city; map = level = cities[city]; level.units = level.units || (level.at ? T.unitsAt(...level.at) : 'kmh'); base = new T.Network(level, null); base.pairs = base.gatePairs();
-  sim = null; undo = []; redo = []; sel = null; pen = null; pave = null; brush = null; sub = null; knob = null; result = null; screen = 'home';
+  sim = null; undo = []; redo = []; sel = null; pen = null; pave = null; brush = null; sub = null; knob = null; result = null; screen = 'home'; tab = 'city';
   let p = cleanPlan(store.get('ctl-plan-' + city) || {}); if (T.check(level, p, base)) p = blank();
   view.setLevel(level); view.setZones(growth()); use(p); saveOpt();
   sim = new T.Sim(net, new T.Demand(base, 1, settings()));
@@ -1118,7 +1174,7 @@ function frame(t) {
   const areas = (plan.areas || []).map((a, i) => ({pts: knob && sel?.area === i ? knob.pts : a.pts, sel: sel?.area === i, kind: plan.kinds?.[a.kind] ? 'own' : a.kind}));
   const plates = (tags || []).concat((plan.areas || []).map((a, i) => { const X = areas[i].pts.map(p => p[0]), Y = areas[i].pts; return {text: `${a.name}: ${a.out === a.in ? percent(a.out) : percent(a.out) + ' out, ' + percent(a.in) + ' in'}`, at: [[(Math.min(...X) + Math.max(...X)) / 2, Math.min(...Y.map(p => p[1])) - 16 / view.cam.z]]}; }));
   if (sel?.car && sel.way && alive(sel.car)) { const c = sel.car; sel.way.pts[0] = sim.pose(c, running && !busy ? c.v * acc : 0).slice(0, 2); if (sel.last !== c.link || (tick === 0)) { sel.last = c.link; sel.way = wayOf(c); } }
-  view.frame(sim, acc, {zone: overZone, areas, pen, pave: busy ? null : pave, signs: opt.signs !== false && screen !== 'result', dye: opt.dye, car: sel?.car, route: sel?.car ? sel.way : null, sel: sel?.area !== undefined || sel?.car ? null : sel, hover: pen ? null : hover, tags: plates, joins, delta: screen === 'result' && result ? result.delta : null});
+  view.frame(sim, acc, {zone: overZone, areas, pen, pave: busy ? null : pave, signs: opt.signs !== false && screen !== 'result', dye: opt.dye, car: sel?.car, route: sel?.car ? sel.way : null, sel: sel?.area !== undefined || sel?.car ? null : sel, hover: pen ? null : hover, tags: plates, joins, place: spot && planOpen() ? places.find(x => x.key === spot)?.box : null, delta: screen === 'result' && result ? result.delta : null});
 }
 
 // ---- maps of one's own ----
