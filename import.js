@@ -623,6 +623,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   for (const n in plan.nodes || {}) {
     const e = JSON.parse(JSON.stringify(plan.nodes[n])), k = node(+n); let ok = k >= 0;
     for (const f of ['signs', 'joins']) if (e[f]) { const q = {}; for (const a in e[f]) { const r = road(+a), v = f === 'joins' ? lanes(e[f][a]) : e[f][a]; if (!r || !v) ok = false; else q[r[0]] = v; } e[f] = q; }
+    if (e.stages) e.stages = e.stages.map(s => { const q = {}; for (const a in s) { const r = road(+a); if (!r) ok = false; else q[r[0]] = s[a]; } return q; });
     items.push(ok ? ['nodes', k, e] : null);
   }
   for (const i in plan.roads || {}) {

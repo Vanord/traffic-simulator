@@ -356,6 +356,7 @@ function reseat(old, fresh, plan) {
   const refs = o => Object.fromEntries(Object.entries(o).map(([l, list]) => [l, list.map(ref).filter(Boolean)]).filter(x => x[1].length)), out = {...plan, nodes: {}, roads: {}};
   for (const n in plan.nodes) {
     const e = {...plan.nodes[n]}, k = node(n); if (k < 0) continue;
+    if (e.stages) e.stages = e.stages.map(s => Object.fromEntries(Object.entries(s).map(([a, m]) => [arm(+a, +n), m]).filter(x => x[0] !== undefined)));
     for (const f of ['signs', 'joins']) if (e[f]) { const q = {}; for (const a in e[f]) { const j = arm(+a, +n); if (j !== undefined) q[j] = f === 'joins' ? refs(e[f][a]) : e[f][a]; } e[f] = q; }
     out.nodes[k] = e;
   }
@@ -386,7 +387,8 @@ function reseat(old, fresh, plan) {
 //          because a roundabout or an extra lane adds nodes of its own.
 //   joins  link.joins.get(next)[lane] lists the lanes of the next link that this lane leads into.
 // A network is never changed after it is built. Every edit builds a new one, and Sim.adopt moves the vehicles over.
-// plan = {nodes: {id: {control, greens, split, signs: {road: sign}, ring: {r, lanes},
+// plan = {nodes: {id: {control, greens, split, stages: [{road: mask}],   steps of the lights: who has green in each, by arrow mask. greens: seconds for each step
+//                      signs: {road: sign}, ring: {r, lanes},
 //                      joins: {arm: {lane: ['<link key>:<lane>', ...]}}}},      on a roundabout: the stretch after the arm with that street
 //         roads: {id: {lanes: [there, back], kmh, bus: [bool, bool], noLorry, arrows: {dir: [mask per lane]},
 //                      bumps: [m, ...],                        speed bumps across the whole street, m metres along its points
@@ -595,7 +597,7 @@ class Network {
     const n = r.lanes[d], other = r.lanes[1 - d], mid = d ? r.mid.slice().reverse() : r.mid;
     const l = {id: this.links.length, key: r.keys ? r.keys[d] : r.key + (d ? '<' : '>'), road: r, ext: r.ext ? r.ext[d] : {kerb: 0, mid: 0}, s0: (r.span ? r.span[d] : 0) + r.trim[d], abs: (r.at?.[d] || 0) + (r.span ? r.span[d] : 0) + r.trim[d], dir: d, from: d ? r.b : r.a, to: d ? r.a : r.b, n,
       speed: clamp(r.kmh, 10, 120) / 3.6, rank: r.ring !== undefined ? 10 : RANKS[r.cls] ?? 1, level: r.level, lanes: [], out: [], into: [],
-      length: lengths(mid).pop(), bus: r.bus[d] && n > 1, noLorry: r.noLorry, phase: -1, loss: 0, flow: 1, count: 0, sumLoss: 0, sumRun: 0};
+      length: lengths(mid).pop(), bus: r.bus[d] && n > 1, noLorry: r.noLorry, phase: -1, post: null, turnLights: false, loss: 0, flow: 1, count: 0, sumLoss: 0, sumRun: 0};
     for (let i = 0; i < n; i++) {                                // lane 0 is next to the kerb
       const off = (n + other - 1) / 2 - i, p = offsetLine(mid, off * LANE * this.side), c = lengths(p);
       l.lanes.push({pts: p, cum: c, len: c[c.length - 1], cars: [], used: 0, last: null});
@@ -767,34 +769,80 @@ class Network {
   }
   // Does a vehicle that follows route r come out of link l in a lane for the first exit only?
   quitting(r, l) { return !!l.first?.[this.bestLane(r, l)]; }
-  // Groups the approaches of every junction with lights into phases. Opposite approaches share a green unless the plan splits them.
+  // Lights. They go through steps, and every step says who has green: n.steps = [{<road>: mask}], with the arrow masks of above, as in the
+  // plan. Without steps in the plan they are made here. n.phases: the links with a green in each step. l.post: the junction whose lights
+  // stop link l. l.green: for every way on, in which steps it is green. l.phase: the first of them, or -1 for a link without a light.
   _signals() {
+    for (const n of this.nodes) { n.phases = []; n.steps = []; n.now = 0; n.next = null; n.clock = (n.id * 7.3) % 20; }
     for (const n of this.nodes) {
-      n.phases = []; n.now = 0; n.clock = (n.id * 7.3) % 20;
-      const lit = n.control ? n.control === 'lights' : n.signal;
-      if (n.gate || n.ringNode || !lit) continue;
-      // a short stretch between two junctions gets no light of its own, so that it stays clear
-      let todo = n.in.filter(l => l.length > SHORT || this.nodes[l.from].gate || this.nodes[l.from].widen);
-      if (todo.length < 2) todo = n.in.slice();
-      while (todo.length) {
-        const a = todo.shift(), group = [a];
-        if (!n.split) {
-          let best = -1, low = -.7;
-          todo.forEach((b, i) => { const d = dot(a.end, b.end); if (d < low) { low = d; best = i; } });
-          if (best >= 0) group.push(...todo.splice(best, 1));
-        }
-        n.phases.push(group);
+      const ring = this.rings[n.id], lit = n.control ? n.control === 'lights' : n.signal;
+      if (n.gate || n.ringNode || !(ring ? n.stages : lit)) continue;
+      const ins = this.entries(n), here = new Set(ins.map(l => String(l.road.id)));
+      let steps = (n.stages || []).map(s => Object.fromEntries(Object.entries(s).filter(([r, m]) => m && here.has(r))));
+      const own = steps.length > 1 && steps.some(s => Object.keys(s).length);
+      if (!own) {
+        if (ring) continue;
+        steps = this.stepsFor(this.usuallyLit(n), n.split ? 'split' : 'pairs', !!n.control);
+        if (steps.length < 2) continue;
       }
-      if (n.phases.length < 2) { n.phases = []; continue; }
-      n.greens = n.greens && n.greens.length === n.phases.length ? n.greens.slice() : n.phases.map(() => GREEN);
-      n.phases.forEach((g, i) => g.forEach(l => { l.phase = i; }));
+      n.steps = steps;
+      const light = (l, go, ways) => { l.post = n; l.go = go; l.phase = go.indexOf(true); l.green = new Map(l.out.map(b => [b, ways(b)])); go.forEach((g, i) => { if (g) (n.phases[i] || (n.phases[i] = [])).push(l); }); };
+      n.phases = steps.map(() => []);
+      for (const l of ins) {
+        const mask = steps.map(s => s[l.road.id] || 0), go = mask.map(Boolean);
+        if (!go.some(Boolean)) { if (own && !ring && this._roomy(l)) l.prio = -1; continue; }      // without a light it waits for those who have one
+        light(l, go, b => { const way = ring ? go : mask.map(m => (m & this.heading(l, b)) > 0); return way.some(Boolean) ? way : go; });      // a way without any green goes along with the rest
+        l.turnLights = !ring && new Set([...l.green.values()].map(String)).size > 1;
+        // on a roundabout, whoever goes round waits while this street has green; those who leave here are in nobody's way
+        const round = ring && this.nodes[l.to].in.find(o => o.road.ring !== undefined);
+        if (round && go.every(Boolean)) this.error = this.error || `Traffic on the roundabout would never get past ${l.road.name || 'one of the streets'}. Take its green away in at least one step.`;
+        else if (round) light(round, go.map(g => !g), b => b.road.ring !== undefined ? go.map(g => !g) : go.map(() => true));
+      }
+      n.greens = n.greens && n.greens.length === steps.length ? n.greens.slice() : steps.map(s => this.usualGreen(s));
     }
   }
-  // What the driver on link l sees.
-  light(l) {                                                     // 0 red, 1 amber, 2 green
+  // Seconds of green when nobody has chosen: short for steps with nothing but turns, or with no green at all.
+  usualGreen(s) { const m = Object.values(s); return !m.length ? 10 : m.some(x => x & 2 || x === 7) ? GREEN : 9; }
+  // The links that lead into junction n from outside, also when it is a roundabout.
+  entries(n) { const g = this.rings[n.id]; return g ? g.links.flatMap(o => this.nodes[o.to].in.filter(l => l.road.ring === undefined)) : n.in; }
+  // A short stretch between two junctions gets no light of its own unless somebody asks for it, so that it stays clear.
+  usuallyLit(n) { const all = this.entries(n), some = all.filter(l => this._roomy(l)); return this.rings[n.id] || some.length < 2 ? all : some; }
+  _roomy(l) { return l.length > SHORT || !!this.nodes[l.from].gate || !!this.nodes[l.from].widen; }
+  // Do these two links come from opposite sides?
+  facing(a, b) { return dot(a.end, b.end) < -.7; }
+  // Ready-made steps for these links. how: 'pairs' opposite approaches together, 'split' one approach at a time, 'turns' like pairs, but
+  // turns that cross oncoming traffic wait for a step of their own. fill: where these links have nobody to take turns with, add a step
+  // without green, so that the light stops them now and then.
+  stepsFor(links, how, fill = true) {
+    const todo = links.slice(), out = [], mid = this.side < 0 ? 4 : 1;
+    while (todo.length) {
+      const a = todo.shift(), group = [a];
+      if (how !== 'split') {
+        let best = -1, low = -.7;
+        todo.forEach((b, i) => { const d = dot(a.end, b.end); if (d < low) { low = d; best = i; } });
+        if (best >= 0) group.push(...todo.splice(best, 1));
+      }
+      const all = m => Object.fromEntries(group.map(l => [l.road.id, m(l)]).filter(x => x[1]));
+      if (how !== 'turns' || group.length < 2 || !group.some(l => l.possible & mid)) { out.push(all(() => 7)); continue; }
+      const first = all(l => l.possible & mid ? l.possible & ~mid && 7 & ~mid : 7);      // where the other side has no such turn, the whole approach may go
+      if (Object.keys(first).length) out.push(first);
+      out.push(all(l => l.possible & mid ? group.some(o => o !== l && o.possible & mid) ? mid : 7 : 0));
+    }
+    if (out.length === 1 && fill) out.push({});
+    return out;
+  }
+  // Steps in which traffic from two approaches that don't face each other crosses: [[step, road, road]]. Nobody crashes here, but real lights don't allow it.
+  clashes(n) {
+    const out = []; if (this.rings[n.id]) return out;
+    const ways = (l, i) => l.out.filter(b => l.green.get(b)[i] && this.turnAngle(l, b) > -.6);
+    n.phases.forEach((g, i) => g.forEach((a, k) => { for (const b of g.slice(k + 1)) if (!this.facing(a, b) && ways(a, i).some(x => ways(b, i).some(y => this.clearAfter(this.turn(a, 0, x, 0), false, this.turn(b, 0, y, 0), false) >= 0))) out.push([i, a.road.id, b.road.id]); }));
+    return out;
+  }
+  // What the driver on link l sees who wants to go on to link b. Without b: the best light that anybody on l has.
+  light(l, b) {                                                  // 0 red, 1 amber, 2 green
     if (l.phase < 0) return 2;
-    const n = this.nodes[l.to], into = n.clock - n.greens[l.phase];
-    return n.now !== l.phase || into >= AMBER ? 0 : into < 0 ? 2 : 1;
+    const n = l.post, way = b && l.green.get(b) || l.go, into = n.clock - n.greens[n.now];
+    return !way[n.now] ? 0 : into < 0 || way[n.next ?? (n.now + 1) % way.length] ? 2 : into < AMBER ? 1 : 0;      // no amber when the next step is green too
   }
   // The path across a junction from lane i of link a to lane j of link b. Made when first needed, then kept.
   // rank decides who goes first where there are no lights: higher goes before lower.
@@ -807,7 +855,7 @@ class Network {
     for (let k = 0; k <= 10; k++) { const t = k / 10, u = 1 - t; pts.push([0, 1].map(x => u * u * u * p0[x] + 3 * u * u * t * p1[x] + 3 * u * t * t * p2[x] + t * t * t * p3[x])); }
     const ang = this.turnAngle(a, b), dome = this.nodes[a.to].dome && this._round(a, i, b, p0, p3), line = dome ? dome.pts : pts, cum = lengths(line);
     t = {id: this.turns.size, a, i, b, j, pts: line, cum, length: Math.max(cum[cum.length - 1], .5), bent: Math.abs(ang) > .6 || !!dome, swing: Math.abs(ang) > .6, sweep: dome ? dome.sweep : 0, clear: new Map(),
-      rank: (a.phase >= 0 ? 0 : a.prio * 2) + (ang > .6 ? 0 : 1)};
+      rank: (a.phase >= 0 ? 0 : a.prio * 2) + (ang > .6 ? 0 : a.phase >= 0 && ang < -.6 ? .5 : 1)};
     this.turns.set(key, t);
     return t;
   }
@@ -947,7 +995,7 @@ function ringFits(level, id, ring) {
   return !new Network({...level, map: undefined, bus_lines: [], nodes: [...used.keys()].map(n => ({...nodes[n], gate: n !== id})), roads: keep.map(r => ({...r, a: used.get(r.a), b: used.get(r.b)}))}, null).badRings.length;
 }
 // The control of a junction: what the plan says, or else what is there today.
-const pickEdit = (e, ring, mini) => ({control: ring ? 'ring' : mini ? 'mini' : undefined, ring, signs: {}, ...(e ? {greens: e.greens, split: e.split, signs: e.signs || {}, joins: e.joins, ...(e.control ? {control: e.control, ring: e.ring || ring} : {})} : {})});   // ring: a roundabout that is there today
+const pickEdit = (e, ring, mini) => ({control: ring ? 'ring' : mini ? 'mini' : undefined, ring, signs: {}, ...(e ? {greens: e.greens, split: e.split, stages: e.stages, signs: e.signs || {}, joins: e.joins, ...(e.control ? {control: e.control, ring: e.ring || ring} : {})} : {})});   // ring: a roundabout that is there today
 
 // Every edit goes through here before it is used. level may be the map itself or the one with drawn roads in it. base is the network without a plan: what could be reached today must stay reachable.
 // Can everybody still get everywhere? Returns a reason why not, or null.
@@ -1175,7 +1223,8 @@ class Sim {
     this.now += DT;
     for (const n of net.nodes) if (n.phases.length) {
       n.clock += DT;
-      if (n.clock >= n.greens[n.now] + AMBER + ALL_RED) { n.clock = 0; n.now = (n.now + 1) % n.phases.length; }
+      if (n.next === null && n.clock >= n.greens[n.now]) n.next = this._nextStep(n);
+      if (n.clock >= n.greens[n.now] + AMBER + ALL_RED) { n.clock = 0; n.now = n.next; n.next = null; }
     }
     const second = Math.floor(this.now) !== Math.floor(this.now - DT);
     if (second) { this._skipEmptyGreens(); this._measure(); this._accidents(); }
@@ -1381,9 +1430,9 @@ class Sim {
   }
   // May the first car in a lane start to cross the junction?
   _ask(c, l, d) {
-    const net = this.net, lamp = net.light(l), last = lamp === 1 && c.wait > 4 && d < 3;
+    const net = this.net, lamp = net.light(l, c.next), last = lamp === 1 && c.wait > 4 && d < 3;
     if (lamp === 0 || lamp === 1 && c.v * c.v / 8 < d && !last) return;
-    if (c.v < .5) { c.wait += DT; if (d < 3) c.halted = true; if (c.wait > 45 && c.wait % 15 < DT && !c.line) this._otherWay(c, l); }
+    if (c.v < .5) { c.wait += DT; if (d < 3) c.halted = true; if (c.wait > 45 && c.wait % 15 < DT && !c.line) { this._otherWay(c, l); if (net.light(l, c.next) !== 2) return; } }
     if (l.sign === 'stop' && l.phase < 0 && !c.halted) return;
     this._plan(c);
     const to = c.next;
@@ -1426,10 +1475,10 @@ class Sim {
   _mustYield(c, l, t, long, polite) {
     const net = this.net, mini = net.nodes[l.to].dome, bearing = k => { const n = net.nodes[l.to], p = k.lanes[0].pts, q = p[p.length - 1]; return Math.atan2(q[1] - n.y, q[0] - n.x); };
     for (const f of net.nodes[l.to].in) {
-      if (f === l || net.light(f) !== 2) continue;
+      if (f === l) continue;
       for (let i = 0; i < f.n; i++) {
         const o = f.lanes[i].cars[0];
-        if (!o || !o.next || o.granted || o.frozen) continue;
+        if (!o || !o.next || o.granted || o.frozen || net.light(f, o.next) !== 2) continue;
         const d = f.lanes[i].len - o.pos;
         if (d > Math.max(o.v, 2) * (mini ? 2 : 3)) continue;
         const u = net.turn(f, i, o.next, o.nextLane), stuck = o.wait > FAIR && o.wait > c.wait && d < 3 && l.road.ring === undefined;   // on a roundabout nobody stops to let others in, or all would stand
@@ -1450,10 +1499,22 @@ class Sim {
       if (cost[o.base + j] < Infinity && this._room(o, j, c)) { c.next = o; return; }
     }
   }
-  // A green that nobody uses ends early when somebody waits at another light.
+  // Is somebody near who has green in step i of the lights at n?
+  _wanted(n, i) {
+    const near = (k, d) => k.cars.length && k.len - k.cars[0].pos < d && k.cars[0], goes = (l, b) => !b || (l.green.get(b) || l.go)[i];
+    return n.phases[i].some(l => l.lanes.some(k => { const c = near(k, 35); return c && goes(l, c.next); }) || l.road.ext && l.length < 35 &&
+      l.into.some(a => a.road.id === l.road.id && a.lanes.some(k => { const c = near(k, 35 - l.length); return c && goes(l, c.next === l && this._hop(c, l, c.nextLane)); })));
+  }
+  // A green that nobody uses ends early when somebody waits at another light. A step in which everybody waits always lasts its time.
   _skipEmptyGreens() {
-    for (const n of this.net.nodes) if (n.phases.length && n.clock >= MIN_GREEN && n.clock < n.greens[n.now] && !wanted(n.phases[n.now]) && n.phases.some((g, i) => i !== n.now && wanted(g)))
+    for (const n of this.net.nodes) if (n.phases.length && n.clock >= MIN_GREEN && n.clock < n.greens[n.now] && n.phases[n.now].length && !this._wanted(n, n.now) && n.phases.some((g, i) => i !== n.now && this._wanted(n, i)))
       n.clock = n.greens[n.now];
+  }
+  // The step after this one. Steps that nobody waits for are left out.
+  _nextStep(n) {
+    const N = n.phases.length;
+    for (let k = 1; k < N; k++) { const i = (n.now + k) % N; if (!n.phases[i].length || this._wanted(n, i)) return i; }
+    return (n.now + 1) % N;
   }
   _measure() {
     this.stuck = 0;
@@ -1493,7 +1554,7 @@ class Sim {
     const slide = (i, a, b) => same(a) ? i : clamp(i - a.ext.kerb + b.ext.kerb, 0, b.n - 1);
     cars.sort((a, b) => b.link.abs + b.pos - a.link.abs - a.pos);
     for (const l of old.links) { const t = net.byKey.get(l.key); if (t && t.road.root === l.road.root) { t.travel = l.travel; t.loss = l.loss; t.flow = l.flow; t.sumLoss = l.sumLoss; t.sumRun = l.sumRun; } }
-    for (const n of net.nodes) { const o = old.nodes[n.id]; if (o && spot(n, o) && !n.ringNode && o.phases.length === n.phases.length) { n.now = o.now; n.clock = o.clock; } }
+    for (const n of net.nodes) { const o = old.nodes[n.id]; if (o && spot(n, o) && !n.ringNode && o.phases.length === n.phases.length) { n.now = o.now; n.clock = o.clock; n.next = o.next; } }
     for (const b of net.buses) { const o = old.buses.find(o => o.index === b.index); if (o) b.due = o.due; }
     this._read(net); this.count = 0;
     for (const c of cars) {
@@ -1552,9 +1613,6 @@ class Sim {
     return sample(p.pts, p.cum, p.len + s);
   }
 }
-// Is somebody waiting for this phase, or about to arrive?
-const wanted = g => g.some(l => l.lanes.some(k => k.cars.length && k.len - k.cars[0].pos < 35) || l.road.ext && l.length < 35 && l.into.some(a => a.road.id === l.road.id && a.lanes.some(k => k.cars.length && k.len - k.cars[0].pos < 35 - l.length)));
-
 // This is what "Test my plan" runs, many times with different seeds, in workers.
 // One measured run: five minutes to fill the streets, then the minutes that count. Without minutes it runs the whole of settings.day,
 // from settings.from round to the same hour, and also returns hours: for every hour the vehicles held up on average and the most that were stuck.

@@ -28,6 +28,7 @@ node tests/days.js - data/london.json
 node tests/built.js data/london.json
 node tests/posts.js data/london.json
 node tests/whole.js data/london.json
+node tests/lights.js data/london.json
 node tests/twins.js data/london.json
 ```
 
