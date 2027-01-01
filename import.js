@@ -1,10 +1,14 @@
 // Turns a raw OpenStreetMap file into a map the simulator can use. No page needed: it also runs in Node.
 (function (T) {
 'use strict';
+// Streets for cars, from big to small, and the usual speed (km/h) where the map gives none.
 const DRIVE = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street'];
 const SPEED = {motorway: 90, trunk: 70, primary: 50, secondary: 50, tertiary: 50, unclassified: 40, residential: 30, living_street: 20};
+// All in metres. MERGE: junctions closer than this become one. SIGNAL: how far a light may stand from its junction. KINK: bends smaller than
+// this are straightened. CORNER: radius of a real corner. MAX, MIN: size of a map.
 const MERGE = 20, SIGNAL = 45, KINK = 3.5, CORNER = 18, MAX = 10500, MIN = 300, BIG = 2500;    // wider than BIG: no buildings, land use instead
 const {dist, unit, lengths, sample, pointSeg, clamp} = T;
+// plen: length of a line. mid: its middle. near: distance from a point to a line.
 const plen = p => lengths(p).pop();
 const mid = p => sample(p, lengths(p), plen(p) / 2);
 const near = (p, line) => { let d = Infinity; for (let i = 1; i < line.length; i++) d = Math.min(d, pointSeg(p, line[i - 1], line[i])); return d; };
@@ -17,6 +21,7 @@ const project = (p, line) => {            // metres along the line of its neares
   }
   return at;
 };
+// Is point p inside an outline?
 const inside = (p, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) if (poly[i][1] > p[1] !== poly[j][1] > p[1] && p[0] < (poly[j][0] - poly[i][0]) * (p[1] - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]) c = !c; return c; };
 // things sorted into squares, so that a map with thousands of streets needs no long searches
 function grid(items, pts, cell = 80) {
@@ -30,8 +35,10 @@ function grid(items, pts, cell = 80) {
   });
   return p => { const x = Math.floor(p[0] / cell), y = Math.floor(p[1] / cell), out = new Set(); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const it of m.get(key(x + i, y + j)) || []) out.add(it); return [...out]; };
 }
+// Area in square metres, whichever way round the outline runs.
 const area = p => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return Math.abs(a) / 2; };
 const centreOf = p => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
+// Leaves out points that lie within tol of the line (Douglas-Peucker). simplifyRing does it for a closed outline.
 function simplify(p, tol) {
   if (p.length < 3) return p;
   let far = 0, k = 0;
@@ -39,6 +46,7 @@ function simplify(p, tol) {
   return far <= tol ? [p[0], p[p.length - 1]] : [...simplify(p.slice(0, k + 1), tol).slice(0, -1), ...simplify(p.slice(k), tol)];
 }
 const simplifyRing = (p, tol) => { const k = p.length >> 1; return [...simplify(p.slice(0, k + 1), tol).slice(0, -1), ...simplify([...p.slice(k), p[0]], tol).slice(0, -1)]; };
+// The part of an outline inside a box (Sutherland-Hodgman).
 function clipPoly(p, [x0, y0, x1, y1]) {
   for (const [axis, lim, sign] of [[0, x0, 1], [0, x1, -1], [1, y0, 1], [1, y1, -1]]) {
     const out = [];
@@ -73,6 +81,8 @@ function clipLine(p, boxes) {
 
 // ---- reading the file ----
 const decode = s => s.replace(/&(#x?[\da-f]+|\w+);/gi, (m, k) => k[0] === '#' ? String.fromCodePoint(k[1] === 'x' ? parseInt(k.slice(2), 16) : +k.slice(1)) : {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'"}[k] ?? m);
+// Reads .osm XML or Overpass JSON into nodes, ways and relations by id. The XML is read with a regular expression because workers
+// have no DOMParser and big files would take far too much memory as a document.
 function read(text) {
   const nodes = new Map(), ways = new Map(), rels = []; let box = null;
   if (/^\s*\{/.test(text)) {
@@ -133,6 +143,7 @@ function faulty(text) {
   if (!/<\/osm>\s*$/.test(text.slice(-200))) return 'That file stops half way, so the download was not finished.';
   return /k=["']highway["']/.test(text) ? null : 'That file has no streets in it.';
 }
+// The frame [west, south, east, north] that a file says it covers.
 const boxOf = text => { const m = /<bounds\s[^>]*>/.exec(text.slice(0, 5000)), g = k => m && +(new RegExp(`${k}=["']([^"']+)`).exec(m[0]) || [])[1]; const b = m && ['minlon', 'minlat', 'maxlon', 'maxlat'].map(g); return b && b.every(isFinite) ? b : null; };
 
 // Rough frames of the countries that drive on the left; the person can overrule it.
@@ -140,6 +151,10 @@ const LEFT = [[-11, 49.8, 1.9, 61], [32, 34.4, 34.7, 35.8], [14.1, 35.7, 14.7, 3
   [112, -48, 180, -10], [141, -12, 156, 0], [11, -35, 41, -17], [21.9, -27, 41, -8], [29, -12, 42, 4.6], [-78.6, 17.6, -76, 18.6], [-62, 10, -59.4, 14.2]];
 const guessSide = (lon, lat) => LEFT.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51) && !(lon < 105.7 && lon > 102.2 && lat > 10 && lat < 14.5) && !(lon > 124 && lon < 129.7 && lat > 34.8) ? 'left' : 'right';
 
+// From a map file to a level. text: one file or a list of files side by side. want: {side, name, detail, zones}.
+// The steps: streets become edges between junctions; dead ends go; junctions that lie close together become one; lights and mini
+// roundabouts are matched to junctions; streets are straightened and divided roads joined; then come buildings, places and bus lines.
+// Ids of edges start with g at the edge of the map (gates) and with n at a node of the file.
 function importOsm(text, want = {}) {
   const raw = Array.isArray(text) ? readAll(text) : read(text), notes = [], zones0 = want.zones;     // zones0: {at: [lat, lon] of the first zone, size, have: [[column, row]]}
   const [W, S, E, N] = raw.box, cx = zones0 ? zones0.at[1] : (W + E) / 2, cy = zones0 ? zones0.at[0] : (S + N) / 2, kx = 111320 * Math.cos(cy * Math.PI / 180), ky = 110574;
@@ -152,14 +167,18 @@ function importOsm(text, want = {}) {
   const flat = big && !(zones0 && zones0.size < 1500);           // flat: land use instead of buildings. Small zones keep their buildings
   const WANTED = mainOnly ? DRIVE.slice(0, 5) : DRIVE;
   if (mainOnly) notes.push('Only main streets are on this map, so side streets carry no traffic.');
+  // Metres from the middle of the map, x to the east and y to the south.
   const P = n => n.p || (n.p = [(n.lon - cx) * kx, (cy - n.lat) * ky]);
+  // The unit of speed: what most signs on the map use, or else what the country uses.
   const signs = [...raw.ways.values()].filter(w => w.tags.highway && /^\d/.test(w.tags.maxspeed || '')).map(w => /mph/.test(w.tags.maxspeed)), miles = signs.length ? signs.filter(Boolean).length * 2 > signs.length : T.unitsAt(cy, cx) === 'mph';
   const within = (p, m = 0) => boxes.some(b => p[0] > b[0] - m && p[0] < b[2] + m && p[1] > b[1] - m && p[1] < b[3] + m);
   const line = w => w.refs.map(r => raw.nodes.get(r)).filter(Boolean).map(P);
 
   // ---- streets as edges between junctions ----
   let edges = [], gates = 0; const decor = [], pos = new Map(), isGate = n => n[0] === 'g';
+  // The class of a street that cars may use, or null.
   const roadway = w => { const t = w.tags, c = (t.highway || '').replace('_link', ''); return WANTED.includes(c) && t.area !== 'yes' && !['no', 'private'].includes(t.motor_vehicle || t.vehicle || t.access) ? c : null; };
+  // uses: how many streets meet at a node of the file. Where it is 2 or more, a street is cut in two.
   const roads0 = [...raw.ways.values()].filter(roadway), uses = new Map();
   for (const w of roads0) w.refs.forEach((r, i) => uses.set(r, (uses.get(r) || 0) + (i && i < w.refs.length - 1 ? 1 : 2)));
   const num = v => { const n = parseInt(v, 10); return n > 0 ? n : 0; };
@@ -187,6 +206,7 @@ function importOsm(text, want = {}) {
   if (!edges.length) throw new Error('There are no streets for cars in this area.');
   const place = () => { for (const e of edges) { if (!pos.has(e.a)) pos.set(e.a, e.pts[0]); if (!pos.has(e.b)) pos.set(e.b, e.pts[e.pts.length - 1]); } };
   place();
+  // The edges at every node.
   const touching = () => { const m = new Map(); for (const e of edges) for (const n of e.a === e.b ? [e.a] : [e.a, e.b]) { if (!m.has(n)) m.set(n, []); m.get(n).push(e); } return m; };
   const flip = e => ({...e, a: e.b, b: e.a, pts: e.pts.slice().reverse(), lanes: [e.lanes[1], e.lanes[0]]});
   function prune() {                      // keep only streets that lie on a way in and a way out
@@ -296,6 +316,7 @@ function importOsm(text, want = {}) {
     if (dist(p[0], c) > .1) p = p.length === 2 && dist(p[0], c) < reach ? [c, p[1]] : [c, ...p];
     e.pts = p; if (end) e.pts.reverse(); e.len = plen(p);
   }
+  // The largest distance between two lines, measured at eleven points along each.
   // two one-way halves of a divided road become one road with lanes both ways
   const halves = (x, y) => { const f = (p, q) => { const c = lengths(p); return Math.max(...[0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1].map(k => near(sample(p, c, c[c.length - 1] * k), q))); }; return Math.max(f(x, y), f(y, x)); };
   const pairs = new Map(); edges.forEach((e, i) => { const k = [e.a, e.b].sort().join(); if (!pairs.has(k)) pairs.set(k, []); pairs.get(k).push(i); });
@@ -310,6 +331,7 @@ function importOsm(text, want = {}) {
   edges = edges.filter(Boolean);
   // with the islands gone, some junctions are only bends now
   weld(n => gate.has(n), true);
+  // Removes small bends and replaces real corners by smooth curves.
   const straighten = p0 => {
     let p = simplify(p0, KINK);
     for (let i = 1; i < p.length - 2;) if (dist(p[i], p[i + 1]) < 14) p = [...p.slice(0, i), centreOf([p[i], p[i + 1]]), ...p.slice(i + 2)]; else i++;
@@ -360,6 +382,7 @@ function importOsm(text, want = {}) {
   }
   const GREEN = {leisure: ['park', 'garden', 'pitch', 'golf_course', 'playground', 'nature_reserve'], landuse: ['grass', 'cemetery', 'recreation_ground', 'village_green', 'forest', 'meadow', 'flowerbed'], natural: ['wood', 'scrub', 'grassland', 'heath'], amenity: ['grave_yard']};
   const HOME = ['residential', 'apartments', 'house', 'detached', 'terrace', 'semidetached_house', 'dormitory', 'bungalow'];
+  // What a building or piece of land is used for, from its tags. null: the tags don't say.
   function use(t) {
     const b = t.building, a = t.amenity;
     if (/^(hospital|clinic|doctors|dentist|pharmacy|veterinary)$/.test(a) || t.healthcare || b === 'hospital') return 'health';
@@ -372,6 +395,7 @@ function importOsm(text, want = {}) {
     return null;
   }
   const LAND = {residential: 'home', commercial: 'office', retail: 'shop', industrial: 'office'}, land = shape.filter(s => LAND[s.t.landuse] || !s.t.building && use(s.t)).map(s => ({p: s.p, u: use(s.t) || LAND[s.t.landuse], a: area(s.p)})).sort((a, b) => a.a - b.a);
+  // The reason to drive to a place and how many people it draws, or null when nobody drives there.
   // the places people drive to, as [reason, x, y, name, weight]
   const kindOf = t => {
     const a = t.amenity, h = t.healthcare;
@@ -393,6 +417,7 @@ function importOsm(text, want = {}) {
     same.push(p); targets.push([k[0], R1(p[0]), R1(p[1]), name, k[1]]);
   }
   const points = [...raw.nodes.values()].filter(n => Object.keys(n.tags).length && within(P(n))).map(n => ({p: n.p, u: use(n.tags)})).filter(x => x.u);
+  // A building without a clear use gets it from the places inside it, or else from the land it stands on.
   const buildings = [], green = [], water = [], zones = [];
   const homes = grid(land.filter(l => area(l.p) < 4e5), l => l.p, 200), wide = land.filter(l => area(l.p) >= 4e5), dots = grid(points, q => [q.p]);
   for (const s of shape) {
@@ -449,6 +474,7 @@ function busLines(raw, level, line) {
   const out = [], known = new Set(), D = level.roads.flatMap((r, i) => [0, 1].filter(d => r.lanes[d]).map(d => ({i, d, from: d ? r.b : r.a, to: d ? r.a : r.b, len: plen(r.pts)})));
   const keys = new Map(D.map(x => [x.i * 2 + x.d, x])), key = (i, d) => keys.get(i * 2 + d), roadsNear = grid(level.roads.map((r, i) => ({r, i})), x => x.r.pts), STEP = level.big ? 14 : 6, from = new Map();
   for (const x of D) { if (!from.has(x.from)) from.set(x.from, []); from.get(x.from).push(x); }
+  // The stretch of street at point p for somebody driving in direction h, or null.
   const locate = (p, h) => {
     let best = null;
     roadsNear(p).forEach(({r, i}) => {
@@ -533,6 +559,7 @@ function carryPlan(old, fresh, plan) {
   const at = old.at && fresh.at ? [(old.at[1] - fresh.at[1]) * 111320 * Math.cos(fresh.at[0] * Math.PI / 180), (fresh.at[0] - old.at[0]) * 110574] : [0, 0], mv = p => [p[0] + at[0], p[1] + at[1]];
   const spot = (l, n) => [l.nodes[n].x, l.nodes[n].y], mid = r => { const c = T.lengths(r.pts); return T.sample(r.pts, c, c[c.length - 1] / 2); };
   const N = new Map(), R = new Map();
+  // Number of the same junction or street on the fresh map. Junctions may have moved 12 m. A street may also be drawn the other way round.
   const node = n => { if (!N.has(n)) { const p = old.nodes[n] && mv(spot(old, n)); let b = -1, d = 12; if (p) fresh.nodes.forEach((q, i) => { const k = q.gate ? 1e9 : dist(p, [q.x, q.y]); if (k < d) { d = k; b = i; } }); N.set(n, b); } return N.get(n); };
   const road = i => {                                            // [new number, turned round?]
     if (!R.has(i)) {
@@ -542,6 +569,7 @@ function carryPlan(old, fresh, plan) {
     }
     return R.get(i);
   };
+  // Lane connections name links and lanes ("r12>:0"), so they need the new numbers too.
   const ref = t => {
     let m = t.match(/^r(\d+)([<>]):(\d)$/); if (m) { const r = road(+m[1]); return r && `r${r[0]}${r[1] ? m[2] === '>' ? '<' : '>' : m[2]}:${m[3]}`; }
     m = t.match(/^o(\d+):(\d+)>:(\d)$/); const n = m ? node(+m[1]) : -1, r = m && road(+m[2]); return n >= 0 && r ? `o${n}:${r[0]}>:${m[3]}` : null;
@@ -572,6 +600,7 @@ function carryPlan(old, fresh, plan) {
 // Map files are kept packed, so that more zones can be joined to them later.
 const pack = async text => typeof CompressionStream === 'undefined' ? new Blob([text], {type: 'text/plain'}) : new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip')), {headers: {'content-type': 'application/gzip'}}).blob();
 const unpack = async b => typeof b === 'string' ? b : b.type === 'application/gzip' ? new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).text() : b.text();
+// Kilometres of lane on a map, a measure of how much traffic it can take.
 const lanesKm = level => { let km = 0; for (const r of level.roads) for (let i = 1; i < r.pts.length; i++) km += dist(r.pts[i - 1], r.pts[i]) * (r.lanes[0] + r.lanes[1]) / 1000; return km; };
 T.lanesKm = lanesKm; T.pack = pack; T.unpack = unpack; T.boxOf = boxOf; T.faulty = faulty; T.carryPlan = carryPlan; T.importOsm = importOsm; T.findFlow = findFlow;
 })(Traffic);

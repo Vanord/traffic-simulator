@@ -2,10 +2,21 @@
 // Units: metres, seconds, metres per second. Screen y points down.
 (function (root) {
 'use strict';
+// The constants of the driving model.
+// DT: length of one step. LANE: lane width. GAP: space between standing vehicles. HEADWAY: seconds kept to the vehicle ahead.
+// BRAKE: comfortable braking. PATIENCE: seconds a driver gives way before pushing in. FAIR: after this wait, others let a driver in.
+// MIN_GREEN: a green lasts at least this long before it may be skipped.
 const DT = 0.1, LANE = 3.2, GAP = 2, HEADWAY = 1.2, BRAKE = 2.8, PATIENCE = 15, FAIR = 60, MIN_GREEN = 6;
+// AMBER, ALL_RED, GREEN: signal times. CROSSING: room for a crossing in front of a junction. U_TURN: turns sharper than this (radians)
+// are not offered. SHORT: links shorter than this get no light of their own. STUCK: seconds on one link, beyond the normal time, that
+// count as stuck. DOME, ROUND: radius of a mini roundabout's circle and of the path round it. BUS_EVERY, DWELL: seconds between buses
+// of one line, and at a stop.
 const AMBER = 3, ALL_RED = 2, GREEN = 18, CROSSING = 3, U_TURN = 2.75, SHORT = 21, STUCK = 60, DOME = 2, ROUND = 3.7, BUS_EVERY = 480, DWELL = 12;
+// Rank of a street: who has priority at a junction without signs, and (through DEMAND) how much traffic comes in where it meets the map edge.
 const RANKS = {motorway: 7, trunk: 6, primary: 5, secondary: 4, tertiary: 3, unclassified: 2, residential: 1, living_street: 0};
 const DEMAND = [0.5, 0.6, 1, 2, 3, 5, 6, 8];
+// accel: m/s². eager: share of the speed limit the driver aims for. bend: top speed in a tight turn. share: how common it is, as a weight.
+// ride: carries passengers, so the trip gets the reason "ride".
 const TYPES = [
   {name: 'Fast car', length: 4.5, width: 1.9, accel: 3.6, eager: 1.2, bend: 7, share: 8, paint: ['#e23b2e', '#f2b705']},
   {name: 'City car', length: 3.8, width: 1.7, accel: 2.3, eager: 1, bend: 5.8, share: 44, paint: ['#f4f4f2', '#8fb8de', '#9ccc9c']},
@@ -14,9 +25,9 @@ const TYPES = [
   {name: 'Coach', ride: 1, length: 12, width: 2.5, accel: 1.2, eager: .9, bend: 3.6, share: 3, paint: ['#3f7fd0']},
   {name: 'Lorry', length: 10, width: 2.5, accel: 1, eager: .85, bend: 3.4, share: 12, paint: ['#d9d4c7', '#b98a5a']},
   {name: 'City bus', length: 11, width: 2.5, accel: 1.2, eager: .9, bend: 3.6, share: 0, paint: ['#d0142e']}];
+// Indexes into TYPES.
 const LORRY = 5, CITY_BUS = 6;
 const isBus = t => t === 3 || t === 4 || t === CITY_BUS;
-// Share of trips: through the area, into it, out of it, inside it; what kind of building draws them; how busy it is.
 // Why people drive. enough: with about this many such places on the map, most drivers find theirs here.
 const WHY = {
   home: {label: 'Home', color: '#f2c230', enough: 10}, work: {label: 'Work', color: '#3f7fd0', enough: 10}, school: {label: 'School', color: '#a86fe0', enough: 1.5},
@@ -34,6 +45,7 @@ const KINDS = {
   eat: {label: 'Restaurant or café', name: 'Restaurant', ha: .3, lo: .5, hi: 3, night: [5, 15], morning: [10, 8], school: [15, 15], midday: [30, 25], evening: [30, 18]},
   pub: {label: 'Pub or bar', name: 'Pub', ha: .2, lo: .5, hi: 3, night: [10, 25], morning: [1, 1], school: [8, 6], midday: [12, 10], evening: [38, 19]},
   hospital: {label: 'Hospital', name: 'Hospital', ha: 4, lo: .3, hi: 3, night: [30, 35], morning: [175, 85], school: [120, 140], midday: [120, 120], evening: [80, 175]}};
+// Traffic by time of day. busy: how much there is, compared with midday. why: the reasons people drive, as shares.
 // mix: passing through, coming in, going out, staying inside. tide: 1 from homes to jobs, -1 back. back: where people going home come from.
 const TIMES = {
   night: {label: 'Night', mix: [.72, .1, .1, .08], tide: 0, busy: .35, why: {home: .44, work: .12, shop: .06, fast: .11, eat: .05, pub: .16, hospital: .06}, back: {work: .3, pub: .35, eat: .15, fast: .1, hospital: .1}},
@@ -41,6 +53,7 @@ const TIMES = {
   school: {label: 'School run', mix: [.4, .3, .2, .1], tide: 0, busy: 1.1, why: {home: .3, work: .14, school: .34, shop: .11, fast: .03, eat: .03, hospital: .05}, back: {school: .7, shop: .2, work: .1}},
   midday: {label: 'Midday', mix: [.58, .17, .15, .1], tide: 0, busy: 1, why: {home: .25, work: .2, school: .03, shop: .25, fast: .09, eat: .1, pub: .02, hospital: .06}, back: {shop: .45, work: .2, eat: .12, fast: .08, hospital: .1, school: .05}},
   evening: {label: 'Evening rush', mix: [.45, .08, .4, .07], tide: -1, busy: 1.3, why: {home: .6, work: .04, school: .02, shop: .14, fast: .06, eat: .07, pub: .05, hospital: .02}, back: {work: .72, shop: .18, school: .03, hospital: .03, eat: .04}}};
+// Chance per second that something breaks down somewhere on the map.
 const ACCIDENTS = {off: 0, rare: 1 / 600, often: 1 / 150};
 
 // ---- small geometry helpers; a point is [x, y] ----
@@ -49,7 +62,9 @@ const unit = (a, b) => { const d = dist(a, b) || 1; return [(b[0] - a[0]) / d, (
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const angleTo = (a, b) => Math.atan2(a[0] * b[1] - a[1] * b[0], dot(a, b));   // positive turns clockwise on screen
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// Distance from the start to every point of a line. Most code keeps a line (pts) together with this list (cum).
 function lengths(p) { const c = [0]; for (let i = 1; i < p.length; i++) c.push(c[i - 1] + dist(p[i - 1], p[i])); return c; }
+// The point s metres along line p, whose distances are c.
 function sample(p, c, s) {               // runs on in a straight line past either end
   let i = 1; const n = p.length - 1;
   while (i < n && c[i] < s) i++;
@@ -58,12 +73,14 @@ function sample(p, c, s) {               // runs on in a straight line past eith
   const k = (s - c[i - 1]) / seg;
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
 }
+// The part of a line between s0 and s1 metres.
 function cut(p, s0, s1) {
   const c = lengths(p), o = [sample(p, c, s0)];
   for (let i = 0; i < p.length; i++) if (c[i] > s0 + .3 && c[i] < s1 - .3) o.push(p[i]);
   o.push(sample(p, c, s1));
   return o;
 }
+// A line that runs beside p, off metres away. Lanes are made this way from the middle of their street.
 function offsetLine(p, off) {            // positive lies on the driver's right
   if (Math.abs(off) < .01) return p.slice();
   return p.map((q, i) => {
@@ -74,16 +91,19 @@ function offsetLine(p, off) {            // positive lies on the driver's right
     return [q[0] - m[1] * off * k, q[1] + m[0] * off * k];
   });
 }
+// Distance from a point to the stretch a-b.
 function pointSeg(p, a, b) {
   const x = b[0] - a[0], y = b[1] - a[1], l = x * x + y * y;
   const t = l ? clamp(((p[0] - a[0]) * x + (p[1] - a[1]) * y) / l, 0, 1) : 0;
   return Math.hypot(p[0] - a[0] - x * t, p[1] - a[1] - y * t);
 }
+// Distance between two stretches, 0 when they cross.
 function segSeg(a, b, c, d) {
   const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
   if (o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0) return 0;
   return Math.min(pointSeg(a, c, d), pointSeg(b, c, d), pointSeg(c, a, b), pointSeg(d, a, b));
 }
+// Repeatable random numbers (mulberry32). Tests depend on them: the same seed gives the same trips.
 function random(seed) {
   let s = seed >>> 0;
   return () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -96,6 +116,14 @@ function pick(weights, r) {              // index drawn in proportion to its wei
 }
 
 // ---- the street network, built from the map plus a plan of changes ----
+// What is what:
+//   road   a street between two junctions, both directions together. road.id is its number in the map, or -1 on a roundabout.
+//   link   one direction of a road. Its key is "r<road>>" in the order the points are drawn and "r<road><" against it; roundabouts use "o...".
+//   lane   link.lanes[i]; lane 0 is next to the kerb. lane.cars is ordered from front to back.
+//   node   a junction. gate: the edge of the map, where traffic comes in and goes out. origin: the junction on the map that it belongs to,
+//          because a roundabout or an extra lane adds nodes of its own.
+//   joins  link.joins.get(next)[lane] lists the lanes of the next link that this lane leads into.
+// A network is never changed after it is built. Every edit builds a new one, and Sim.adopt moves the vehicles over.
 // plan = {nodes: {id: {control, greens, split, signs: {road: sign}, ring: {r, lanes},
 //                      joins: {arm: {lane: ['<link key>:<lane>', ...]}}}},      on a roundabout: the stretch after the arm with that street
 //         roads: {id: {lanes: [there, back], kmh, bus: [bool, bool], noLorry, arrows: {dir: [mask per lane]},
@@ -105,6 +133,8 @@ function pick(weights, r) {              // index drawn in proportion to its wei
 // control: 'priority', 'lights', 'mini' (a painted circle that everybody drives round) or 'ring'.
 // Arrow masks: 1 left, 2 straight, 4 right.
 class Network {
+  // The order matters: streets are cut for extra lanes first, then roundabouts replace junctions, then lengths are measured, and only
+  // then do links, lane choices, signals and bus lines follow.
   constructor(level, plan) {
     this.level = level; this.plan = plan = plan || {nodes: {}, roads: {}};
     this.side = level.drive_side === 'left' ? -1 : 1;
@@ -167,6 +197,8 @@ class Network {
   }
   // The pieces of a street in one direction, in driving order. Most streets have just one.
   along(id, d) { return this.pieces.get('r' + id + (d ? '<' : '>')) || []; }
+  // Replaces junction n by a circle: every street is cut where it meets the circle and gets a node there, and one-way pieces of road join
+  // those nodes. When it can't be done, this.error says why and the junction stays an ordinary one.
   _ring(n, near) {
     const spec = n.ring || {r: 16, lanes: 1}, R = spec.r, c = [n.x, n.y], half = spec.lanes * LANE / 2;
     const arms = near.map(r => {
@@ -250,6 +282,7 @@ class Network {
       }).sort((x, y) => Math.atan2(x.d[1], x.d[0]) - Math.atan2(y.d[1], y.d[0]));
     });
   }
+  // Makes the link for one direction of a road. d: 0 along its points, 1 against them.
   _link(r, d) {
     const n = r.lanes[d], other = r.lanes[1 - d], mid = d ? r.mid.slice().reverse() : r.mid;
     const l = {id: this.links.length, key: r.keys ? r.keys[d] : r.key + (d ? '<' : '>'), road: r, ext: r.ext ? r.ext[d] : {kerb: 0, mid: 0}, s0: (r.span ? r.span[d] : 0) + r.trim[d], dir: d, from: d ? r.b : r.a, to: d ? r.a : r.b, n,
@@ -268,9 +301,12 @@ class Network {
     this.links.push(l); this.byKey.set(l.key, l);
     this.nodes[l.to].in.push(l); this.nodes[l.from].out.push(l);
   }
+  // Three ways to look at a turn from link a into link b: the angle on screen, the angle with crossing oncoming traffic as positive
+  // (so the same rules work on both sides of the road), and the arrow mask 1 left, 2 straight, 4 right.
   screenAngle(a, b) { return angleTo(a.end, b.start); }
   turnAngle(a, b) { return -this.screenAngle(a, b) * this.side; }   // positive crosses oncoming traffic
   heading(a, b) { const t = this.screenAngle(a, b); return t < -.6 ? 1 : t > .6 ? 4 : 2; }
+  // Decides which links follow which: by angle, by the arrows in the plan, and by lines that were drawn by hand.
   _connect() {
     for (const l of this.links) {
       if (this.nodes[l.to].gate) continue;
@@ -302,6 +338,7 @@ class Network {
     while (todo.length) for (const i of todo.pop().into) if (!free.has(i)) { free.add(i); todo.push(i); }
     return this.links.filter(l => !free.has(l));
   }
+  // Decides which lane leads into which lanes of the next link, and fills this.back, the table that route() searches.
   _lanes() {
     for (const l of this.links) {
       const every = l.lanes.map((_, i) => i), n = l.n;
@@ -390,6 +427,7 @@ class Network {
   }
   // Does a vehicle that follows route r come out of link l in a lane for the first exit only?
   quitting(r, l) { return !!l.first?.[this.bestLane(r, l)]; }
+  // Groups the approaches of every junction with lights into phases. Opposite approaches share a green unless the plan splits them.
   _signals() {
     for (const n of this.nodes) {
       n.phases = []; n.now = 0; n.clock = (n.id * 7.3) % 20;
@@ -412,11 +450,14 @@ class Network {
       n.phases.forEach((g, i) => g.forEach(l => { l.phase = i; }));
     }
   }
+  // What the driver on link l sees.
   light(l) {                                                     // 0 red, 1 amber, 2 green
     if (l.phase < 0) return 2;
     const n = this.nodes[l.to], into = n.clock - n.greens[l.phase];
     return n.now !== l.phase || into >= AMBER ? 0 : into < 0 ? 2 : 1;
   }
+  // The path across a junction from lane i of link a to lane j of link b. Made when first needed, then kept.
+  // rank decides who goes first where there are no lights: higher goes before lower.
   turn(a, i, b, j) {
     const key = ((a.id * 8 + i) * 8192 + b.id) * 8 + j;
     let t = this.turns.get(key);
@@ -467,6 +508,8 @@ class Network {
     const r = this.level.roads[id];                              // closed: park round the corner
     return this.links.filter(l => [l.from, l.to].some(n => { const o = this.nodes[n].origin; return o === r.a || o === r.b; }));
   }
+  // The best way to dest from every lane of the whole map at once: a Dijkstra search backwards from the destination. cost is in seconds and
+  // counts today's queues, so drivers avoid jams. The result is shared by everybody going there and renewed when it is older than keep seconds.
   route(dest, now, lorry) {
     const key = lorry ? dest + 'L' : dest, old = this.routes.get(key);
     if (old && now - old.at < old.keep) return old;
@@ -491,6 +534,7 @@ class Network {
   // The best lane of a link for a route, or -1 when none leads there.
   bestLane(r, l) { let b = -1; for (let i = 0; i < l.n; i++) if (r.cost[l.base + i] < Infinity && (b < 0 || r.cost[l.base + i] < r.cost[l.base + b])) b = i; return b; }
   nextLink(r, l) { const i = this.bestLane(r, l); return i < 0 ? undefined : r.next[l.base + i]; }
+  // Turns each bus line of the map into a list of links with its stops. A line whose street is closed goes round by the quickest way.
   _buses() {
     this.buses = [];
     (this.level.bus_lines || []).forEach((b, k) => {
@@ -544,14 +588,17 @@ class Network {
     return pairs;
   }
 }
+// Builds only this junction and the streets that touch it, with the far ends of those streets as map edges.
 // Would a roundabout fit at this junction, whatever happens elsewhere?
 function ringFits(level, id, ring) {
   const roads = level.roads.map(r => r.a === id || r.b === id ? r : null), nodes = level.nodes.map((n, i) => ({...n, ring: i === id ? ring : undefined}));
   const keep = roads.filter(Boolean), used = new Map(); keep.forEach(r => { for (const n of [r.a, r.b]) if (!used.has(n)) used.set(n, used.size); });
   return !new Network({...level, bus_lines: [], nodes: [...used.keys()].map(n => ({...nodes[n], gate: n !== id})), roads: keep.map(r => ({...r, a: used.get(r.a), b: used.get(r.b)}))}, null).badRings.length;
 }
+// The control of a junction: what the plan says, or else what is there today.
 const pickEdit = (e, ring, mini) => ({control: ring ? 'ring' : mini ? 'mini' : undefined, ring, signs: {}, ...(e ? {greens: e.greens, split: e.split, signs: e.signs || {}, joins: e.joins, ...(e.control ? {control: e.control, ring: e.ring || ring} : {})} : {})});   // ring: a roundabout that is there today
 
+// Every edit goes through here before it is used. base is the network without a plan: what could be reached today must stay reachable.
 // Can everybody still get everywhere? Returns a reason why not, or null.
 function check(level, plan, base) {
   const net = new Network(level, plan);
@@ -570,6 +617,7 @@ function check(level, plan, base) {
 // Every vehicle has a reason to be on the road (why) and a place that goes with it. When the map has no such place,
 // or the driver prefers one elsewhere, the trip leads off the map: a hospital in the next district, say.
 class Demand {
+  // base: the network without a plan, so that trips don't depend on it. entries and exits are at the edge of the map.
   constructor(base, seed, settings) {
     this.base = base; this.rng = random(seed); this.settings = settings; this.due = 0;
     this.shares = TYPES.map(t => t.share);
@@ -617,6 +665,8 @@ class Demand {
     this.gates = table(this.entries, this.entryW);
   }
   get rate() { return (this.base.level.flow || 3000) * TIMES[this.settings.time].busy * this.settings.volume; }    // vehicles per hour, before any area
+  // The trips that start in the next dt seconds. most is the highest factor of any area: that many more trips are drawn, and one()
+  // throws away the surplus elsewhere. That way areas raise traffic without changing the other trips.
   *trips(dt) {
     if ((this.settings.areas || []) !== this.areas && (this.settings.areas || this.areas.length)) this.rebuild();
     const extra = []; this.due += this.rate * this.most / 3600 * dt;
@@ -652,6 +702,7 @@ class Demand {
     else { t.to = door; t.dest = 'r' + this.streets[door.i].id; if (spot) { t.from = spot; t.street = this.streets[spot.i].id; t.dir = d[8] < .5 ? 0 : 1; } else { const l = this.gates.get(d[7]); t.entry = l.key; t.gate = l.from; } }
     return t.dest === 'r' + t.street ? null : t;
   }
+  // One trip, or null. entry and gate: where it comes in from outside. street and dir: where it starts on the map. dest: see Network.ends.
   one() {
     const r = this.rng, d = Array.from({length: 12}, r), T = TIMES[this.settings.time];    // always twelve draws, so that plans stay comparable
     const type = pick(this.shares, d[1]), h = .05 + .9 * this.homes, both = T.mix[1] + T.mix[2];
@@ -692,6 +743,7 @@ function countArea(base, settings, area, tries = 12000) {
   }
   return o;
 }
+// draw: a key of o, in proportion to its value. inPoly: is point p inside outline P?
 const draw = (o, r) => { const k = Object.keys(o); return k[pick(Object.values(o), r)]; };
 const inPoly = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if (a[1] > p[1] !== b[1] > p[1] && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 function table(list, w) {                                        // draw from a long list quickly
@@ -733,13 +785,19 @@ function findTargets(level, streets) {
 }
 
 // ---- vehicles on the move ----
+// A vehicle c: link, lane and pos (metres along the lane, of its front) say where it is. pos is negative while it is still on the turn that
+// leads into its lane. next, nextLane: where it goes after this link. granted: the turn it may make. turn: the turn it is still on.
+// behind: the vehicle it followed into the junction. door: where on its last street it stops. quit: takes the first exit of the roundabout.
+// lane.used is the length taken by vehicles in a lane, including those that were granted a turn into it.
 class Sim {
   constructor(net, demand) {
     this.demand = demand; this.now = 0; this.waiting = []; this.arrived = []; this.done = 0; this.made = 0; this.count = 0; this.lost = 0; this.driven = 0; this.time = 0;
     this.vsec = 0; this.stuck = 0; this.crashes = []; this.crashDue = 1; this.nextId = 1; this.rescued = 0;
     this._read(net);
   }
+  // reserved: for every junction, the vehicles that may cross it now or are crossing it.
   _read(net) { this.net = net; this.reserved = net.nodes.map(() => []); }
+  // One step of DT seconds: signals, new trips, buses, waiting vehicles, then everybody moves.
   step() {
     const net = this.net;
     this.now += DT;
@@ -762,12 +820,14 @@ class Sim {
     }
     for (const l of net.links) for (let i = 0; i < l.n; i++) if (l.lanes[i].cars.length) this._move(l, i);
   }
+  // A new vehicle for trip t.
   _car(t, more) {
     const k = TYPES[t.type];
     return {id: this.nextId++, type: t.type, length: k.length, width: k.width, accel: k.accel, bend: k.bend, eager: t.eager, color: t.color, dest: t.dest, why: t.why, from: t.from || null, to: t.to || null, door: 0,
       link: null, lane: 0, pos: 0, v: 0, next: undefined, nextLane: 0, turn: null, granted: null, behind: null, prev: null, prevLane: 0,
       line: null, leg: 0, stop: 0, dwell: 0, wait: 0, entered: this.now, halted: false, frozen: 0, born: this.now, ...more};
   }
+  // Puts a trip in the queue to enter the map. It is dropped when no way leads to its destination.
   _spawn(t) {
     const net = this.net, c = this._car(t);
     let l = t.entry ? net.byKey.get(t.entry) || net.nodes[t.gate].out[0] : null;
@@ -799,8 +859,10 @@ class Sim {
     }
     this.demand.due = 0;
   }
+  // waiting: vehicles that want to enter, at the map edge or from a place along a street (at: metres).
   _queue(c, link, at) { this.made++; c.entered = this.now; this.waiting.push({c, link, at}); }
   _way(c) { return this.net.route(c.dest, this.now, c.type === LORRY); }
+  // The link after l for this vehicle: null at the end of its trip, undefined when there is no way on.
   _hop(c, l, lane, quit = c.quit) {
     if (c.line) { const i = c.line.links.indexOf(l, c.leg); return i < 0 ? undefined : i === c.line.links.length - 1 ? null : c.line.links[i + 1]; }
     const r = this._way(c), out = quit && l.road.ring !== undefined && this.net.leave(r, l, lane); if (out) return out;
@@ -831,7 +893,9 @@ class Sim {
     let o = l.out[0]; for (let k = 0; o && k < 12 && !this.net.exits(o).length; k++) o = o.out[0];
     return !!o && this.net.exits(o).includes(street);
   }
+  // Does c fit in the lane? An empty lane always takes one vehicle, however short it is.
   _room(l, i, c) { const k = l.lanes[i]; return k.used <= .01 || k.used + c.length + GAP <= k.len; }
+  // Puts a waiting vehicle on the street if there is a gap for it. Returns whether it worked.
   _enter(c, l, at) {
     c.next = this._hop(c, l);
     if (c.next === undefined) return false;
@@ -851,6 +915,8 @@ class Sim {
     return true;
   }
   _plan(c) { if (c.next) c.nextLane = this._best(c, c.next, c.link, c.lane); }
+  // Moves all vehicles of a lane, front to back. Speed follows the Intelligent Driver Model: accelerate towards limit, but keep the
+  // distance want to whatever is ahead (gap metres away, moving at lead). Ahead can be the next vehicle, one on the turn, a stop or the stop line.
   _move(l, i) {
     const lane = l.lanes[i], list = lane.cars, L = lane.len;
     for (let q = 0; q < list.length;) {
@@ -899,7 +965,9 @@ class Sim {
     for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], L = dist(a, b), u = clamp(((p.x - a[0]) * (b[0] - a[0]) + (p.y - a[1]) * (b[1] - a[1])) / (L * L || 1), 0, 1), d = Math.hypot(p.x - a[0] - u * (b[0] - a[0]), p.y - a[1] - u * (b[1] - a[1])); if (d < best) { best = d; s = run + u * L; } run += L; }
     return clamp(s, l.length * lo, l.length * hi);
   }
+  // The vehicle's rear has left the junction, so others may cross its path.
   _release(c) { if (c.turn) { const r = this.reserved[c.link.from], k = r.indexOf(c); if (k >= 0) r.splice(k, 1); c.turn = null; } }
+  // The front passes the stop line: from here the vehicle belongs to the next link, with a negative position while it is on the turn.
   _cross(c, l, lane, i) {
     this._release(c);
     lane.cars.shift(); lane.used -= c.length + GAP;
@@ -916,6 +984,7 @@ class Sim {
     this._chooseNext(c);
   }
   _chooseNext(c) { c.next = this._hop(c, c.link, c.lane); this._plan(c); }
+  // Buses. _skipStops passes over stops already behind the bus. _toStop: metres to the next stop on this link, or -1.
   _skipStops(c) { const s = c.line.stops; while (c.stop < s.length && (s[c.stop][0] < c.leg || s[c.stop][0] === c.leg && s[c.stop][1] < c.pos)) c.stop++; }
   _toStop(c) {
     if (!c.line || c.stop >= c.line.stops.length || c.line.stops[c.stop][0] !== c.leg) return -1;
@@ -966,6 +1035,7 @@ class Sim {
     let free = 0; for (const k of out.lanes) free += Math.max(0, k.len - k.used);
     return need <= free || !others && out.lanes.some(k => k.used <= .01);     // a very short street takes one at a time
   }
+  // Does c have to let somebody else go first? polite is false once the driver has waited too long.
   _mustYield(c, l, t, long, polite) {
     const net = this.net, mini = net.nodes[l.to].dome, bearing = k => { const n = net.nodes[l.to], p = k.lanes[0].pts, q = p[p.length - 1]; return Math.atan2(q[1] - n.y, q[0] - n.x); };
     for (const f of net.nodes[l.to].in) {
@@ -985,6 +1055,7 @@ class Sim {
     }
     return false;
   }
+  // After a long wait, take another way that also leads there and has room.
   _otherWay(c, l) {
     const cost = this._way(c).cost;
     for (const o of l.out) if (o !== c.next && l.joins.get(o)[c.lane].length && !(c.quit && o.road.ring !== undefined)) {
@@ -992,6 +1063,7 @@ class Sim {
       if (cost[o.base + j] < Infinity && this._room(o, j, c)) { c.next = o; return; }
     }
   }
+  // A green that nobody uses ends early when somebody waits at another light.
   _skipEmptyGreens() {
     for (const n of this.net.nodes) if (n.phases.length && n.clock >= MIN_GREEN && n.clock < n.greens[n.now] && !wanted(n.phases[n.now]) && n.phases.some((g, i) => i !== n.now && wanted(g)))
       n.clock = n.greens[n.now];
@@ -999,6 +1071,7 @@ class Sim {
   _measure() {
     this.stuck = 0;
     for (const l of this.net.links) {
+      // Once a second. loss is the number of vehicles held up on a link, smoothed; the map colours and the list of jams come from it.
       let n = 0, lost = 0, sum = 0, run = 0;
       for (const k of l.lanes) for (const c of k.cars) {
         const f = Math.min(c.v / (l.speed * Math.min(c.eager, 1)), 1), stop = c.dwell > 0 ? 0 : 1 - f;
@@ -1072,10 +1145,12 @@ class Sim {
       w.link = l; return this._hop(w.c, l) !== undefined;
     });
   }
+  // For drawing: [x, y, angle] of the middle of a vehicle, ahead metres further than it is, so that it moves smoothly between steps.
   pose(c, ahead) {
     const f = this._point(c, c.pos + ahead), r = this._point(c, c.pos + ahead - c.length);
     return [(f[0] + r[0]) / 2, (f[1] + r[1]) / 2, Math.atan2(f[1] - r[1], f[0] - r[0])];
   }
+  // The place s metres along the vehicle's lane. Negative s lies on the turn behind it, or on the link before that.
   _point(c, s) {
     const k = c.link.lanes[c.lane];
     if (s >= 0 || !c.prev || c.prevLane >= c.prev.n || c.prev.to !== c.link.from) return sample(k.pts, k.cum, s);
@@ -1086,8 +1161,10 @@ class Sim {
     return sample(p.pts, p.cum, p.len + s);
   }
 }
+// Is somebody waiting for this phase, or about to arrive?
 const wanted = g => g.some(l => l.lanes.some(k => k.cars.length && k.len - k.cars[0].pos < 35) || l.road.ext && l.length < 35 && l.into.some(a => a.road.id === l.road.id && a.lanes.some(k => k.cars.length && k.len - k.cars[0].pos < 35 - l.length)));
 
+// This is what "Test my plan" runs, many times with different seeds, in workers.
 // One measured run: five minutes to fill the streets, then the minutes that count.
 function measure(level, plan, seed, settings, minutes, onProgress) {
   const base = new Network(level, null), net = new Network(level, plan), sim = new Sim(net, new Demand(base, seed, settings));

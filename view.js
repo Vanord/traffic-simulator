@@ -2,15 +2,19 @@
 (function () {
 'use strict';
 const T = Traffic, W = T.LANE;
+// Colours for the light and the dark theme. The second line of each holds the building uses.
 const LOOK = {
   light: {ground: '#efebe2', water: '#9fcbe6', park: '#a9d18e', path: '#e0dace', side: '#d3cdc0', kerb: '#4a505c', road: '#666d7a', tunnel: '#a3a8b0', pavement: '#dcd7cb', mark: '#dfe2e6', edge: .22,
     office: '#b5c6e0', shop: '#f6b98a', home: '#f5df8e', health: '#f08a8f', school: '#c9a7e8', civic: '#8fcfc4', transport: '#a8a4b8', other: '#dcd6ca'},
   dark: {ground: '#20252b', water: '#1f4259', park: '#35522f', path: '#2b3138', side: '#343b43', kerb: '#0c0f12', road: '#59606b', tunnel: '#3a4048', pavement: '#2f363e', mark: '#c3c8ce', edge: .3,
     office: '#3b4d6b', shop: '#7a5134', home: '#6d6130', health: '#7a3b40', school: '#594173', civic: '#2f6059', transport: '#4b485a', other: '#3a3f45'}};
 const USES = {office: 'Offices', shop: 'Shops, food, hotels', home: 'Homes', health: 'Hospitals', school: 'Schools', civic: 'Civic, culture', transport: 'Stations', other: 'Other', park: 'Parks'};
+// line: a path through the points. add: the same, added to a path that exists.
 const line = (p, close) => { const q = new Path2D(); add(q, p, close); return q; };
 const add = (q, p, close) => { p.forEach((a, i) => i ? q.lineTo(a[0], a[1]) : q.moveTo(a[0], a[1])); if (close) q.closePath(); };
 
+// Two canvases lie on top of each other. ground holds the map and is drawn again only when something changes (dirty); live holds traffic,
+// lights, labels and controls and is drawn in every frame. cam: the point in the middle of the screen in metres, and z, pixels per metre.
 class View {
   constructor(stage, ground, live) {
     this.stage = stage; this.g = ground.getContext('2d'); this.l = live.getContext('2d'); this.cv = [ground, live];
@@ -23,6 +27,7 @@ class View {
     this.dirty = true; if (this.level) this.clampCam();
   }
   get dark() { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
+  // From the screen to metres on the map, and back.
   world(px, py) { const c = this.cam; return [(px - this.w / 2) / c.z + c.x, (py - this.h / 2) / c.z + c.y]; }
   screen(p) { const c = this.cam; return [(p[0] - c.x) * c.z + this.w / 2, (p[1] - c.y) * c.z + this.h / 2]; }
   // the zones round the map that could still be added, and how far one can look out over them
@@ -38,8 +43,11 @@ class View {
     this.clampCam();
   }
   zoneAt(p) { return (this.free || []).find(z => p[0] > z.b[0] && p[0] < z.b[2] && p[1] > z.b[1] && p[1] < z.b[3]) || null; }
+  // Keeps the map in view and limits how far one can zoom.
   clampCam() { const s = this.reach || this.level.size, c = this.cam; c.z = T.clamp(c.z, Math.min(this.w / (s[2] - s[0]), this.h / (s[3] - s[1])) * .9, 22); const X = this.w / 2 / c.z, Y = this.h / 2 / c.z, fit = (v, a, b, r) => b - a < 2 * r ? (a + b) / 2 : T.clamp(v, a + r, b - r); c.x = fit(c.x, s[0], s[2], X); c.y = fit(c.y, s[1], s[3], Y); this.dirty = true; this.touched = performance.now(); }
+  // Zooms by factor k and keeps the point under (px, py) where it is.
   zoom(k, px = this.w / 2, py = this.h / 2) { const a = this.world(px, py); this.cam.z *= k; this.clampCam(); const b = this.world(px, py); this.cam.x += a[0] - b[0]; this.cam.y += a[1] - b[1]; this.clampCam(); }
+  // Prepares the shapes that only depend on the map. setNet does the same for those that change with the plan.
   setLevel(level) {
     this.free = []; this.gaps = []; this.reach = null;
     this.level = level; this.shapes = {}; this.zones = {};
@@ -50,6 +58,7 @@ class View {
     this.paths = new Path2D(); level.paths.forEach(p => add(this.paths, p));
     this.sides = new Path2D(); level.side_streets.forEach(p => add(this.sides, p));
   }
+  // far: streets in the view of a whole city. names: street names with place and angle. box: the frame of a street or junction, to skip what is out of sight.
   setNet(net) {
     this.net = net; this.dirty = true; this.shot = null; this.slow = null;
     this.areas = net.nodes.filter(n => n.mouths.length > 1).map(n => ({n, level: n.mouths.reduce((b, m) => Math.abs(m.road.level) < Math.abs(b) ? m.road.level : b, 9), path: this.junction(n), disc: n.dome ? (q => { q.arc(n.x, n.y, n.room, 0, 7); return q; })(new Path2D()) : null}));
@@ -70,9 +79,11 @@ class View {
     }
   }
   main(r) { return /^(motorway|trunk|primary|secondary)/.test(r.cls || ''); }
+  // Is any part of this frame on the screen? look() works out what part of the map the screen shows.
   sees(b) { const v = this.rect; return b[2] > v[0] && b[0] < v[2] && b[3] > v[1] && b[1] < v[3]; }
   look() { const a = this.world(-20, -20), b = this.world(this.w + 20, this.h + 20); this.rect = [a[0], a[1], b[0], b[1]]; }
   get city() { return !!this.level.big && this.cam.z < .45; }     // so far out that single vehicles are too small to see
+  // The outline of a junction: along the mouths of its streets, with curved corners in between.
   junction(n) {
     const q = new Path2D(), M = n.mouths.map(m => ({...m, l: [m.p[0] + m.d[1] * m.h, m.p[1] - m.d[0] * m.h], r: [m.p[0] - m.d[1] * m.h, m.p[1] + m.d[0] * m.h]}));
     M.forEach((m, i) => {
@@ -88,7 +99,9 @@ class View {
     });
     q.closePath(); return q;
   }
+  // From here on, draw in metres instead of pixels.
   apply(g) { const c = this.cam, k = c.z * this.dpr; g.setTransform(k, 0, 0, k, (this.w / 2 - c.x * c.z) * this.dpr, (this.h / 2 - c.y * c.z) * this.dpr); }
+  // Draws the map, from the bottom up: land, water, parks, buildings, then streets by level (tunnels, ground, bridges), then places and roundabouts.
   ground() {
     const g = this.g, K = LOOK[this.dark ? 'dark' : 'light'], z = this.cam.z, s = this.level.size, net = this.net;
     const t0 = performance.now(), cv = this.cv[0]; this.look();
@@ -134,6 +147,7 @@ class View {
     }
     g.lineCap = 'butt';
   }
+  // Names of districts and streets. They are drawn in pixels, so that they stay readable at every zoom.
   labels(g) {
     const z = this.cam.z;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -158,6 +172,7 @@ class View {
       }
     }
   }
+  // Lane lines, bus lanes, stop and give-way lines and lane arrows. All of one kind go into one path, which is much faster to draw.
   markings(g, K, lv) {
     const net = this.net, dash = new Path2D(), solid = new Path2D(), stop = new Path2D(), give = new Path2D(), arrows = new Path2D(), bus = new Path2D();
     for (const l of net.links) if (l.level === lv && this.sees(l.road.box)) {
@@ -181,12 +196,15 @@ class View {
     g.lineWidth = .7; g.stroke(stop); g.lineWidth = .5; g.setLineDash([.7, .5]); g.stroke(give); g.setLineDash([]);
     g.lineWidth = .3; g.stroke(arrows);
   }
+  // One lane arrow at p in direction d. mask as in sim.js: 1 left, 2 straight, 4 right.
   arrow(q, p, d, mask) {
     const at = (f, s) => [p[0] + d[0] * f - d[1] * s, p[1] + d[1] * f + d[0] * s];
     add(q, [at(-2.4, 0), at(mask & 2 ? 2.2 : .2, 0)]);
     if (mask & 2) add(q, [at(1.2, -.6), at(2.2, 0), at(1.2, .6)]);
     for (const [bit, s] of [[1, -1], [4, 1]]) if (mask & bit) { add(q, [at(.2, 0), at(.2, s * 1.2)]); add(q, [at(.8, s * .7), at(.2, s * 1.25), at(-.4, s * .7)]); }
   }
+  // Draws everything that moves. ahead: seconds since the last step of the simulation. extra: what app.js wants shown, such as the
+  // selected vehicle (car), its way (route), drawn areas, lane connections (joins) or the result of a test by street (delta).
   frame(sim, ahead, extra) {
     if (this.dirty) {
       const a = this.shot, c = this.cam;                         // a drawing that takes long is only shifted while the map moves
@@ -276,6 +294,7 @@ class View {
     if (P.length > 2) { g.fillStyle = '#2f8fe830'; g.fill(line(P, true), 'evenodd'); }
     g.strokeStyle = '#fff'; g.lineWidth = 6 * w; g.stroke(line(P)); g.strokeStyle = '#00539f'; g.lineWidth = 3.5 * w; g.stroke(line(P));
   }
+  // Handles for the corners of the chosen area and of the one being drawn. The first corner is green: clicking it closes the outline.
   corners(g, areas, pen) {
     const w = 1 / this.cam.z, dot = (p, r, fill) => { g.beginPath(); g.arc(p[0], p[1], r * w, 0, 7); g.fillStyle = fill; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5 * w; g.stroke(); };
     for (const a of areas) if (a.sel) for (const p of a.pts) dot(p, 8, '#00539f');
@@ -315,6 +334,7 @@ class View {
       else { const h = T.dist(p0, J.at) * .4; g.strokeStyle = '#fff'; g.lineWidth = w; g.beginPath(); g.moveTo(...p0); g.quadraticCurveTo(p0[0] + e[0] * h, p0[1] + e[1] * h, J.at[0], J.at[1]); g.stroke(); }
     }
   }
+  // The dots and rings to drag between, and the + and - handles that add or remove a lane before the junction.
   dots(g, J) {
     const pull = J.pull;
     if (pull && pull.ghost) {                                    // the lane as it would be when you let go
@@ -334,6 +354,7 @@ class View {
     for (const f of J.from) { g.globalAlpha = J.active && J.active !== f ? .4 : 1; dot(f.p, J.active === f || J.hover === f ? 1.35 : 1, f.color, '#fff'); }
     g.globalAlpha = 1;
   }
+  // What the pointer is over, what is chosen, and streets the plan closes.
   marks(g, extra) {
     const net = this.net, w = Math.max(1, 3 / this.cam.z);
     for (const [s, col] of [[extra.hover, '#ffffffc0'], [extra.sel, '#fff']]) {

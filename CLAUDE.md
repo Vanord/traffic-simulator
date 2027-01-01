@@ -1,0 +1,49 @@
+# City traffic lab
+
+A traffic simulator that runs in the browser on real OpenStreetMap streets. People change junctions, lanes and streets, then test the plan against today's layout. Plain JavaScript, no dependencies, no build step. The website is this folder, served as it is by GitHub Pages.
+
+## Where things are
+
+- `sim.js`: the traffic model. `Network` builds the streets from a map plus a plan, `Demand` makes the trips, `Sim` moves the vehicles, `check` refuses plans that break the traffic, `measure` runs a test. It must not touch the page, because it also runs in workers and in Node.
+- `import.js`: turns an OpenStreetMap file into a map, chooses the amount of traffic (`findFlow`), and moves a plan to a fresh copy of a map (`carryPlan`). It must not touch the page either.
+- `view.js`: draws on two canvases. It reads the simulation and never changes it.
+- `app.js`: the panel, editing, tests, map downloads and saved maps.
+- `index.html`: the page and all its styles. The scripts load in the order sim, import, view, app, and share the global `Traffic`.
+- `data/`: the three built-in cities, made with the scripts in `tools/`. Don't edit them by hand.
+- `docs/DEVELOPMENT.md`: how each feature works, and the format of maps and plans. Read the section on a feature before changing it, and update it afterwards.
+
+## Run and test
+
+```
+python3 -m http.server          # then open http://localhost:8000
+node tests/stress.js data/london.json 2400
+node tests/lanes.js data/london.json
+node tests/mini.js data/london.json
+node tests/extra.js data/london.json
+node tests/roundabouts.js - data/london.json 1.6
+node tests/areas.js - data/paris.json
+node tests/kinds.js - data/paris.json
+node tests/first-exit.js .. data/london.json
+```
+
+There is no test runner. Each script prints its counts: overlaps, `bad` and `nan` should be 0, and no line should say `FAIL`. They take up to a minute each, so run the ones for what you changed. `big.js` and `carry.js` need an imported map saved as JSON. Also open the page and try the change, because nothing tests `app.js` and `view.js`.
+
+`lanes.js` reports 9 wrong lanes (`viol`) out of about 1,100 for `data/newyork.json`. `mini.js` reports 1 overlap for `data/london.json`. Both are known open problems, not something you broke.
+
+## Rules that are easy to break
+
+- Units are metres, seconds and m/s. Screen y points down. Speed limits are stored in km/h, and `units` only changes what people see.
+- `drive_side` can be left or right. Use `net.side`, `turnAngle` and "kerb"/"mid", never "left" or "right", in the model. Try changes in London and in Paris.
+- The same seed must give the same trips whatever the plan, or comparing a plan with today means nothing. `Demand.one` always draws twelve random numbers, so keep that fixed. Don't use `Math.random` in `sim.js`.
+- A `Network` is never changed after it is built. Every edit builds a new one and `Sim.adopt` moves the vehicles over.
+- Every change to a plan goes through `edit()` in `app.js`. A new field in a plan also needs `tidy`, `cleanPlan`, `changes` and `carryPlan`.
+- Plans and maps are saved in visitors' browsers (`ctl-*` in localStorage, `city-traffic-lab` in IndexedDB). Keep old ones readable.
+- Text from maps, plans or people goes through `esc()` before it becomes HTML.
+- Keep vehicles and streets simple to draw. Large maps have thousands of vehicles.
+- The credit to OpenStreetMap and Overture Maps has to stay on the page. See `DATA-LICENSE.md`.
+
+## Style
+
+- Comments say why, or explain a term. Comment every new function whose name doesn't say it all.
+- Text in the page is plain English in whole sentences, for people who don't know traffic engineering.
+- Don't add a library or a build step without asking.

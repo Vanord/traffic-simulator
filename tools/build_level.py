@@ -15,6 +15,7 @@ W, S, E, N = map(float, sys.argv[5:9])
 DRIVE = ["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street"]
 MERGE_M = 20.0      # junction nodes closer than this along a road become one junction
 SIGNAL_M = 45.0     # a signal this close to a junction controls that junction
+# metres per degree at this latitude
 kx = 111320 * math.cos(math.radians((S + N) / 2)); ky = 110574
 cx, cy = (W + E) / 2, (S + N) / 2
 proj = lambda x, y, z=None: ((x - cx) * kx, (cy - y) * ky)     # metres, y down
@@ -23,6 +24,7 @@ load = lambda n: json.load(open(f"{raw}/{n}.json"))
 area = P(box(W, S, E, N))
 rnd = lambda pts: [[round(x, 1), round(y, 1)] for x, y in pts]
 
+# Overture rules can hold for a part of a street only, given as a share of its length.
 def applies(rule, t):
     b = rule.get("between")
     return b is None or b[0] <= t <= b[1]
@@ -46,10 +48,12 @@ use = Counter(c["connector_id"] for s in drivable for c in s["connectors"])
 G = nx.MultiGraph()       # edge attrs: line runs u -> v
 decor = []
 
+# src and dst keep the direction of the line, because networkx does not keep the order of an edge's ends.
 def add_edge(u, v, line, **a):
     G.add_node(u); G.add_node(v)
     G.add_edge(u, v, line=line, src=u, dst=v, **a)
 
+# Cut every street at its junctions and at the edge of the map. Where it leaves the map it gets a "gate".
 nb = 0
 for s in drivable:
     line = P(shape(s["geometry"]))
@@ -89,6 +93,7 @@ def join(a, b, n):
         if x and y: return x[0], y[1], LineString(x[2] + y[2][1:])
     return None
 
+# Join the pieces of a street at every point that is no junction.
 def smooth():
     changed = True
     while changed:
@@ -128,6 +133,7 @@ fill = []
 pos = {}
 for u, v, d in G.edges(data=True):
     pos[d["src"]] = d["line"].coords[0]; pos[d["dst"]] = d["line"].coords[-1]
+# Union-find: every junction points to the one it was merged into.
 uf = {n: n for n in G}
 def find(n):
     while uf[n] != n: n = uf[n]
@@ -151,6 +157,7 @@ spread = {b: max(math.dist(centre[b], pos[m]) for m in ms) for b, ms in members.
 G = H
 prune(); smooth()
 
+# Give every traffic light to the nearest junction along its street.
 signals = set()
 for r in load("infrastructure"):
     if r["class"] != "traffic_signals" or r["geometry"]["type"] != "Point": continue
@@ -185,6 +192,7 @@ ids = {n: i for i, n in enumerate(G)}
 nodes = [dict(x=round(centre.get(n, pos.get(n))[0], 1), y=round(centre.get(n, pos.get(n))[1], 1),
               r=round(spread.get(n, 0), 1), gate=n in gates, signal=n in signals) for n in ids]
 
+# A guess from the class of the street: [forward, backward]. Real lane counts from OpenStreetMap replace it below.
 def lanes(c, oneway):
     big = c in ("motorway", "trunk", "primary")
     return [2, 0] if oneway and big else [1, 0] if oneway else [2, 2] if big else [1, 1]
@@ -199,6 +207,7 @@ ways = {e["id"]: (P(LineString([(q["lon"], q["lat"]) for q in e["geometry"]])), 
 stops_at = {e["id"]: Point(proj(e["lon"], e["lat"])) for e in osm if e["type"] == "node"}
 shapes = [LineString(r["pts"]) for r in roads]
 
+# Compare five points along each road with the OpenStreetMap ways there, and take the lane count found most often.
 counted = 0
 for r, line in zip(roads, shapes):
     votes = Counter()
@@ -210,6 +219,7 @@ for r, line in zip(roads, shapes):
         n = votes.most_common(1)[0][0]; counted += 1
         r["lanes"] = [min(n, 4), 0] if r["lanes"][1] == 0 else [max(1, min(n // 2, 3))] * 2
 
+# Direction of a line at s metres, as a unit vector.
 def heading(line, s):
     a, b = line.interpolate(max(s - 2, 0)), line.interpolate(min(s + 2, line.length))
     d = math.hypot(b.x - a.x, b.y - a.y) or 1
@@ -236,6 +246,7 @@ for x in dirs:
     for y in by_start[ends(x)[1]]:
         if y[0] != x[0]: R.add_edge(x, y, w=shapes[y[0]].length)
 
+# Follow each bus line along the finished roads: sample its route, find the road at each point, then fill the gaps with the shortest way.
 for rel in osm:
     if rel["type"] != "relation" or rel["tags"].get("ref", "N").startswith("N"): continue    # N: night buses
     chain = []          # runs of ways that follow on from each other, in travel order
@@ -337,6 +348,7 @@ def snap(r):
         if e: pts.reverse()
     r["pts"] = pts
 
+# Gives road i another line and moves the bus stops along with it.
 def replace_line(i, pts):
     global old_len, new_len
     old_len = length(roads[i]); roads[i]["pts"] = pts; new_len = length(roads[i])
@@ -383,6 +395,7 @@ while again:
         r["pts"] = r["pts"] + q["pts"][1:]; r["b"] = q["b"]; r["name"] = r["name"] or q["name"]
         roads[j] = None; again = True
 
+# Removes small bends and turns real corners into smooth curves. import.js does the same for imported maps.
 def straighten(pts):
     pts = list(LineString(pts).simplify(KINK_M).coords)
     i = 1
@@ -425,9 +438,11 @@ free = {x for x in runs if nodes[ends(*x)[1]]["gate"]}
 while more := {x for x in runs if x not in free and any(y[0] != x[0] and ends(*y)[0] == ends(*x)[1] for y in free)}: free |= more
 for i, d in set(runs) - free: roads[i]["lanes"][d] = 0
 
+# The space that roads and pavements take. Buildings are cut back to its edge.
 corridor = unary_union([LineString(r["pts"]).buffer(sum(r["lanes"]) * LANE_M / 2 + PAVEMENT_M, cap_style="flat") for r in roads]
                        + [Point(n["x"], n["y"]).buffer(LANE_M + PAVEMENT_M + 2) for n in nodes if not n["gate"]])
 
+# Outlines from one of the raw files, cut to the map and simplified.
 def polys(name, keep=lambda r: True, min_area=20, tol=0.4):
     res = []
     for r in load(name):
@@ -456,6 +471,7 @@ places = [r for r in load("place") if (r.get("confidence") or 0) > 0.6 and (r.ge
 pts = [P(shape(r["geometry"])) for r in places]
 tree = STRtree(pts)
 
+# r: the building's record. g: its outline.
 def use_of(r, g):
     k = BY_CLASS.get(r["class"]) or BY_TAG.get(r["subtype"])
     if k: return k

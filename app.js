@@ -1,49 +1,64 @@
 // The controls: choosing things on the map, changing them, and testing the plan.
 {
 const T = Traffic, $ = id => document.getElementById(id), panel = $('panel'), stage = $('stage');
+// Everything that comes from a map, a plan or a person goes through esc before it becomes HTML.
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const clone = o => JSON.parse(JSON.stringify(o)), blank = () => ({nodes: {}, roads: {}});
+// Small things are kept in localStorage: options, plans and the list of maps. A browser may refuse, and then they last until the page closes.
 const store = {get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }};
 const HOME = window.LAB_HOME ?? /\.github\.io$/.test(location.hostname);      // on the person's own computer or a website of our own, where the page may download maps; elsewhere set LAB_HOME before this script
+// A file of this site as text. The one-file copy made by tools/pack_home.py carries its files inside the page.
 const own = async f => { const e = document.getElementById('own:' + f); if (e) return e.textContent; const r = await fetch(f); if (!r.ok) throw new Error('map file ' + r.status); return r.text(); };
 const view = new View(stage, $('ground'), $('live'));
 const opt = {city: 'london', time: 'morning', volume: 1, accidents: 'off', speed: 4, ...store.get('ctl-options')};
 if (!T.TIMES[opt.time]) opt.time = 'morning';
+// level: the map. base: its network as it is today. plan: the person's changes (see Network in sim.js). net: the network with the plan.
+// sel: what is chosen, one of {node}, {road}, {car} or {area}. screen: which panel shows when nothing is chosen.
 let level, base, plan = blank(), net, sim, undo = [], redo = [], sel = null, hover = null, screen = 'home', running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+// draft: lines that don't work yet, kept apart from the plan. joins: what lay() shows. grip: the dot being dragged. armed: a dot that was
+// tapped and waits for its target. pull: a lane being added or removed. fly: the camera on its way.
 let draft = null, joins = null, grip = null, armed = null, fly = null, pull = null;   // lane connections being drawn
+// result: the last test. tried: the last "Try every type". busy: a long job, which blocks edits. load: number of the latest open().
 let result = null, tried = null, busy = null, load = 0;
 const cities = {}, SIZES = [[12, 'Small, 24 m'], [16, 'Medium, 32 m'], [22, 'Large, 44 m'], [30, 'Very large, 60 m']];
 const settings = () => ({time: opt.time, volume: opt.volume, accidents: opt.accidents, areas: plan.areas || NONE}), NONE = [];
 let overZone = null, pen = null, knob = null;                     // an area being drawn, a corner being moved
+// Steps of the sliders for an area.
 const STEPS = [0, .25, .5, .75, 1, 1.5, 2, 3, 4, 6, 10];
 
 // ---- names people can recognise ----
 const roadsAt = n => level.roads.map((r, i) => ({r, i})).filter(x => x.r.a === n || x.r.b === n);
 // speeds are kept in km/h; people see the unit on the signs of that country
 const MILE = 1.609344, miles = () => level.units === 'mph', unit = () => miles() ? 'mph' : 'km/h', shown = kmh => Math.round(miles() ? kmh / MILE : kmh);
+// Speed limits to choose from, in the country's own unit, with the present one among them.
 const limits = now => { const near = v => Math.abs(shown(v) - shown(now)) < 1, L = miles() ? [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70].map(v => Math.round(v * MILE)) : [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120]; return [...L.filter(v => !near(v)), now].sort((a, b) => a - b).map(v => [v, `${shown(v)} ${unit()}`]); };
 const roadName = i => level.roads[i].name || 'Unnamed street';
 function nodeName(n) {
   const names = [...new Set(roadsAt(n).sort((a, b) => b.r.lanes[0] + b.r.lanes[1] - a.r.lanes[0] - a.r.lanes[1]).map(x => x.r.name).filter(Boolean))];
   return names.length > 1 ? names[0] + ' and ' + names[1] : names[0] ? names[0] + ' junction' : 'Unnamed junction';
 }
+// The direction of travel in words.
 function bound(i, dir) {
   const p = level.roads[i].pts, a = dir ? p[p.length - 1] : p[0], b = dir ? p[0] : p[p.length - 1];
   const x = b[0] - a[0], y = b[1] - a[1];
   return Math.abs(x) > Math.abs(y) ? x > 0 ? 'Eastbound' : 'Westbound' : y > 0 ? 'Southbound' : 'Northbound';
 }
+// The streets at a junction, going round it, each with its letter and the link that leads in.
 const approaches = n => {
   const c = level.nodes[n], ang = x => { const p = x.r.a === n ? x.r.pts : x.r.pts.slice().reverse(), q = T.sample(p, T.lengths(p), 15); return Math.atan2(q[1] - c.y, q[0] - c.x); };
   return roadsAt(n).map(x => ({...x, dir: x.r.b === n ? 0 : 1, t: ang(x)})).sort((a, b) => a.t - b.t).map((x, k) => ({...x, tag: 'ABCDEFGH'[k], link: net.along(x.i, x.dir).at(-1)}));
 };
+// The roundabout of a junction, what is there today, and what is there in the plan.
 const ringOf = (p, n) => p.nodes[n]?.ring || level.nodes[n].ring;
 const todayKind = n => level.nodes[n].ring ? 'ring' : level.nodes[n].mini ? 'mini' : base.nodes[n].phases.length ? 'lights' : 'priority';
 const kindOf = n => { const e = plan.nodes[n]; return e && e.control || (level.nodes[n].ring ? 'ring' : level.nodes[n].mini ? 'mini' : level.nodes[n].signal && base.nodes[n].phases.length ? 'lights' : 'priority'); };
 
 // ---- changing the plan ----
 let toastEnd;
+// A short message over the map. Longer texts stay longer.
 function toast(text) { $('toast').textContent = text; $('toast').hidden = false; clearTimeout(toastEnd); toastEnd = setTimeout(() => { $('toast').hidden = true; }, Math.max(5000, text.length * 90)); }
 const MAC = /Mac|iP(hone|ad)/.test(navigator.platform), ctrl = e => e.ctrlKey || MAC && e.metaKey;
+// Removes everything from a plan that changes nothing, so that an undone edit leaves no trace.
 function tidy(p) {
   if (p.areas && !p.areas.length) delete p.areas;
   for (const k of ['nodes', 'roads']) for (const i in p[k]) {
@@ -57,12 +72,14 @@ function tidy(p) {
   }
   return p;
 }
+// Every change to the plan goes through here. change gets a copy to work on; the copy is used only if check() finds no fault with it.
 function edit(change) {
   const p = clone(plan); change(p); tidy(p);
   const why = T.check(level, p, base);
   if (why) { toast(why); render(); return false; }
   undo.push(plan); redo = []; const a = armed && [armed.l.key, armed.i]; use(p); if (a) { lay(); armed = joins?.from.find(f => f.l.key === a[0] && f.i === a[1]) || null; } return true;
 }
+// Makes p the plan: new network, vehicles moved over, map drawn again, plan saved.
 function use(p) {
   draft = null; joins = null; grip = null; armed = null; pull = null;
   const streets = sim && net && JSON.stringify([p.nodes, p.roads]) !== JSON.stringify([plan.nodes, plan.roads]);      // an area alone changes no street
@@ -73,12 +90,14 @@ function use(p) {
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; render();
 }
 const node = (p, n) => p.nodes[n] || (p.nodes[n] = {}), road = (p, i) => p.roads[i] || (p.roads[i] = {});
+// Gives junction n another type and drops settings that only fit the old one.
 function control(p, n, kind, extra) { const e = node(p, n);
   if ((kind === 'ring') !== (kindOf(n) === 'ring')) { delete e.joins; for (const a of approaches(n)) for (const k of ['joins', 'first']) if (p.roads[a.i]?.[k]) delete p.roads[a.i][k][a.dir]; }   // those lines lead nowhere now
   if (extra?.ring?.lanes === 1) delete e.joins;
   delete e.ring; delete e.greens; delete e.split; e.control = kind; Object.assign(e, extra); if (kind === todayKind(n) && !Object.keys(extra || {}).length) delete e.control; }
 
 // ---- one lane more or fewer for the last stretch before a junction ----
+// Which side of the street is the kerb depends on the side people drive on. roomFor: shortest and longest such lane that fits.
 const SIDES = () => net.side < 0 ? [['kerb', 'left'], ['mid', 'right']] : [['mid', 'left'], ['kerb', 'right']];
 const extraOf = (i, d, side) => plan.roads[i]?.extra?.[d]?.[side] || 0;
 const mouthOf = (i, d) => { const l = net.along(i, d).at(-1); return l ? l.road.trim[1 - d] + (net.rings[level.roads[i][d ? 'a' : 'b']]?.r || 0) : 8; };
@@ -102,6 +121,7 @@ function extraHtml(i, d) {
   return SIDES().map(([side, name]) => { const v = extraOf(i, d, side); return `<div class="row"><span>On the ${name}: ${v > 0 ? 'lane added' : v ? 'lane removed' : 'no change'}</span>${step('extra', v ? (v > 0 ? '+' : '−') + Math.round(Math.abs(v) - mouthOf(i, d)) : '0', ' m', `data-r="${i}" data-d="${d}" data-side="${side}"`, `lane on the ${name} before the junction`)}</div>`; }).join('');
 }
 
+// The plan in words, one entry for each junction or street.
 function changes() {
   const out = [];
   for (const n in plan.nodes) {
@@ -121,9 +141,11 @@ function changes() {
 const lanes = n => n + (n === 1 ? ' lane' : ' lanes');
 
 // ---- the panel ----
+// Building blocks of the panel: a row of buttons, a minus/plus stepper and a list. data-do names the action in the click handler below.
 const seg = (act, items, now, cls = '') => `<div class="seg ${cls}" role="group">${items.map(([v, l, off]) => `<button data-do="${act}" data-v="${v}" aria-pressed="${String(v) === String(now)}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
 const step = (act, v, unit, more = '', label = '') => `<span class="step"><button data-do="${act}" data-v="-1" ${more} aria-label="Less, ${esc(label)}">−</button><output>${v}${unit}</output><button data-do="${act}" data-v="1" ${more} aria-label="More, ${esc(label)}">+</button></span>`;
 const pickOne = (id, items, now, more = '') => `<select id="${id}" ${more}>${items.map(([v, l]) => `<option value="${v}" ${String(v) === String(now) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+// The panel is written anew on every change. Scroll position and keyboard focus are put back afterwards.
 function render() {
   if (!sim) return;
   const keep = panel.scrollTop, focus = document.activeElement && panel.contains(document.activeElement) ? [...panel.querySelectorAll('button,select,input')].indexOf(document.activeElement) : -1;
@@ -167,6 +189,7 @@ function countOf(i) {                            // vehicles an hour in this are
   const flat = all.map((a, k) => k === i ? {...a, out: 1, in: 1} : a), r = {now: T.countArea(base, settings(), all[i], 24000), usual: T.countArea(base, {...settings(), areas: flat}, flat[i], 24000)};
   if (counts.size > 40) counts.clear(); counts.set(key, r); return r;
 }
+// The panel for a drawn area. The sections after it do the same for a vehicle, a junction and a street.
 function areaHtml(i) {
   const a = plan.areas[i], c = countOf(i), n = v => v < 1 ? 'none' : v < 10 ? 'under 10' : 'about ' + Math.round(v / 10) * 10;
   const like = a.kind ? 'typical is' : 'usually', row = (id, label, v, now, usual) => `<label for="${id}" class="row" style="margin:14px 0 0"><span>${label}</span><b id="${id}Now">${percent(v)}</b></label><input type="range" id="${id}" min="0" max="${STEPS.length - 1}" step="1" value="${STEPS.reduce((b, x, k) => Math.abs(x - v) < Math.abs(STEPS[b] - v) ? k : b, 0)}" aria-valuetext="${percent(v)}"><p class="soft">${n(now)[0].toUpperCase() + n(now).slice(1)} an hour${v === 1 ? '' : `, ${like} ${n(usual)}`}.</p>`;
@@ -201,11 +224,13 @@ function wayOf(c) {                              // the line ahead of a vehicle,
   }
   return {pts, at: c.to?.at ? [c.to.x, c.to.y] : null, color: c.line ? '#d0142e' : T.WHY[c.why].color};
 }
+// The five junctions with the most vehicles held up.
 function jamList() {
   const by = new Map();
   for (const l of net.links) { const n = net.nodes[l.to]; if (n.gate) continue; const o = n.origin; by.set(o, (by.get(o) || 0) + l.loss); }
   return [...by].filter(x => x[1] > .8).sort((a, b) => b[1] - a[1]).slice(0, 5);
 }
+// Updates the list in place, twice a second, so that a button doesn't vanish under the pointer.
 function jams() {
   const ul = $('jams'); if (!ul) return;
   const J = jamList(), max = Math.max(8, J[0]?.[1] || 0);
@@ -233,6 +258,7 @@ function across(n, R) {                          // a street that runs over the 
   const q = level.nodes[n], own = level.roads.find(r => r.a === n || r.b === n);
   return level.roads.findIndex(r => r.a !== n && r.b !== n && (r.level || 0) === (own?.level || 0) && r.pts.some((p, i) => i && T.pointSeg([q.x, q.y], r.pts[i - 1], p) < R));
 }
+// How many buildings a roundabout of this radius would touch.
 function hits(n, R) {
   const c = level.nodes[n];
   return level.buildings.filter(b => b.pts.some((p, i) => T.pointSeg([c.x, c.y], p, b.pts[(i + 1) % b.pts.length]) < R)).length;
@@ -303,6 +329,7 @@ function resultHtml() {
 
 // ---- running whole days in the background ----
 let runner;
+// Tests run in workers, so that the page stays usable. A worker gets sim.js as text, so nothing else has to be hosted.
 async function startWorkers(n) {
   if (!runner) {
     const code = await own('sim.js');
@@ -310,6 +337,8 @@ async function startWorkers(n) {
   }
   return Array.from({length: n}, () => { const w = new Worker(runner); w.postMessage({level}); return w; });
 }
+// Runs every plan for a number of days and returns the measurements as [plan][day]. The same day has the same trips for every plan.
+// null: it was cancelled or went wrong.
 async function simulate(plans, days, title, note) {
   const jobs = []; plans.forEach((p, k) => { for (let s = 1; s <= days; s++) jobs.push({k, plan: p, seed: s * 7}); });
   const out = plans.map(() => []), part = jobs.map(() => 0);
@@ -343,9 +372,11 @@ const spots = p => [...Object.keys(p.nodes).map(n => [level.nodes[n].x, level.no
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 function compare(A, B) {                      // the same days side by side: is the gap bigger than chance?
   const d = A.map((a, i) => B[i].lost / a.lost - 1), m = mean(d), se = Math.sqrt(d.reduce((s, x) => s + (x - m) * (x - m), 0) / (d.length - 1) / d.length);
+  // 95% values of Student's t distribution, by number of days.
   const t = {2: 12.7, 3: 4.3, 4: 3.18, 5: 2.78, 6: 2.57, 8: 2.36}[d.length] || 2.3, change = mean(B.map(b => b.lost)) / mean(A.map(a => a.lost)) - 1;
   return {d: change, sure: Math.abs(m) > t * se && Math.abs(change) > .02 && m * change > 0};
 }
+// Compares the plan with today and shows the result.
 async function test() {
   const days = level.big ? 4 : 6, secs = level.big ? 600 : 1200, at = spots(plan), R = await simulate([null, plan], days, 'Testing your plan', `for ${days} simulated days`);
   if (R) {
@@ -363,6 +394,7 @@ async function test() {
   }
   render();
 }
+// Tests every type of junction at n, with the rest of the plan as it is.
 async function tryAll(n) {
   const kind = kindOf(n), e = plan.nodes[n] || {}, rows = [{label: 'As it is now', now: true, plan}];
   const want = [['Give way, by size of street', 'priority', {}], ['Traffic lights', 'lights', {}], ['Lights, one approach at a time', 'lights', {split: true}], ['Mini roundabout', 'mini', {}], ...SIZES.slice(0, 3).map(([r, l]) => [`Roundabout, ${r * 2} m`, 'ring', {ring: {r, lanes: 1}}]), ['Roundabout, 44 m, two lanes', 'ring', {ring: {r: 22, lanes: 2}}]];
@@ -381,6 +413,7 @@ async function tryAll(n) {
 }
 
 // ---- what the panel's controls do ----
+// One listener serves all buttons: data-do is the action, data-v its value.
 panel.addEventListener('click', ev => {
   const b = ev.target.closest('[data-do]'); if (!b) return;
   const v = b.dataset.v, n = sel?.node, i = sel?.road;
@@ -499,12 +532,14 @@ function carAt(x, y) {                           // the vehicle right under the 
   for (const l of net.links) { if (!view.sees(l.road.box)) continue; for (const k of l.lanes) for (const c of k.cars) { const [a, b, t] = sim.pose(c, 0), u = w[0] - a, v = w[1] - b; if (Math.abs(u * Math.cos(t) + v * Math.sin(t)) < c.length / 2 + near && Math.abs(v * Math.cos(t) - u * Math.sin(t)) < c.width / 2 + near) return c; } }
   return null;
 }
+// What a click at this point chooses.
 function pickAt(x, y) {
   const z = view.zoneAt(view.world(x, y)); if (z) return {zone: [z.i, z.j]};
   const s = hit(x, y); if (s?.node !== undefined) return s;       // junctions first: they are what people come to change
   const c = carAt(x, y); if (c) return {car: c}; if (s) return s;
   const w = view.world(x, y), i = (plan.areas || []).findLastIndex(a => T.inPoly(w, a.pts)); return i < 0 ? null : {area: i};
 }
+// Chooses something and shows its panel. move: also bring it into view.
 function choose(s, move) {
   if (s?.zone) return addZones([s.zone]);
   sel = s; draft = null; joins = null; armed = null; grip = null; result = null; screen = 'home'; tried = null; panel.scrollTop = 0; render();
@@ -519,6 +554,7 @@ function choose(s, move) {
   else if (s.car) return;
   else if (move) { const q = level.roads[s.road].pts, m = q[q.length >> 1]; glide(m[0], m[1], Math.max(view.cam.z, 4)); }
 }
+// Moves the camera there smoothly, or at once for people who prefer less motion.
 function glide(x, y, z) {
   const c = view.cam;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { Object.assign(c, {x, y, z}); view.clampCam(); return; }
@@ -559,7 +595,9 @@ function stretch(w, less = pull.less) {                             // the point
   pull.ghost = T.offsetLine(line, (q.side === 'kerb' ? q.w + (there ? -.5 : .5) : -q.half + (there ? .5 : 0)) * T.LANE * net.side); pull.tip = pull.ghost[0];
   pull.text = pull.len ? `${less ? 'One lane fewer' : 'One lane more'}, ${Math.round(pull.len - mouth)} m` : q.has ? 'As it was' : 'Drag along the street';
 }
+// The closest item of a list, if it is close enough to grab.
 const near = (list, p) => { let best = null, d = Math.max(1.7, 17 / view.cam.z); for (const x of list) { const k = T.dist(x.p, p); if (k < d) { d = k; best = x; } } return best; };
+// Connects lane f with lane t, or removes that line if it is there. A result that breaks the traffic becomes a draft.
 function link(f, t) {
   if (t.b.road === f.l.road) return toast('A lane can’t turn straight back into its own street.');
   const p = clone(draft ? draft.plan : plan), round = f.l.road.ring !== undefined, e = round ? node(p, f.l.road.ring) : road(p, f.l.road.id), at = round ? f.l.road.arm : f.l.dir, ref = t.b.key + ':' + t.j;
@@ -572,6 +610,7 @@ function link(f, t) {
   lay(); if (hold && joins) armed = joins.active = joins.from.find(x => x.l.key === key && x.i === i) || null;
 }
 
+// The junction or street under the pointer.
 function hit(px, py) {
   const p = view.world(px, py), z = view.cam.z; if (view.zoneAt(p)) return null; let best = null, d = 1e9;
   level.nodes.forEach((n, i) => { if (n.gate) return; const r = net.rings[i], reach = r ? r.r + r.half + 2 : Math.max(10, 14 / z), k = T.dist(p, [n.x, n.y]); if (k < reach && k < d && roadsAt(i).length > 2) { d = k; best = {node: i}; } });
@@ -580,8 +619,10 @@ function hit(px, py) {
   level.roads.forEach((r, i) => { const w = (r.lanes[0] + r.lanes[1]) * 1.6; for (let k = 1; k < r.pts.length; k++) { const q = T.pointSeg(p, r.pts[k - 1], r.pts[k]) - w + 3; if (q < d) { d = q; best = {road: i}; } } });
   return best;
 }
+// Pointers that are down, by id. Two of them zoom. moved: pixels since the press; a few still count as a click.
 const fingers = new Map(); let moved = 0;
 const local = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+// In order of importance: corner of an area, handle or dot at the chosen junction, then the map itself.
 stage.addEventListener('pointerdown', e => { if (e.target.tagName !== 'CANVAS') return; fly = null; stage.setPointerCapture(e.pointerId); fingers.set(e.pointerId, local(e)); if (fingers.size > 1) { knob = null; moved = 99; grip = null; pull = null; if (joins) joins.pull = null; return; } moved = 0;
   if (sel?.area !== undefined && !pen && !busy) { const P = plan.areas[sel.area].pts, q = local(e); let b = 20; P.forEach((p, i) => { const d = px(p, q); if (d < b) { b = d; knob = {i, pts: P.map(p => p.slice())}; } }); if (knob) return; }
   if (joins && !busy) { const p = view.world(...local(e)); const a = near(joins.pads, p); grip = near(joins.from, p); if (a && (!grip || T.dist(a.p, p) < T.dist(grip.p, p))) { grip = null; pull = joins.pull = {pad: a, less: a.has < 0 || ctrl(e)}; armed = null; joins.active = null; return; } if (grip) { joins.active = grip; joins.at = null; } }
@@ -606,6 +647,7 @@ stage.addEventListener('pointermove', e => {
   else { const o = [...fingers].find(f => f[0] !== e.pointerId)[1]; view.zoom(T.dist(p, o) / Math.max(T.dist(q, o), 1), (p[0] + o[0]) / 2, (p[1] + o[1]) / 2); moved = 99; }
   fingers.set(e.pointerId, p);
 });
+// The pointer goes up: finish whatever it was doing, or treat it as a click.
 const lift = e => {
   const was = fingers.delete(e.pointerId), up = e.type === 'pointerup';
   if (was && knob) { const k = knob, i = sel?.area; knob = null; if (up && moved > 4 && i !== undefined && !busy) edit(p => { p.areas[i].pts = k.pts.map(q => q.map(Math.round)); }); return; }
@@ -666,6 +708,7 @@ new MutationObserver(() => { view.dirty = true; }).observe(document.documentElem
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { view.dirty = true; });
 
 const FILES = ['london', 'paris', 'newyork'];
+// Opens a built-in city or one of the person's maps. turn: if another one is opened meanwhile, this one gives up.
 async function open(city) {
   const turn = ++load; $('load').hidden = false; $('load').textContent = 'Loading the streets';
   try {
@@ -685,6 +728,7 @@ async function open(city) {
   const worst = jamList()[0]; if (level.big) view.cam.z = 0; else if (worst) { const n = level.nodes[worst[0]]; view.cam.x = n.x * .8; view.cam.y = n.y * .8; }
   view.clampCam(); $('load').hidden = true; render(); stats();
 }
+// The numbers over the map and the live texts in the panel, twice a second.
 function stats() {
   if (!sim) return;
   let v = 0, n = 0; for (const l of net.links) for (const k of l.lanes) for (const c of k.cars) { v += c.v; n++; }
@@ -697,6 +741,7 @@ function stats() {
   if (rl) { const L = net.links.filter(l => l.road.id === sel.road), c = L.reduce((s, l) => s + l.count, 0), f = L.length ? mean(L.map(l => l.flow)) : 0; rl.textContent = L.length ? `${c} ${c === 1 ? 'vehicle' : 'vehicles'} now, moving at ${Math.round(f * 100)}% of the limit.` : 'Closed to traffic.'; }
 }
 let last = performance.now(), acc = 0, tick = 0;
+// Once per screen refresh: run the simulation for the time that passed, then draw. If the computer can't keep up, time is dropped, not stored.
 function frame(t) {
   requestAnimationFrame(frame);
   const dt = Math.min((t - last) / 1000, .1); last = t;
@@ -718,6 +763,7 @@ function frame(t) {
 }
 
 // ---- maps of one's own ----
+// mine: the person's maps by key, {name, detail, raw}. raw: the map files are kept too, so zones can be added. want: the import form.
 let mine = store.get('ctl-maps') || {}, want = {where: '', mapname: '', side: 'auto', span: '1000', detail: 'all', link: null};
 function vault(how, key, value) {               // maps are too big for localStorage, so they live in the browser's database
   return new Promise((done, fail) => {
@@ -726,6 +772,7 @@ function vault(how, key, value) {               // maps are too big for localSto
     o.onsuccess = () => { const t = o.result.transaction('maps', how === 'get' ? 'readonly' : 'readwrite'), r = how === 'get' ? t.objectStore('maps').get(key) : how === 'put' ? t.objectStore('maps').put(value, key) : t.objectStore('maps').delete(key); t.oncomplete = () => { o.result.close(); done(r.result); }; t.onerror = t.onabort = () => fail(t.error); };
   });
 }
+// Fills the list of cities with the person's own maps.
 function listMaps() {
   const box = $('city'); box.querySelector('optgroup')?.remove(); box.querySelector('[value=import]')?.remove();
   if (Object.keys(mine).length) { const g = document.createElement('optgroup'); g.label = 'My maps'; for (const k in mine) g.append(new Option(mine[k].name, k)); box.append(g); }
@@ -758,6 +805,7 @@ function importHtml() {
   <p class="soft" style="margin-top:8px">The Export button on openstreetmap.org makes such a file too. The map stays in this browser.</p>
   ${want.again ? '' : `<h3>Take my maps to another browser</h3>${saver ? '<p><button class="full" data-do="savemaps">Save my maps and changes to a file</button></p>' : ''}<p class="soft">To bring them in, add the file my-traffic-maps.json above.</p>`}`;
 }
+// [latitude, longitude] from pasted text: an OpenStreetMap or Google Maps address, or plain coordinates.
 function findPlace(text) {
   const n = '(-?\\d{1,3}(?:\\.\\d+)?)', t = decodeURIComponent(text.trim().replace(/%(?![\da-f]{2})/gi, '%25'));
   const m = t.match(new RegExp(`#map=[\\d.]+/${n}/${n}`)) || t.match(new RegExp(`!3d${n}!4d${n}`)) || t.match(new RegExp(`@${n},${n}`)) || t.match(new RegExp(`mlat=${n}&mlon=${n}`)) || t.match(new RegExp(`[?&](?:q|ll|query)=${n},\\s*${n}`)) || t.match(new RegExp(`^${n}\\s*[,;\\s]\\s*${n}$`));
@@ -800,6 +848,7 @@ async function download(links, title, plain) {
     return null;
   } finally { busy = null; }
 }
+// "Get this map": download the area and build it, or show links for doing it by hand.
 async function getMap() {
   const p = findPlace(want.where);
   if (!p) return toast(want.where.trim() ? 'No place found in that text. Zoom in on the map first, then copy the whole address.' : 'Paste a map address or coordinates first.');
@@ -819,12 +868,14 @@ function growth() {                              // the zones of the open map, o
   if (w > 5200 || Math.abs(w - h) > w * .03 || mine[opt.city].detail === 'main' || level.big && !level.roads.some(r => /^(residential|living_street|unclassified)$/.test(r.cls))) return null;
   return {at: level.at, size: Math.round(w / 10) * 10, have: [[0, 0]], ready: false, more: true};
 }
+// Middle of a zone as [latitude, longitude]. Zones are [column, row], counted from the first one; rows go south.
 const zoneMid = (z, [i, j]) => [z.at[0] - j * z.size / 110574, z.at[1] + i * z.size / (111320 * Math.cos(z.at[0] * Math.PI / 180))];
 function zoneOf(z, b) {                          // which zone a file with this frame holds, or null
   if (!b) return null;
   const kx = 111320 * Math.cos(z.at[0] * Math.PI / 180), x = ((b[0] + b[2]) / 2 - z.at[1]) * kx / z.size, y = (z.at[0] - (b[1] + b[3]) / 2) * 110574 / z.size, q = [Math.round(x), Math.round(y)].map(v => v || 0), w = (b[2] - b[0]) * kx / z.size, h = (b[3] - b[1]) * 110574 / z.size;
   return Math.abs(x - q[0]) > .04 || Math.abs(y - q[1]) > .04 || Math.min(w, h) < .97 ? null : q;
 }
+// Are two zones the same? rawKey: where the file of a zone is kept. sideOf: where a zone lies, in words.
 const same2 = (a, b) => a[0] === b[0] && a[1] === b[1];
 const rawKey = (key, q) => `raw:${key}:${q[0]},${q[1]}`;
 function sideOf([i, j]) { const v = j < 0 ? 'north' : j > 0 ? 'south' : '', h = i < 0 ? 'west' : i > 0 ? 'east' : '', n = Math.max(Math.abs(i), Math.abs(j)); return !n ? 'the middle' : (n > 1 ? n + ' zones ' : '') + (v && h ? v + '-' + h : v || h); }
@@ -845,6 +896,7 @@ async function getZones() {                      // where the page may fetch by 
   }
   if (in_.length && in_.length === todo.length) await takeZones(in_); else render();
 }
+// The page for adding zones, with downloads by hand when the page can't do it.
 function zoneHtml() {
   const J = want.join, name = esc(mine[J.key].name), many = J.list.length > 1, km = J.z.size < 1000 ? J.z.size + ' m' : +(J.z.size / 1000).toFixed(1) + ' km', old = q => J.z.have.some(x => same2(x, q));
   const fresh = J.list.every(old);
@@ -857,6 +909,7 @@ function zoneHtml() {
   <h3>2. Add ${many ? 'the files' : 'the file'} here</h3><label id="drop" for="file"><b>Choose the map file${many ? 's' : ''}</b><span class="soft">or drop ${many ? 'them' : 'it'} anywhere on this page</span><input type="file" id="file" multiple></label>
   <p class="soft" style="margin-top:8px">The page works out which zone a file belongs to, so you can add several at once.</p>`;
 }
+// Sorts the files into their zones and joins those that touch the map. If one is still missing, say explains which.
 async function takeZones(texts) {
   if (busy) return toast('Wait for the test to finish, or cancel it.');
   const J = want.join, {key, z} = J, say = (text, bad) => { busy = null; J.note = text; J.bad = bad; want.join = J; screen = 'zone'; render(); panel.scrollTop = 0; toast(text); }, show = (t, v) => { busy = {title: 'Joining the zones', plain: t, value: v}; screen = 'zone'; render(); return new Promise(r => setTimeout(r, 30)); };
@@ -909,8 +962,10 @@ async function dropZone() {                      // take the zone added last off
   } catch (e) { busy = null; want.join = null; render(); toast(e.message); }
 }
 // ---- taking maps and changes to another browser ----
+// How this page saves a file: as an ordinary download, or through the host where that is not allowed.
 let saver = HOME ? {save: async ({filename, data}) => { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }} : null;
 if (!HOME && window.claude?.use) window.claude.use('downloads').then(d => { saver = d; if (d && screen === 'import' && !busy) render(); }, () => {});
+// A file with saved maps starts with this, so it can be told from a map file. to64: a file as base64, to put it into JSON.
 const MARK = '{"city-traffic-lab":1';
 const to64 = b => new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => fail(r.error); r.readAsDataURL(b); });
 async function saveMaps() {
@@ -930,6 +985,7 @@ async function saveMaps() {
     toast(`Saved ${n} map${n === 1 ? '' : 's'} with your changes in my-traffic-maps.json.`);
   } catch (e) { busy = null; render(); if (e?.code !== 'declined') toast('The file could not be saved here.'); }
 }
+// Maps from such a file. What is already in this browser is never overwritten.
 async function loadMaps(text) {
   if (busy) return toast('Wait for the test to finish, or cancel it.');
   let d; try { d = JSON.parse(text); } catch { return toast('That file stops half way. Save it again.'); }
@@ -952,6 +1008,7 @@ async function loadMaps(text) {
     toast(n || plans ? `${n ? `${n} map${n === 1 ? ' is' : 's are'} here, with your changes.` : 'Your changes are here.'}` : same ? 'Those maps are here already.' : 'There are no maps in that file.');
   } catch (e) { busy = null; listMaps(); render(); toast('This browser has no room for all of those maps.'); }
 }
+// Any file that was chosen or dropped: saved maps, zones for the open map, or a new map.
 async function takeFiles(list) {
   const F = [...list];
   for (const f of F) if ((await f.slice(0, MARK.length).text()) === MARK) return loadMaps(await f.text());
@@ -979,6 +1036,7 @@ async function build(text, how, step) {
     return await new Promise((done, fail) => { w.onmessage = e => { const m = e.data; if (m.map) done(m.map); else if (m.why) fail(new Error(m.why)); else step(m.k); }; w.onerror = e => fail(new Error(e.message || 'That map could not be read.')); w.postMessage({text, how}); });
   } finally { w.terminate(); }
 }
+// Builds a map from a file, keeps it and opens it. When importing again, the person's changes move over to the fresh map.
 async function takeMap(text) {
   if (busy) return toast('Wait for the test to finish, or cancel it.');
   const sick = T.faulty(text); if (sick) return toast(sick + ' Download it again, or use the second server if there is one.');
@@ -1003,6 +1061,7 @@ async function takeMap(text) {
     toast(old ? `${map.title} is up to date.${lost ? ` ${lost} of your ${moved.all} street changes no longer fit and ${lost === 1 ? 'was' : 'were'} left out.` : moved && (moved.all || moved.plan.areas) ? ' Your changes are still there.' : ''}` : kept ? `${map.title} is ready. It is saved under My maps.` : `${map.title} is ready, but this browser would not save it. It is gone when you close the page.`);
   } catch (e) { busy = null; render(); toast(e.message || 'That map could not be read.'); }
 }
+// Removes a map after a second click on the same button.
 async function dropMap(key, b) {
   if (busy) return toast('Wait for the test to finish, or cancel it.');
   if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Click again to remove'; b.classList.add('worse'); toast('This removes the map and your changes on it from this browser.'); return; }
