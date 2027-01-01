@@ -137,6 +137,12 @@ A traffic simulator that runs in the browser.
 - Links lead to the website the page is on. From the one-file copy or a local server they lead to `SITE`.
 - Check: `node tests/share.js data/london.json`. With a newer copy of an imported map as second argument it prints how many changes still fit.
 
+## Light and dark theme
+
+- The moon or sun in the header switches the theme. The choice is kept as `theme` in `ctl-options`: `light`, `dark`, or `auto`, which follows the device. Picking the theme that the device has anyway goes back to `auto`.
+- `data-theme` on `<html>` holds a choice that differs from the device. A small script in the head of `index.html` sets it before the page is drawn, and `theme()` in `app.js` afterwards.
+- Colours of the page are `light-dark()` variables at the top of `index.html`. Colours of the map are in `LOOK` in `view.js`, one set for each theme, and drawings read them from `view.tints`. Signs, plates and vehicles look the same in both.
+
 ## Languages
 
 - The page is in English, German, French, Spanish, Portuguese, Italian and Polish. It starts in the first language of the browser that it has, or else in English. The list in the header changes it at once, and the choice is kept as `lang` in `ctl-options` (`auto` follows the browser).
