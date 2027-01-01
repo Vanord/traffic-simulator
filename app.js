@@ -95,7 +95,7 @@ function tidy(p, on = map) {
       if (e.stages.length < 2 || !e.stages.some(s => Object.keys(s).length)) { delete e.stages; delete e.greens; } else delete e.split;
     }
     for (const f in e) if (e[f] === undefined || e[f] === null || typeof e[f] === 'object' && !Array.isArray(e[f]) && !Object.keys(e[f]).length) delete e[f];
-    if (k === 'roads') { const r = lv.roads[i]; if (e.lanes && e.lanes[0] === r.lanes[0] && e.lanes[1] === r.lanes[1]) delete e.lanes; if (e.kmh === r.kmh) delete e.kmh; if (e.bus && !e.bus[0] && !e.bus[1]) delete e.bus; if (!e.noLorry) delete e.noLorry; }
+    if (k === 'roads') { const r = lv.roads[i]; if (e.lanes && e.lanes[0] === r.lanes[0] && e.lanes[1] === r.lanes[1]) delete e.lanes; if (e.kmh === r.kmh) delete e.kmh; if (e.bus && !e.bus[0] && !e.bus[1]) delete e.bus; if (e.only && e.only.every((v, d) => !v === !r.only?.[d])) delete e.only; if (!e.noLorry) delete e.noLorry; }
     if (!Object.keys(e).length) delete p[k][i];
   }
   return p;
@@ -191,6 +191,7 @@ function changes() {
     for (const d in e.limits) for (const [m, v] of e.limits[d]) own(tr('{0} sign, {1}, after {2}', `${shown(v)} ${unit()}`, boundLow(i, +d), far(m)), p => out(road(p, i).limits?.[d], q => q[0] === m && q[1] === v));
     for (const m of e.bumps || []) own(tr('Speed bump, {0} from {1}', far(m), endOf(i)), p => out(road(p, i).bumps, q => q === m));
     if (e.bus) to(tr('Bus lane'), p => { delete road(p, i).bus; });
+    for (const d of [0, 1]) if (e.only && !e.only[d] !== !r.only?.[d] && (e.lanes || r.lanes)[d]) to(e.only[d] ? tr('Only buses {0}', boundLow(i, d)) : tr('Open to all traffic {0}', boundLow(i, d)), p => { const q = road(p, i); if (q.only) { q.only = q.only.slice(); q.only[d] = !!r.only?.[d]; } });
     if (e.noLorry) to(tr('No lorries'), p => { delete road(p, i).noLorry; });
     for (const d of [0, 1]) {
       const n = d ? r.a : r.b, end = (text, drop) => add(atNode(n), tr('{0} on {1}, {2}', text, roadName(i), boundLow(i, d)), drop);
@@ -738,13 +739,15 @@ function nodeHtml(n) {
   if (plan.nodes[n] || A.some(a => plan.roads[a.i]?.arrows?.[a.dir] || plan.roads[a.i]?.joins?.[a.dir] || plan.roads[a.i]?.extra?.[a.dir] || plan.roads[a.i]?.first?.[a.dir])) h += `<button class="full" data-do="reset">${n < map.nodes.length ? tr('Back to today’s junction') : tr('Undo my changes to this junction')}</button>`;
   return h;
 }
+// Which directions of street i are for buses only, with the plan.
+const onlyOf = i => plan.roads[i]?.only || level.roads[i].only || [false, false];
 function roadHtml(i) {
-  const r = level.roads[i], e = plan.roads[i] || {}, L = e.lanes || r.lanes, edge = level.nodes[r.a].gate || level.nodes[r.b].gate, now = !L[0] && !L[1] ? 'closed' : !L[1] ? 0 : !L[0] ? 1 : 'both', kmh = e.kmh || r.kmh, bus = e.bus || [false, false];
+  const r = level.roads[i], e = plan.roads[i] || {}, L = e.lanes || r.lanes, edge = level.nodes[r.a].gate || level.nodes[r.b].gate, now = !L[0] && !L[1] ? 'closed' : !L[1] ? 0 : !L[0] ? 1 : 'both', kmh = e.kmh || r.kmh, bus = e.bus || [false, false], only = onlyOf(i);
   const extra = L[0] + L[1] - r.lanes[0] - r.lanes[1];
   let h = `<button class="back" data-do="back">${tr('Back')}</button><h2>${esc(roadName(i))}</h2><p class="soft" id="roadNow"></p>${r.built ? `<p>${tr('You drew this road.')}</p><div class="pair"><button data-do="bends">${tr('Move its bends')}</button><button data-do="noroad">${tr('Remove this road')}</button></div><label for="roadName" class="soft" style="display:block;margin-top:10px">${tr('Name')}</label><input class="text" id="roadName" maxlength="40" value="${esc(named(r.name))}">` : ''}${edgeHtml(i)}<h3>${tr('Direction')}</h3>`;
   h += edge ? '<p class="soft">' + tr('This street leaves the map, so its direction stays as it is.') + '</p>' : `<div class="row"><label for="dirs">${tr('Traffic runs')}</label>${pickOne('dirs', [['both', tr('Both ways')], [0, tr('{0} only', bound(i, 0))], [1, tr('{0} only', bound(i, 1))], ['closed', tr('Closed to traffic')]], now)}</div>`;
   h += '<h3>' + tr('Lanes') + '</h3>';
-  for (const d of [0, 1]) if (L[d]) h += `<div class="row"><span>${bound(i, d)}</span>${step('lanes', L[d], '', `data-d="${d}"`, tr('lanes {0}', boundLow(i, d)))}</div><label class="check"><input type="checkbox" data-bus="${d}" id="bus${d}" ${bus[d] && L[d] > 1 ? 'checked' : ''} ${L[d] < 2 ? 'disabled' : ''}>${L[d] < 2 ? tr('Kerb lane for buses only (needs two lanes)') : tr('Kerb lane for buses only')}</label>`;
+  for (const d of [0, 1]) if (L[d]) h += `<div class="row"><span>${bound(i, d)}</span>${step('lanes', L[d], '', `data-d="${d}"`, tr('lanes {0}', boundLow(i, d)))}</div>${edge ? only[d] ? `<p class="soft">${tr('Only buses may go this way')}</p>` : '' : `<label class="check"><input type="checkbox" data-only="${d}" id="only${d}" ${only[d] ? 'checked' : ''}>${tr('Only buses may go this way')}</label>`}${only[d] ? '' : `<label class="check"><input type="checkbox" data-bus="${d}" id="bus${d}" ${bus[d] && L[d] > 1 ? 'checked' : ''} ${L[d] < 2 ? 'disabled' : ''}>${L[d] < 2 ? tr('Kerb lane for buses only (needs two lanes)') : tr('Kerb lane for buses only')}</label>`}`;
   h += `<div class="pair"><button data-do="split">${tr('Split this street')}</button>${splitsOf(i).map(([id, way]) => `<button data-do="unsplit" data-v="${id}">${tr(WAYS[way].join)}</button>`).join('')}</div>`;
   h += '<p class="soft">' + tr('These lanes run the whole street. Split it to change only a part of it. To add or remove a lane only before a junction, open the junction below and drag a blue + back along the street.') + '</p>';
   if (extra > 0) h += `<p class="worse">${tr('Needs about {0} m more width than today.', dec(extra * T.LANE, 1))}</p>`;
@@ -921,7 +924,10 @@ const setDirs = (i, way) => edit(p => {
   e.lanes = {both: all > 1 ? [Math.ceil(all / 2), Math.floor(all / 2)] : [1, 1], 0: [Math.min(all, 5), 0], 1: [0, Math.min(all, 5)], closed: [0, 0]}[way];
   if (way === 'both' && r.lanes[0] && r.lanes[1]) e.lanes = r.lanes.slice();
   delete e.arrows; delete e.joins; delete e.bus; delete e.extra; delete e.first; if (way === 'closed') delete e.bumps;
+  delete e.only; if (r.only?.[way]) { e.only = r.only.slice(); e.only[way] = false; }      // who makes a bus direction the only one wants cars in it
 });
+// Keeps one direction of street i for buses, or opens it to everybody.
+const setOnly = (i, d, on) => edit(p => { const e = road(p, i); e.only = onlyOf(i).slice(); e.only[d] = on; if (on && e.bus) { e.bus = e.bus.slice(); e.bus[d] = false; } });
 panel.addEventListener('change', ev => {
   const t = ev.target, n = sel?.node, i = sel?.road;
   if (t.id === 'areaOut' || t.id === 'areaIn') { const k = sel.area; edit(p => { p.areas[k][t.id === 'areaOut' ? 'out' : 'in'] = STEPS[t.value]; }); }
@@ -945,6 +951,7 @@ panel.addEventListener('change', ev => {
   if (t.id === 'over' && pave) { pave.over = t.checked; paved(); }
   if (t.id === 'kmh') edit(p => { road(p, i).kmh = +t.value; });
   if (t.id === 'lorry') edit(p => { road(p, i).noLorry = t.checked; });
+  if (t.dataset.only) setOnly(i, +t.dataset.only, t.checked);
   if (t.dataset.bus) edit(p => { const e = road(p, i); e.bus = (e.bus || [false, false]).slice(); e.bus[t.dataset.bus] = t.checked; });
 });
 panel.addEventListener('input', ev => {
@@ -975,7 +982,7 @@ function cleanPlan(p, map = theMap()) {         // text from outside: keep only 
   for (const i in p.roads || {}) if (level.roads[i]) {
     const e = p.roads[i], q = o.roads[+i] = {}, two = a => Array.isArray(a) && a.length === 2;
     if (two(e.lanes)) q.lanes = e.lanes.map(v => num(v, 0, 5)); if (e.kmh) q.kmh = num(e.kmh, 10, 120);
-    if (two(e.bus)) q.bus = e.bus.map(Boolean); if (e.noLorry) q.noLorry = true;
+    if (two(e.bus)) q.bus = e.bus.map(Boolean); if (two(e.only)) q.only = e.only.map(Boolean); if (e.noLorry) q.noLorry = true;
     const size = Math.floor(T.lengths(level.roads[i].pts).pop());
     if (e.limits) { q.limits = {}; for (const d of [0, 1]) if (Array.isArray(e.limits[d])) q.limits[d] = e.limits[d].slice(0, 30).filter(two).map(x => [num(x[0], 0, size), num(x[1], 10, 120)]).sort((a, b) => a[0] - b[0]); }
     if (Array.isArray(e.bumps)) q.bumps = e.bumps.slice(0, 60).map(m => num(m, 0, size)).sort((a, b) => a - b);
@@ -1020,7 +1027,7 @@ function carAt(x, y) {                           // the vehicle right under the 
 function pickAt(x, y) {
   const z = view.zoneAt(view.world(x, y)); if (z) return {zone: [z.i, z.j]};
   const post = view.postAt(x, y); if (post) return {road: post.i, sub: 'post', post};
-  const q = view.signAt(x, y); if (q) return q.node !== undefined ? {node: q.node} : {road: q.road, sub: 'kmh'};
+  const q = view.signAt(x, y); if (q) return q.node !== undefined ? {node: q.node} : {road: q.road, sub: q.kind === 'buses' ? 'way' : 'kmh'};
   const s = hit(x, y); if (s?.node !== undefined) return s;       // junctions first: they are what people come to change
   const c = carAt(x, y); if (c) return {car: c}; if (s) return s;
   const w = view.world(x, y), i = (plan.areas || []).findLastIndex(a => T.inPoly(w, a.pts)); return i < 0 ? null : {area: i};
@@ -1149,6 +1156,7 @@ const SIGN = T.signs = {
   kmh: v => miles() && map.drive_side !== 'left' ? `<rect x="6" y="2" width="28" height="36" rx="3" fill="#fff" stroke="#14181c" stroke-width="2"/><text x="20" y="13" font-size="8" font-weight="800" text-anchor="middle" fill="#14181c">LIMIT</text><text x="20" y="32" font-size="18" font-weight="800" text-anchor="middle" fill="#14181c">${shown(v)}</text>` : `<circle cx="20" cy="20" r="16" fill="#fff" stroke="#d0142e" stroke-width="5"/><text x="20" y="26.5" font-size="${shown(v) > 99 ? 13 : 17}" font-weight="800" text-anchor="middle" fill="#14181c">${shown(v)}</text>`,
   bump: () => '<path d="M20 4L37 34H3z" fill="#fff" stroke="#d0142e" stroke-width="4.5" stroke-linejoin="round"/><path d="M10 29h4c2-7 10-7 12 0h4v2H10z" fill="#14181c"/>',
   lorry: () => '<circle cx="20" cy="20" r="16" fill="#fff" stroke="#d0142e" stroke-width="5"/><path d="M10 15h12v9H10zM23 18h4l3 3v3h-7z" fill="#14181c"/><circle cx="14" cy="25" r="2.2" fill="#14181c"/><circle cx="26" cy="25" r="2.2" fill="#14181c"/>',
+  buses: () => '<circle cx="20" cy="20" r="18" fill="#1464b4" stroke="#fff" stroke-width="2"/><path d="M8 13h24v13H8z" fill="#fff"/><path d="M10 15h4v5h-4zM15.5 15h4v5h-4zM21 15h4v5h-4zM26.5 15H30v5h-3.5z" fill="#1464b4"/><circle cx="14" cy="27" r="2.6" fill="#fff"/><circle cx="26" cy="27" r="2.6" fill="#fff"/>',
   entry: () => '<circle cx="20" cy="20" r="18" fill="#d0142e" stroke="#fff" stroke-width="2"/><rect x="8" y="16" width="24" height="8" fill="#fff"/>',
   yield: () => '<path d="M4 7h32L20 35z" fill="#fff" stroke="#d0142e" stroke-width="5" stroke-linejoin="round"/>',
   stop: () => '<path d="M13 2h14l11 11v14L27 38H13L2 27V13z" fill="#c8201a" stroke="#fff" stroke-width="2"/><text x="20" y="25" font-size="12" font-weight="800" text-anchor="middle" fill="#fff">STOP</text>',
@@ -1258,7 +1266,7 @@ function menu() {
       const say = {in: [tr('Coming in, less'), tr('Coming in, more')], out: [tr('Leaving, less'), tr('Leaving, more')]};
       L = [...all.flatMap(E => ['in', 'out'].filter(w => w === 'in' ? E.comes : E.goes).flatMap(w => [-1, 1].map(d => dot('edgestep', d < 0 ? 'minus' : 'plus', say[w][d < 0 ? 0 : 1] + some(E), {v: d, more: `data-edge="${edges.indexOf(E)}" data-way="${w}"`, off: edgeSet(E)[w] === (d < 0 ? 0 : STEPS.at(-1))})))), back];
     } else if (sub === 'kmh') L = [...speed('limit', e.kmh || r.kmh), back];
-    else if (sub === 'way') L = [dot('way', 'both', tr('Both ways'), {v: 'both', on: now === 'both', turn: turn(0)}), ...[0, 1].map(d => dot('way', 'arrow', bound(i, d), {v: d, on: now === d, turn: turn(d)})), dot('way', 'closed', tr('Closed'), {v: 'closed', on: now === 'closed'}), back];
+    else if (sub === 'way') L = [dot('way', 'both', tr('Both ways'), {v: 'both', on: now === 'both', turn: turn(0)}), ...[0, 1].map(d => dot('way', 'arrow', bound(i, d), {v: d, on: now === d, turn: turn(d)})), dot('way', 'closed', tr('Closed'), {v: 'closed', on: now === 'closed'}), ...[0, 1].filter(d => W[d]).map(d => dot('onlybus', SIGN.buses(), tr('Only buses {0}', boundLow(i, d)), {v: d, sign: true, cls: 'sign', on: !!onlyOf(i)[d]})), back];
     else if (sub === 'lanes') L = [...[0, 1].filter(d => W[d]).flatMap(d => [dot('lanes', 'minus', tr('{0}, one fewer', bound(i, d)), {v: -1, more: `data-d="${d}"`, off: W[d] < 2}), dot('lanes', 'plus', tr('{0}, one more', bound(i, d)), {v: 1, more: `data-d="${d}"`, off: W[d] > 4})]), back];
     else L = [dot('sub', SIGN.kmh(e.kmh || r.kmh), tr('Speed limit'), {v: 'kmh', sign: true, cls: 'sign'}), ...(edge ? [] : [dot('sub', 'both', tr('Direction'), {v: 'way', turn: turn(0)})]), ...(W[0] + W[1] ? [dot('sub', 'lanes', tr('Lanes'), {v: 'lanes'})] : []), dot('nolorry', SIGN.lorry(), tr('No lorries'), {sign: true, cls: 'sign', on: !!e.noLorry}), ...(edgesAt(i).length ? [dot('sub', 'edge', tr('Traffic from outside'), {v: 'edge'})] : []), dot('split', 'split', tr('Split street')), ...splitsOf(i).map(([id, way]) => dot('unsplit', 'joined', tr(WAYS[way].short), {v: id})), ...(r.built ? [dot('bends', 'bends', tr('Move bends')), dot('noroad', 'bin', tr('Remove road'))] : []), ...(plan.roads[i] ? [dot('reset', 'reset', r.built ? tr('As drawn') : tr('As today'))] : []), dot('back', 'done', tr('Done'))];
   } else L = [dot('newroad', 'road', tr('New road')), dot('signs', 'sign', tr('Put up signs')), dot('draw', 'area', tr('Draw an area')), dot('eye', 'eye', opt.signs === false ? tr('Show signs') : tr('Hide signs'))];
@@ -1277,7 +1285,7 @@ const paving = (b, v, i) => ({
   turnround: () => { const P = pave.pts, flags = P.slice(1).map(p => p[2]).reverse(); pave.pts = P.slice().reverse().map((p, k) => [p[0], p[1], ...(k && flags[k - 1] ? [1] : [])]); paved(); },
   signs: () => { choose(null); brush = {}; if (opt.signs === false) { opt.signs = true; saveOpt(); } render(); }, sign: () => { brush = isNaN(v) ? {k: v} : {k: 'kmh', v: +v, whole: brush?.whole}; render(); }, whole: () => { brush.whole = !brush.whole; ghost = null; render(); },
   repost: () => setPost(mark, +v), unpost: () => unpost(b.dataset.kind ? {kind: b.dataset.kind, i, d: +b.dataset.d, k: +b.dataset.k} : mark), nobrush: () => { brush = null; render(); }, eye: () => { opt.signs = opt.signs === false; saveOpt(); render(); },
-  sub: () => { sub = v || null; render(); }, limit: () => edit(p => { road(p, i).kmh = +v; }), way: () => setDirs(i, v), nolorry: () => edit(p => { road(p, i).noLorry = !plan.roads[i]?.noLorry; })});
+  sub: () => { sub = v || null; render(); }, limit: () => edit(p => { road(p, i).kmh = +v; }), way: () => setDirs(i, v), onlybus: () => setOnly(i, +v, !onlyOf(i)[v]), nolorry: () => edit(p => { road(p, i).noLorry = !plan.roads[i]?.noLorry; })});
 
 // ---- drawing lane connections on the map ----
 const DYES = ['#ff5a5f', '#ffb400', '#3ddc84', '#35b8ff', '#c77dff', '#ff8fd0', '#b8e04a', '#ff8a3d', '#4fe0d0', '#93a2ff', '#ffe066', '#e58a72'];

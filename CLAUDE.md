@@ -34,6 +34,7 @@ node tests/lang.js
 node tests/lights.js data/london.json
 node tests/twins.js data/london.json
 node tests/edges.js data/london.json
+node tests/bus-only.js data/london.json
 node tests/detail.js
 ```
 
