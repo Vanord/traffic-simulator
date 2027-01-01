@@ -8,6 +8,9 @@ Finished changes that are not on the website yet.
 
 ### New
 
+- **Levels for bridges and tunnels, from −5 to +5.** Every bridge and tunnel shows its level on the map. You can set the level of any street and of every new road. Streets on different levels pass over or under each other without a junction. The page tells you when a slope gets steeper than on real roads. ([#NN](https://github.com/Vanord/traffic-simulator/pull/NN))
+- **New roads can join a bridge or a tunnel**, for example with a ramp up from the ground. ([#NN](https://github.com/Vanord/traffic-simulator/pull/NN))
+- To get the exact levels from OpenStreetMap on a map that you have already, press **Import this map again**. Until then every bridge is on level +1 and every tunnel on −1. ([#NN](https://github.com/Vanord/traffic-simulator/pull/NN))
 - **Crossings with lights for people on foot.** Put one anywhere along a street, drag it to move it, and watch people press the button and cross. You choose how long after the button the lights change, how long people have green, and how soon they can get green again. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
 - **A step for people on foot at junctions with lights**, added with one button. Every street with a light waits while people cross. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
 

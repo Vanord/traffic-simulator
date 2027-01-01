@@ -41,11 +41,22 @@ While a street is missing, some trips may have no way. The page then says so, le
 
 Good to know:
 
-- The road makes a junction with every street it crosses. Tick **Cross other streets on a bridge** to go over them instead.
+- The road makes a junction with every street on its own level that it crosses. Choose another **Level** to pass over or under them, see below. Highways start on level +1.
 - A road that ends on its own can have a **car park at the end**. About half of the cars going to places within 150 m will use it. Without one, it is a dead end.
 - To change the shape, drag a dot. Drag the small dot between two others to make a new bend, or tap it to switch that part between straight and curved.
 - You can do this later too: click the road and press **Move its bends**. **Remove this road** takes it away.
 - The page warns you when the road would cut into buildings.
+
+## Bridges and tunnels
+
+Every street has a level from −5 to +5. Level 0 is the ground, +1 is a bridge, +2 a bridge above that bridge, and −1 is a tunnel. The map shows the number on every bridge and tunnel. Imported maps take it from OpenStreetMap.
+
+- To change a street, click it and choose its **Level**. It then comes up or down to the junctions at its two ends. Split the street first to change only a part.
+- Streets on different levels cross without a junction.
+- A new road can start or end on a street of any level. Click a bridge to join it: the road is then a ramp up to it.
+- One level is about 6 m. A lorry needs a bit more than 5 m under a bridge, and the bridge itself is about 1 m thick.
+- Real roads rise at most about 8 m for every 100 m, so a ramp to the next level needs about 75 m, better 100 m. The page warns you when yours is steeper, but still lets you build it.
+- Slopes do not slow vehicles down in the simulator.
 
 ## Signs
 

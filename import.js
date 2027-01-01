@@ -235,7 +235,7 @@ function importOsm(text, want = {}) {
     const lanes = contra || half ? [clamp(ahead || (all ? all - rest : big && !t.highway.endsWith('_link') ? 2 : 1), 1, 5), 0] : one ? [clamp(all || (big && !t.highway.endsWith('_link') ? 2 : 1), 1, 5), 0]
       : f && b ? [Math.min(f, 5), Math.min(b, 5)] : all ? [clamp(Math.floor(all / 2), 1, 5), clamp(Math.floor(all / 2), 1, 5)] : big ? [2, 2] : [1, 1];
     let kmh = parseFloat(t.maxspeed); kmh = kmh > 0 ? kmh * (/mph/.test(t.maxspeed) ? 1.609 : 1) : t.maxspeed === 'walk' ? 10 : miles ? Math.max(1, Math.round(SPEED[cls] / 1.609 / 5)) * 5 * 1.609 : SPEED[cls];
-    const level = clamp(Math.sign(parseInt(t.layer, 10) || (t.bridge && t.bridge !== 'no' ? 1 : t.tunnel && t.tunnel !== 'no' ? -1 : 0)), -1, 1);
+    const level = clamp(parseInt(t.layer, 10) || (t.bridge && t.bridge !== 'no' ? 1 : t.tunnel && !['no', 'building_passage'].includes(t.tunnel) ? -1 : 0), -T.LEVELS, T.LEVELS);      // a way through a building is on the ground
     const refs = w.refs.filter(r => raw.nodes.get(r)); if (turned || against) refs.reverse();
     for (let i = 0; i < refs.length - 1;) {
       let j = i + 1; while (j < refs.length - 1 && uses.get(refs[j]) < 2) j++;
@@ -668,7 +668,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   // A plan that takes streets away may have gaps that lock somebody out. It had them before, so they are no reason to leave something out.
   const gaps = (plan.built || []).some(b => b.type === 'gone'), fits = (l, p, base) => T.check(l, p, base, gaps);
   // Drawn roads move over first, because the numbers of everything else depend on them.
-  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!fits(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null)) && (q.type !== 'gone' || T.extend(fresh, {built: [...built, q]}).roads.some(r => r.gone === q.id))) built.push(q); }
+  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!fits(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null)) && (!['gone', 'level'].includes(q.type) || T.extend(fresh, {built: [...built, q]}).roads.some(r => r.gone === q.id || r.lifted === q.id))) built.push(q); }
   if (!old.marks) old = T.extend(old, plan); fresh = T.extend(fresh, {built});
   const N = new Map(), R = new Map();
   // Number of the same junction or street on the fresh map. Junctions may have moved 12 m. A street may also be drawn the other way round.
