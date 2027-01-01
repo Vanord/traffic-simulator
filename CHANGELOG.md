@@ -4,7 +4,10 @@ What changed in each version of City traffic lab, for the people who use it. The
 
 ## Next
 
-Finished changes that are not on the website yet. Nothing so far that you would notice on the page.
+Finished changes that are not on the website yet.
+
+- **Choose the exits for each lane into a roundabout**, as on a turbo roundabout. Click the dot of a lane and then its exits, or let the page share them between the lanes. Lanes that you kept for the first exit stay as they are. ([#21](https://github.com/Vanord/traffic-simulator/pull/21))
+- The **+** and **−** buttons that add or remove a lane before a junction now work on every street. On some they did nothing useful. ([#21](https://github.com/Vanord/traffic-simulator/pull/21))
 
 ## 1.1 (1 January 2027)
 

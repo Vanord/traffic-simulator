@@ -27,6 +27,7 @@ node tests/roundabouts.js - data/london.json 1.6
 node tests/areas.js - data/paris.json
 node tests/kinds.js - data/paris.json
 node tests/first-exit.js .. data/london.json
+node tests/exits.js data/london.json
 node tests/days.js - data/london.json
 node tests/built.js data/london.json
 node tests/posts.js data/london.json
