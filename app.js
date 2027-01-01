@@ -363,7 +363,7 @@ function render() {
   if (!sim) return;
   const keep = panel.scrollTop, focus = document.activeElement && panel.contains(document.activeElement) ? [...panel.querySelectorAll('button,select,input')].indexOf(document.activeElement) : -1;
   places = changes();
-  panel.innerHTML = busy ? busyHtml() : screen === 'result' ? resultHtml() : screen === 'import' ? importHtml() : screen === 'zone' ? zoneHtml() : screen === 'day' ? dayHtml() : pave ? paveHtml() : brush ? brushHtml() : pen ? penHtml() : sel ? sel.area !== undefined ? areaHtml(sel.area) : sel.car ? carHtml(sel.car) : sel.node !== undefined ? nodeHtml(sel.node) : roadHtml(sel.road) : tab === 'plan' ? planHtml() : homeHtml();
+  panel.innerHTML = busy ? busyHtml() : screen === 'result' ? resultHtml() : screen === 'import' ? importHtml() : screen === 'zone' ? zoneHtml() : screen === 'share' ? shareHtml() : screen === 'gift' ? giftHtml() : screen === 'day' ? dayHtml() : pave ? paveHtml() : brush ? brushHtml() : pen ? penHtml() : sel ? sel.area !== undefined ? areaHtml(sel.area) : sel.car ? carHtml(sel.car) : sel.node !== undefined ? nodeHtml(sel.node) : roadHtml(sel.road) : tab === 'plan' ? planHtml() : homeHtml();
   panel.scrollTop = keep; spot = null; if (planOpen()) point(placeAt(panel.querySelector('[data-at]:hover')));
   if (focus >= 0) panel.querySelectorAll('button,select,input')[focus]?.focus({preventScroll: true});
   if (!sel && !pen && !pave && !brush && !busy && screen === 'home') { jams(); aims(); }
@@ -372,7 +372,7 @@ function render() {
 function busyHtml() { if (busy.plain) return `<h2>${busy.title}</h2><p class="soft">${busy.plain}</p><progress max="1" ${busy.value === undefined ? '' : `value="${busy.value}"`}></progress>${busy.quits ? '<p style="margin-top:14px"><button data-do="stop">Cancel</button></p>' : ''}`; return `<h2>${busy.title}</h2><p class="soft">Running the same trips through each layout, ${busy.note}.</p><progress id="bar" max="1" value="0"></progress><p style="margin-top:14px"><button data-do="stop">Cancel</button></p>`; }
 function homeHtml() {
   const K = LOOK[view.dark ? 'dark' : 'light'];
-  return `${tabsHtml()}<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? 'Import a map, or manage my maps' : 'Import my own map'}</button>${mine[opt.city] ? `<div class="pair" style="margin-bottom:14px"><button data-do="again" data-v="${esc(opt.city)}">Import this map again</button><button data-do="dropmap" data-v="${esc(opt.city)}">Remove this map</button></div>${view.free?.length ? `<p class="soft">Click a grey zone round the map to add it with all its streets.${level.zoned?.have.length > 1 ? '' : ' That way a map can grow to about 12 km across.'}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">Remove the zone added last</button>` : ''}` : ''}<h2>Where it jams now</h2><ul class="list" id="jams"></ul>
+  return `${tabsHtml()}<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? 'Import a map, or manage my maps' : 'Import my own map'}</button>${mine[opt.city] ? `<div class="${mine[opt.city].city ? '' : 'pair'}" style="margin-bottom:14px">${mine[opt.city].city ? '' : `<button data-do="again" data-v="${esc(opt.city)}">Import this map again</button>`}<button data-do="dropmap" data-v="${esc(opt.city)}">Remove this map</button></div>${view.free?.length ? `<p class="soft">Click a grey zone round the map to add it with all its streets.${level.zoned?.have.length > 1 ? '' : ' That way a map can grow to about 12 km across.'}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">Remove the zone added last</button>` : ''}` : ''}<h2>Where it jams now</h2><ul class="list" id="jams"></ul>
   <p class="soft" style="margin-top:10px">Click any junction or street on the map to change it.</p>
   <h3>New roads</h3><p class="soft">Draw a local road, a link to a car park or a highway, straight or curved.</p><button class="full" data-do="newroad">Draw a new road</button>
   ${timeHtml()}
@@ -767,6 +767,7 @@ const press = ev => {                             // also used by the menu on th
     undraft: () => { draft = null; armed = null; render(); },
     autolanes: () => { draft = null; edit(p => { if (p.nodes[n]) delete p.nodes[n].joins; for (const a of approaches(n)) if (p.roads[a.i]?.joins) delete p.roads[a.i].joins[a.dir]; }); },
     copy: () => navigator.clipboard.writeText($('code').value).then(() => toast('Plan copied.'), () => { $('code').select(); toast('Press Ctrl+C to copy the selected text.'); }),
+    copylink: () => copyLink(), sendlink: () => navigator.share({title: shared.name + ' in City traffic lab', url: shared.url}).catch(() => {}), gift: () => openShared(gift), nogift: () => { gift = null; shutGift(); screen = 'home'; render(); },
     paste: () => loadPlan($('code').value), ...paving(b, v, i)};
   (act[b.dataset.do] || dayActs[b.dataset.do])(v);
 };
@@ -1370,7 +1371,7 @@ async function again(key) {
 const SPANS = [[600, '600 m across'], [1000, '1 km across'], [1400, '1.4 km across'], [3000, '3 km across'], [5000, '5 km across'], [10000, '10 km across']];
 function importHtml() {
   const L = want.link, sizes = SPANS.some(x => x[0] === +want.span) ? SPANS : [[+want.span, want.span < 1000 ? want.span + ' m across' : (want.span / 1000).toFixed(1) + ' km across'], ...SPANS];
-  return `<button class="back" data-do="back">Back</button>${Object.keys(mine).length && !want.again ? `<h2>My maps</h2><ul class="list">${Object.entries(mine).map(([k, m]) => `<li><button class="full" style="text-align:left" data-do="openmap" data-v="${esc(k)}"><b>${esc(m.name)}</b></button><div class="pair" style="margin:6px 0 14px"><button data-do="again" data-v="${esc(k)}" aria-label="Import ${esc(m.name)} again">Import again</button><button data-do="dropmap" data-v="${esc(k)}" aria-label="Remove ${esc(m.name)}">Remove</button></div></li>`).join('')}</ul>` : ''}<h2>${want.again ? `Import ${esc(mine[want.again].name)} again` : 'Import my own map'}</h2>${want.again ? '<p>The place, size and name are filled in. The fresh map takes the place of the saved one, and your changes and areas move over to it. Until then the saved map stays as it is.</p>' : ''}
+  return `<button class="back" data-do="back">Back</button>${Object.keys(mine).length && !want.again ? `<h2>My maps</h2><ul class="list">${Object.entries(mine).map(([k, m]) => `<li><button class="full" style="text-align:left" data-do="openmap" data-v="${esc(k)}"><b>${esc(m.name)}</b></button><div class="${m.city ? '' : 'pair'}" style="margin:6px 0 14px">${m.city ? '' : `<button data-do="again" data-v="${esc(k)}" aria-label="Import ${esc(m.name)} again">Import again</button>`}<button data-do="dropmap" data-v="${esc(k)}" aria-label="Remove ${esc(m.name)}">Remove</button></div></li>`).join('')}</ul>` : ''}<h2>${want.again ? `Import ${esc(mine[want.again].name)} again` : 'Import my own map'}</h2>${want.again ? '<p>The place, size and name are filled in. The fresh map takes the place of the saved one, and your changes and areas move over to it. Until then the saved map stays as it is.</p>' : ''}
   <h3>1. Choose the place</h3><p>Find it on <a href="https://www.openstreetmap.org" target="_blank" rel="noopener">openstreetmap.org</a> or Google Maps, with the spot you want in the middle. Copy the address from the browser and paste it here. Coordinates work too.</p>
   <label for="where" class="soft">Map address or coordinates</label><input class="text" id="where" value="${esc(want.where)}" placeholder="52.2297, 21.0122" autocomplete="off">
   <div class="row" style="margin-top:10px"><label for="span">Size</label>${pickOne('span', sizes, want.span)}</div>
@@ -1397,9 +1398,9 @@ function bigMap(p, dx, dy, span = +want.span) {
   const streets = 'motorway|trunk|primary|secondary|tertiary' + (main ? '' : '|unclassified|residential|living_street');
   return `[out:xml][timeout:90][bbox:${box}];way[highway~"^(${streets})(_link)?$"]->.r;.r out body;node(w.r);out body;(way[landuse~"^(residential|commercial|retail|industrial|cemetery|forest)$"];way[leisure=park];way[natural~"^(water|wood)$"];rel[type=multipolygon][natural=water];rel[type=multipolygon][leisure=park];way[waterway=river];way[amenity~"^(hospital|clinic|school|college|university)$"];way[shop~"^(supermarket|mall|department_store|doityourself)$"];)->.a;.a out body;way(r.a)->.b;.b out body;(node(w.a);node(w.b););out skel;node[place~"^(suburb|quarter|neighbourhood|town|village|city)$"];out body;node[amenity~"^(${'fast_food|restaurant|pub|bar|hospital|clinic|doctors|school|college|university' + (main ? '' : '|cafe|food_court|nightclub|kindergarten|marketplace|pharmacy')})$"];out body;node[shop~"^(supermarket|mall|department_store|doityourself${main ? '' : '|convenience|clothes|bakery|furniture|electronics|hardware|hairdresser|butcher|garden_centre'})$"];out body;rel[type=route][route=bus]->.l;.l out body;node(r.l);out skel;`;
 }
-function linksFor(p, span) {                    // where to get the map of a square around p
-  const h = span / 2, dy = h / 110574, dx = h / (111320 * Math.cos(p[0] * Math.PI / 180));
-  return span > 1450 ? ['overpass-api.de', 'overpass.kumi.systems'].map(s => `https://${s}/api/interpreter?data=${encodeURIComponent(bigMap(p, dx, dy, span))}`)
+function linksFor(p, span, high = span) {       // where to get the map of a square around p, or of a part that is not as high as it is wide
+  const dy = high / 2 / 110574, dx = span / 2 / (111320 * Math.cos(p[0] * Math.PI / 180));
+  return Math.max(span, high) > 1450 ? ['overpass-api.de', 'overpass.kumi.systems'].map(s => `https://${s}/api/interpreter?data=${encodeURIComponent(bigMap(p, dx, dy, Math.max(span, high)))}`)
     : [`https://api.openstreetmap.org/api/0.6/map?bbox=${[p[1] - dx, p[0] - dy, p[1] + dx, p[0] + dy].map(v => v.toFixed(5)).join(',')}`];
 }
 // Gets a map file straight from OpenStreetMap. Gives null where the page may not do that or no server answers.
@@ -1440,7 +1441,7 @@ async function getMap() {
 // ---- growing a map: zones of the same size, side by side ----
 const ROOM = 150e6;                              // square metres: about 16 zones of 3 km
 function growth() {                              // the zones of the open map, or null when it can't grow
-  if (!mine[opt.city] || !level.at) return null;
+  if (!mine[opt.city] || mine[opt.city].city || !level.at) return null;
   if (level.zoned) return {...level.zoned, ready: !!mine[opt.city].raw, more: (level.zoned.have.length + 1) * level.zoned.size ** 2 <= ROOM};
   const s = level.size, w = s[2] - s[0], h = s[3] - s[1];
   if (w > 5200 || Math.abs(w - h) > w * .03 || mine[opt.city].detail === 'main' || level.big && !level.roads.some(r => /^(residential|living_street|unclassified)$/.test(r.cls))) return null;
@@ -1582,7 +1583,7 @@ async function loadMaps(text) {
       }
       const files = m.files && typeof m.files === 'object' ? m.files : {}, have = l.zoned?.have || []; let raw = have.length > 0;
       for (const q of have) { const f = files[q.join()]; if (Array.isArray(f)) await vault('put', rawKey(key, q), await blob(f)); else raw = false; }
-      await vault('put', key, l); cities[key] = l; mine[key] = {name, detail: m.detail === 'main' ? 'main' : 'all', raw}; store.set('ctl-maps', mine); if (m.plan) store.set('ctl-plan-' + key, m.plan); n++; last = key;
+      await vault('put', key, l); cities[key] = l; mine[key] = {name, detail: m.detail === 'main' ? 'main' : 'all', raw, ...(FILES.includes(m.city) ? {city: m.city} : {})}; store.set('ctl-maps', mine); if (m.plan) store.set('ctl-plan-' + key, m.plan); n++; last = key;
     }
     let held = 0; for (const c of FILES) if (changed(d.plans?.[c])) { if (changed(store.get('ctl-plan-' + c))) { held++; continue; } store.set('ctl-plan-' + c, d.plans[c]); plans++; last = last || c; }      // never over changes that are here
     busy = null; listMaps(); if (last) await open(last); else render();
@@ -1636,12 +1637,14 @@ async function takeMap(text) {
       map.zoned = {at: [(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], size: Math.round(wide / 10) * 10, have: [[0, 0]]};
       try { await vault('put', rawKey(key, [0, 0]), await T.pack(text)); await vault('put', key, map); raw = true; } catch { delete map.zoned; }
     }
-    mine[key] = {name: map.title, detail: want.detail, raw}; if (kept) store.set('ctl-maps', Object.fromEntries(Object.entries(mine).filter(([k]) => !mine[k].lost))); else mine[key].lost = true;
+    mine[key] = {name: map.title, detail: want.detail, raw}; if (!kept) mine[key].lost = true; saveList();
     busy = null; want = {...want, where: '', mapname: '', side: 'auto', link: null, again: null}; listMaps(); await open(key);
     const lost = moved ? moved.all - moved.kept : 0;
     toast(old ? `${map.title} is up to date.${lost ? ` ${lost} of your ${moved.all} street changes no longer fit and ${lost === 1 ? 'was' : 'were'} left out.` : moved && (moved.all || moved.plan.areas) ? ' Your changes are still there.' : ''}` : kept ? `${map.title} is ready. It is saved under My maps.` : `${map.title} is ready, but this browser would not save it. It is gone when you close the page.`);
   } catch (e) { busy = null; render(); toast(e.message || 'That map could not be read.'); }
 }
+// Keeps the list of maps, without those that this browser would not save.
+const saveList = () => store.set('ctl-maps', Object.fromEntries(Object.entries(mine).filter(([k]) => !mine[k].lost)));
 // Removes a map after a second click on the same button.
 async function dropMap(key, b) {
   if (busy) return toast('Wait for the test to finish, or cancel it.');
@@ -1655,6 +1658,78 @@ async function dropMap(key, b) {
 addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 addEventListener('drop', e => { if (e.dataTransfer?.files.length) { e.preventDefault(); takeFiles(e.dataTransfer.files); } });
 
-bar(); listMaps(); open(FILES.includes(opt.city) || mine[opt.city] ? opt.city : 'london'); requestAnimationFrame(frame);
+// ---- sharing a city ----
+// A link holds where the map is, which streets and junctions the plan touches, and the plan itself. Nothing is kept on a server, and because
+// it all stands behind the #, not even the web host sees it. The one who opens it gets the map fresh from OpenStreetMap.
+const SITE = 'https://vanord.github.io/traffic-simulator/', HASH = '#city=';
+// shared: {url, name} of the link on the screen. gift: the text of a link that was opened but is not in yet.
+let shared = null, gift = null, giftNote = '';
+async function share() {
+  if (busy) return toast('Wait for the test to finish, or cancel it.');
+  const m = mine[opt.city], home = m ? m.city : opt.city, name = (m ? m.name : $('city').selectedOptions[0].text).replace(/ \(shared\)$/, ''), s = level.size, r = Math.round;
+  if (!home && !level.at) return toast('This map is too old for a link. Import it again first, then share it.');
+  const where = home ? {city: home} : {map: {at: level.at, size: [r(s[2] - s[0]), r(s[3] - s[1])], side: level.drive_side, flow: level.flow, detail: m.detail === 'main' ? 'main' : 'all', ...(level.zoned?.have.length > 1 ? {zones: level.zoned} : {})}};
+  const turn = opt.city, text = await T.toLink({v: 1, name, ...where, plan, marks: T.marksOf(level, plan), set: {time: opt.time, volume: opt.volume, accidents: opt.accidents, pace: opt.pace}});
+  if (busy || turn !== opt.city) return;
+  shared = {name, own: !home, url: (HOME && location.protocol === 'https:' ? location.origin + location.pathname : SITE) + HASH + text};
+  pen = null; pave = null; brush = null; sel = null; joins = null; result = null; want.join = null; screen = 'share'; panel.scrollTop = 0; render(); copyLink();
+}
+function copyLink() { (navigator.clipboard ? navigator.clipboard.writeText(shared.url) : Promise.reject()).then(() => toast('The link is copied. Paste it in a message.'), () => { $('sharelink')?.select(); toast('Copy the marked link.'); }); }
+function shareHtml() {
+  const n = shared.url.length, what = changed(plan);
+  return `<button class="back" data-do="back">Back</button><h2>Share ${esc(shared.name)}</h2><p>Whoever opens this link sees your city${what ? ' with all your changes' : ''} and can go on from there. Your own copy stays as it is.${what ? '' : ' You have not changed anything on it yet.'}</p>
+  <label for="sharelink" class="soft">Link to your city</label><input class="text" id="sharelink" readonly value="${esc(shared.url)}" onfocus="this.select()">
+  <p style="margin-top:12px"><button class="main" data-do="copylink">Copy the link</button></p>${navigator.share ? '<p><button class="full" data-do="sendlink">Send it with an app</button></p>' : ''}
+  ${n > 2000 ? `<p class="note">This link is ${n.toLocaleString('en')} characters long, and some chat apps cut off long messages. If it does not open for the other person, send it by email.</p>` : ''}
+  <p class="soft">The link holds ${shared.own ? 'the place on the map' : 'the city'}, your changes and areas, the time of day and the amount of traffic. Nothing is stored online.${shared.own ? ' The streets come fresh from OpenStreetMap when the link is opened, which takes from ten seconds to a few minutes for a large map.' : ''}</p>
+  <p class="soft">If you change something later, share it again: this link keeps showing the city as it is now.</p>`;
+}
+const shutGift = () => { if (location.hash.startsWith(HASH)) history.replaceState(null, '', location.pathname + location.search); };
+function giftHtml() { return `<h2>A city was shared with you</h2><p class="note bad">${esc(giftNote)}</p><p><button class="main" data-do="gift">Try again</button></p><p><button class="full" data-do="nogift">Not now</button></p>`; }
+// Checks what a link says about its map: numbers only, and no larger than the page can build itself.
+function giftMap(m) {
+  const num = (v, a, b) => { if (!Number.isFinite(v) || v < a || v > b) throw new Error('bad map'); return v; }, at = q => [num(q?.[0], -84, 84), num(q?.[1], -180, 180)];
+  const z = m.zones, o = {at: at(m.at), size: [num(m.size?.[0], 100, 30000), num(m.size?.[1], 100, 30000)], side: m.side === 'left' ? 'left' : 'right', flow: num(m.flow, 50, 200000), detail: m.detail === 'main' ? 'main' : 'all'};
+  if (z) { o.zones = {at: at(z.at), size: num(z.size, 100, 5300), have: z.have.slice(0, 400).map(q => [num(q[0], -99, 99), num(q[1], -99, 99)].map(Math.round))}; if (!o.zones.have.length || (o.zones.have.length - 1) * o.zones.size ** 2 > ROOM) throw new Error('bad map'); }
+  else if (Math.max(...o.size) > 10600) throw new Error('bad map');
+  return o;
+}
+// Opens a shared city as a map of its own, so that nothing the person has here is overwritten.
+async function openShared(text) {
+  if (busy) return toast('Wait for the test to finish, or cancel it.');
+  gift = text; let s, M, h = 5381; for (let i = 0; i < text.length; i++) h = (h * 33 ^ text.charCodeAt(i)) >>> 0;
+  const from = h.toString(36) + text.length, had = Object.keys(mine).find(k => mine[k].from === from);
+  if (had) { gift = null; shutGift(); await open(had); return toast('You have opened this link before. Here is that city, with anything you changed since.'); }
+  try { s = await T.fromLink(text); if (s?.v !== 1 || !s.plan || typeof s.plan !== 'object') throw new Error(); if (!FILES.includes(s.city)) M = giftMap(s.map); }
+  catch { gift = null; shutGift(); return toast('That link is not complete, so the shared city can’t be opened. Ask for it again.'); }
+  const name = String(s.name || 'My map').slice(0, 70), show = (t, v) => { busy = {title: 'Opening the shared city', plain: t, value: v}; render(); return new Promise(r => setTimeout(r, 30)); };
+  try {
+    let map, files = [];
+    if (M) {
+      const Z = M.zones; want = {...want, again: null, join: null, link: null, detail: M.detail, span: String(Math.max(...M.size))};      // bigMap() reads the detail from there
+      for (const q of Z ? Z.have : [[0, 0]]) {
+        const t = await download(Z ? linksFor(zoneMid(Z, q), Z.size) : linksFor(M.at, ...M.size), 'Opening the shared city', `Asking OpenStreetMap for the streets${Z ? `, part ${files.length + 1} of ${Z.have.length}` : ''}. This can take ${Math.max(...M.size) > 1450 ? 'a minute or two' : 'ten seconds'}.`);
+        if (t === null) throw new Error('The map servers do not answer right now. Wait a minute and try again.'); files.push(t);
+      }
+      await show('Reading streets, junctions and buildings.', .3);
+      map = await build(Z ? files : files[0], {side: M.side, name, flow: M.flow, ...(Z ? {detail: 'all', zones: Z} : M.detail === 'main' ? {detail: 'main'} : {})}, () => {});
+    } else map = JSON.parse(await own(`data/${s.city}.json`));
+    await show('Putting the changes on the map.', .8);
+    const Z = map.zoned || M && M.detail !== 'main' && M.size[0] < 5200 && Math.abs(M.size[0] - M.size[1]) < M.size[0] * .03 && {at: M.at, size: Math.round(M.size[0] / 10) * 10, have: [[0, 0]]};      // it can grow later
+    if (Z) map.zoned = Z;                         // before whole(), which takes a copy
+    const moved = T.carryPlan(T.mapOfMarks(s.marks || {}, M ? M.at : undefined), T.whole(map), s.plan); moved.plan.form = 2;
+    const key = 'my-' + Date.now().toString(36), info = {name: name + ' (shared)', detail: M ? M.detail : 'all', raw: false, from, ...(M ? {} : {city: s.city})};
+    try { if (Z) { for (let k = 0; k < files.length; k++) await vault('put', rawKey(key, Z.have[k]), await T.pack(files[k])); } await vault('put', key, map); info.raw = !!Z; } catch { info.lost = true; }
+    cities[key] = map; mine[key] = info; saveList(); store.set('ctl-plan-' + key, moved.plan);
+    const q = s.set || {}; if (Object.hasOwn(T.TIMES, q.time) || /^day:\w+$/.test(q.time)) opt.time = q.time; if (q.volume >= .4 && q.volume <= 2) opt.volume = q.volume; if (['off', 'rare', 'often'].includes(q.accidents)) opt.accidents = q.accidents; if ([5, 10, 15].includes(q.pace)) opt.pace = q.pace;
+    busy = null; gift = null; shutGift(); listMaps(); await open(key); tab = changed(plan) ? 'plan' : 'city'; render();
+    const lost = moved.all - moved.kept;
+    toast(`${name} is open${lost ? `. ${lost} of its ${moved.all} changes no longer fit, because the streets on OpenStreetMap are different now` : changed(plan) ? ', with all its changes' : ''}. ${info.lost ? 'This browser would not save it, so it is gone when you close the page.' : 'It is saved under My maps.'}`);
+  } catch (e) { busy = null; giftNote = e.message || 'The shared city could not be opened.'; screen = 'gift'; sel = null; render(); }
+}
+const giftIn = () => location.hash.startsWith(HASH) && openShared(location.hash.slice(HASH.length));
+$('share').addEventListener('click', share); addEventListener('hashchange', giftIn);
+
+bar(); listMaps(); open(FILES.includes(opt.city) || mine[opt.city] ? opt.city : 'london').then(giftIn); requestAnimationFrame(frame);
 window.lab = {get s() { return {plan, net, sim, joins, draft, view, sel, result, tried, busy}; }, choose, edit, takeMap};
 }

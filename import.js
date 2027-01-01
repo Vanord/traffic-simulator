@@ -447,7 +447,7 @@ function importOsm(text, want = {}) {
   const paths = [];
   if (!flat) for (const w of raw.ways.values()) if (['pedestrian', 'service'].includes(w.tags.highway) && w.tags.area !== 'yes') for (const c of clipLine(line(w), boxes)) if (plen(c.pts) > 3) paths.push(round(simplify(c.pts, 2)));
 
-  const level = {format: 1, title: want.name || '', drive_side: want.side === 'left' || want.side === 'right' ? want.side : guessSide(cx, cy), source: '© OpenStreetMap contributors (ODbL)', size: box.map(R1), at: [+cy.toFixed(5), +cx.toFixed(5)], units: miles ? 'mph' : 'kmh',
+  const level = {format: 1, ...(want.flow ? {flow: want.flow} : {}), title: want.name || '', drive_side: want.side === 'left' || want.side === 'right' ? want.side : guessSide(cx, cy), source: '© OpenStreetMap contributors (ODbL)', size: box.map(R1), at: [+cy.toFixed(5), +cx.toFixed(5)], units: miles ? 'mph' : 'kmh',
     nodes, roads, bus_lines: [], side_streets: decor.map(p => round(simplify(p, 2))), paths, buildings, water, green, zones, targets, span: Math.round(span),
     places: [...raw.nodes.values()].filter(n => n.tags.place && n.tags.name && /^(suburb|quarter|neighbourhood|town|village|city)$/.test(n.tags.place) && within(P(n))).map(n => ({name: n.tags.name, x: R1(n.p[0]), y: R1(n.p[1]), k: n.tags.place === 'city' ? 3 : /^(suburb|town|village)$/.test(n.tags.place) ? 2 : 1}))};
   level.places.sort((a, b) => b.k - a.k); if (big) level.big = true;
@@ -533,7 +533,8 @@ function busLines(raw, level, line) {
 }
 
 // How much traffic? Nobody counted it here, so pick the amount at which the rush hour is busy but still moves.
-async function findFlow(level, step, per) {                      // per: vehicles an hour for each km of lane that a smaller map of this place could take
+async function findFlow(level, step, per) {                      // not when the amount is known already, from a shared link. per: vehicles an hour for each km of lane that a smaller map of this place could take
+  if (level.flow) return level.flow;
   if (level.big) {                                               // start from the length of the lanes, then see what still moves
     let km = 0; for (const r of level.roads) for (let i = 1; i < r.pts.length; i++) km += dist(r.pts[i - 1], r.pts[i]) * (r.lanes[0] + r.lanes[1]) / 1000;
     const base = new T.Network(level, null); let low = km * (per ? per * .4 : 2), high = km * (per ? per * 1.3 : 16), best = low; const tries = per ? 3 : 4;
@@ -596,12 +597,13 @@ function planOnWhole(map, plan) {
   const q = carryPlan(map, to, p, splits).plan; for (const i in q.roads) if (!Object.keys(q.roads[i]).length) delete q.roads[i]; return q;
 }
 // Takes a plan made on an older copy of a map over to a fresh one. Streets and junctions are found again by where they are.
+// old can also be the marks from a shared link, see marksOf.
 function carryPlan(old, fresh, plan, more = []) {                 // more: splits to add
   const at = old.at && fresh.at ? [(old.at[1] - fresh.at[1]) * 111320 * Math.cos(fresh.at[0] * Math.PI / 180), (fresh.at[0] - old.at[0]) * 110574] : [0, 0], mv = p => [p[0] + at[0], p[1] + at[1]];
-  const spot = (l, n) => [l.nodes[n].x, l.nodes[n].y], mid = r => { const c = T.lengths(r.pts); return T.sample(r.pts, c, c[c.length - 1] / 2); };
+  const spot = (l, n) => [l.nodes[n].x, l.nodes[n].y], mid = r => { if (r.mid) return r.mid; const c = T.lengths(r.pts); return T.sample(r.pts, c, c[c.length - 1] / 2); };
   // Drawn roads move over first, because the numbers of everything else depend on them.
   const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!T.check(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null))) built.push(q); }
-  old = T.extend(old, plan); fresh = T.extend(fresh, {built});
+  if (!old.marks) old = T.extend(old, plan); fresh = T.extend(fresh, {built});
   const N = new Map(), R = new Map();
   // Number of the same junction or street on the fresh map. Junctions may have moved 12 m. A street may also be drawn the other way round.
   const node = n => { if (!N.has(n)) { const p = old.nodes[n] && mv(spot(old, n)); let b = -1, d = 12; if (p) fresh.nodes.forEach((q, i) => { const k = q.gate ? 1e9 : dist(p, [q.x, q.y]); if (k < d) { d = k; b = i; } }); N.set(n, b); } return N.get(n); };
@@ -631,7 +633,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
     if (e.joins) for (const d in e.joins) { e.joins[d] = lanes(e.joins[d]); if (!e.joins[d]) ok = false; }
     if (ok && k[1]) {
       for (const f of ['lanes', 'bus']) if (e[f]) e[f].reverse();
-      if (e.bumps) { const L = Math.round(T.lengths(old.roads[i].pts).pop()); e.bumps = e.bumps.map(m => L - m).reverse(); }
+      if (e.bumps) { const L = Math.round(old.roads[i].len ?? T.lengths(old.roads[i].pts).pop()); e.bumps = e.bumps.map(m => L - m).reverse(); }
       for (const f of ['arrows', 'joins', 'extra', 'first', 'limits']) if (e[f]) { const q = {}; for (const d in e[f]) q[1 - d] = e[f][d]; e[f] = q; }
     }
     items.push(ok ? ['roads', k[0], e] : null);
@@ -644,10 +646,45 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   if (plan.areas) out.areas = plan.areas.map(a => ({...a, pts: a.pts.map(p => mv(p).map(Math.round))}));
   return {plan: out, kept: kept + built.length, all: items.length + (plan.built || []).length};
 }
+// ---- a city in a link ----
+// Where the junctions and streets are that a plan names, in whole metres. level: the map with the drawn roads of the plan in it. A link carries
+// these instead of the map, so that the plan finds its streets on a fresh copy. Junctions: {number: [x, y]}. Streets: {number: [both ends, middle, length]}.
+function marksOf(level, plan) {
+  const N = new Set(Object.keys(plan.nodes || {})), R = new Set(Object.keys(plan.roads || {})), n = {}, r = {}, R0 = v => Math.round(v) || 0;
+  for (const e of Object.values(plan.nodes || {})) for (const o of [e.signs, e.joins, ...(e.stages || [])]) for (const a in o) R.add(a);      // everything that names a street
+  const text = JSON.stringify([plan.nodes, plan.roads]); for (const m of text.matchAll(/"r(\d+)[<>]:\d"/g)) R.add(m[1]); for (const m of text.matchAll(/"o(\d+):(\d+)>:\d"/g)) { N.add(m[1]); R.add(m[2]); }
+  for (const k of N) if (level.nodes[k]) n[k] = [level.nodes[k].x, level.nodes[k].y].map(R0);
+  for (const k of R) if (level.roads[k]) { const q = level.roads[k], a = level.nodes[q.a], b = level.nodes[q.b], c = T.lengths(q.pts), L = c[c.length - 1]; r[k] = [a.x, a.y, b.x, b.y, ...T.sample(q.pts, c, L / 2), L].map(R0); }
+  return {n, r};
+}
+// The same marks as a map that carryPlan can take for the old one.
+function mapOfMarks({n, r}, at) {
+  const old = {marks: true, at, nodes: {}, roads: {}}, ok = (q, k) => Array.isArray(q) && q.length === k && q.every(Number.isFinite);
+  for (const k in n) if (ok(n[k], 2)) old.nodes[k] = {x: n[k][0], y: n[k][1]};
+  for (const k in r) if (ok(r[k], 7)) { const q = r[k]; old.nodes[k + 'a'] = {x: q[0], y: q[1]}; old.nodes[k + 'b'] = {x: q[2], y: q[3]}; old.roads[k] = {a: k + 'a', b: k + 'b', mid: [q[4], q[5]], len: q[6]}; }
+  return old;
+}
+// Anything as text that fits in a link: JSON, packed, in base64 with the letters that addresses allow. The first letter says if it is packed.
+async function toLink(o) {
+  let b = new TextEncoder().encode(JSON.stringify(o)), how = 'j';
+  try { b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); how = 'z'; } catch {}      // older browsers can't pack
+  let s = ''; for (const v of b) s += String.fromCharCode(v);
+  return how + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+// And back. Fails when the text is damaged, or unpacks to more than any real plan.
+async function fromLink(t) {
+  let b = Uint8Array.from(atob(t.slice(1).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  if (t[0] === 'z') {
+    const from = new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), parts = []; let n = 0;
+    for (;;) { const {done, value} = await from.read(); if (done) break; parts.push(value); if ((n += value.length) > 4e6) { from.cancel(); throw new Error('too long'); } }
+    b = new Uint8Array(await new Blob(parts).arrayBuffer());
+  } else if (t[0] !== 'j') throw new Error('not a link of ours');
+  return JSON.parse(new TextDecoder().decode(b));
+}
 // Map files are kept packed, so that more zones can be joined to them later.
 const pack = async text => typeof CompressionStream === 'undefined' ? new Blob([text], {type: 'text/plain'}) : new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip')), {headers: {'content-type': 'application/gzip'}}).blob();
 const unpack = async b => typeof b === 'string' ? b : b.type === 'application/gzip' ? new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).text() : b.text();
 // Kilometres of lane on a map, a measure of how much traffic it can take.
 const lanesKm = level => { let km = 0; for (const r of level.roads) for (let i = 1; i < r.pts.length; i++) km += dist(r.pts[i - 1], r.pts[i]) * (r.lanes[0] + r.lanes[1]) / 1000; return km; };
-T.lanesKm = lanesKm; T.pack = pack; T.unpack = unpack; T.boxOf = boxOf; T.faulty = faulty; T.carryPlan = carryPlan; T.whole = whole; T.planOnWhole = planOnWhole; T.importOsm = importOsm; T.findFlow = findFlow;
+T.lanesKm = lanesKm; T.pack = pack; T.unpack = unpack; T.boxOf = boxOf; T.faulty = faulty; T.carryPlan = carryPlan; T.marksOf = marksOf; T.mapOfMarks = mapOfMarks; T.toLink = toLink; T.fromLink = fromLink; T.whole = whole; T.planOnWhole = planOnWhole; T.importOsm = importOsm; T.findFlow = findFlow;
 })(Traffic);
