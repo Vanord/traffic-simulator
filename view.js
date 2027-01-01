@@ -362,7 +362,8 @@ class View {
     const plate = (p, text, fill) => { g.font = '800 14px Overpass, Arial'; const w = Math.max(26, g.measureText(text).width + 14); g.fillStyle = fill; g.beginPath(); g.roundRect(p[0] - w / 2, p[1] - 13, w, 26, 13); g.fill(); g.fillStyle = '#fff'; g.fillText(text, p[0], p[1] + 1); };
     const out = new Map(); for (const w of sim.waiting) if (net.nodes[w.link.from].gate) out.set(w.link, (out.get(w.link) || 0) + 1);
     for (const [l, n] of out) if (n > (this.city ? 25 : 3)) { const p = this.screen(l.lanes[0].pts[0]); plate([T.clamp(p[0], 40, this.w - 40), T.clamp(p[1], 16, this.h - 16)], n + ' waiting', '#c8201a'); }
-    const put = []; for (const t of extra.tags || []) { let p; for (const q of t.at) { p = this.screen(q); if (!put.some(o => T.dist(o, p) < 28)) break; } put.push(p); plate(p, t.text, '#00539f'); }
+    // inside: keep the whole label in view while its place is
+    const put = []; for (const t of extra.tags || []) { let p; for (const q of t.at) { p = this.screen(q); if (!put.some(o => T.dist(o, p) < 28)) break; } if (t.inside && p[0] > 0 && p[0] < this.w) { const h = t.text.length * 4 + 14; p = [T.clamp(p[0], h, this.w - h), p[1]]; } put.push(p); plate(p, t.text, '#00539f'); }
   }
   // a plus on every zone that can be added; when the zone fills the view, it stays in sight
   pluses(g, over) {
