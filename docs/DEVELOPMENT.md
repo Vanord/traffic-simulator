@@ -11,11 +11,13 @@ A traffic simulator that runs in the browser.
 - Lane test: `node tests/lanes.js data/london.json` draws random lane connections and checks that vehicles follow them.
 - Not modelled: pedestrians, cyclists, parked cars. Traffic volumes and light timings are estimates.
 
-## Big maps (3, 5 and 10 km)
+## Big maps (3 km and more)
 
-- `import.js` treats a map wider than 2.5 km as big (`level.big`): land use (`level.zones`) instead of buildings, place names, and above 6.5 km only main streets. The largest map is 10.5 km across.
+- `import.js` treats a map wider than 2.5 km as big (`level.big`): land use (`level.zones`) instead of buildings, place names, and fewer kinds of road the wider it is, see below. The largest map is 42 km across.
 - Download: `bigMap()` in `app.js` writes the Overpass query. The servers are often busy, so the page offers two.
 - `sim.js` fills a big map with traffic already under way (`Sim.prefill`), sends trips to 140 fixed places and renews routes less often. `findFlow` picks the busiest traffic that still moves, at most about 6,500 vehicles.
+- Maps wider than 10.5 km renew routes even less often, and `findFlow` stops a try early when the roads are clearly full, because trips there are long and every search covers the whole map. Above 12 km the download leaves out bus lines, small places and small pieces of land.
+- Measured on highways and major roads of 40 x 40 km: Warsaw (900 junctions) is built in about 15 seconds and a change takes about 1 second, London (5,700 junctions, the heaviest so far) in about 70 seconds with 8 seconds for a change.
 - Zoomed far out, `view.js` draws slow streets and junctions in orange and red instead of vehicles.
 - Tests on a big map compare the streets within 700 m of the changes (`focus()` in `app.js`), because one junction is lost in the city total.
 - `node tests/big.js <map.json>` rebuilds junctions on a big map for a minute and counts overlapping vehicles.
@@ -50,6 +52,15 @@ A traffic simulator that runs in the browser.
 - Lights in OpenStreetMap don't say which turns have their own green, so an imported map always starts with the usual order.
 - Check: `node tests/lights.js data/london.json`.
 
+## Which roads a map keeps
+
+- `DETAIL` in `import.js` has the four choices: `all`, `main` (no local streets), `large` (also no tertiary roads) and `top` (motorway, trunk and primary only). Each has its widest map, and `cost` says how much of the room for zones it takes.
+- `T.detailFor(span, wish)` gives the most roads a map that wide can have. `importOsm` applies it too, so a wide file keeps fewer roads whatever was asked.
+- A map has its choice in `level.detail`. A map that grows has one for every zone in `level.zoned.roads`, next to `have`. Maps from before this have neither, so read them with `T.detailOf` and `T.zoneDetails`.
+- Where a zone with local streets meets one without, a street that crosses the border is kept until it ends. If it reaches a larger road there it joins it, otherwise it is left out like any dead end. So no vehicles appear in the middle of a map.
+- A shared link carries `detail` and `zones.roads`. Links without them still open.
+- Check: `node tests/detail.js`. It makes its own map file.
+
 ## Destinations and areas
 
 - Every vehicle has a reason (`why`, see `WHY` in `sim.js`) and, when the map has a fitting place, a target (`to`). Otherwise it leaves the map for it. `TIMES` holds the reasons by time of day.
@@ -75,7 +86,7 @@ A traffic simulator that runs in the browser.
 
 ## Growing a map
 
-- An imported map up to 5 km across can grow by zones of its own size (`growth()` in `app.js`, limit `ROOM`, about 16 zones of 3 km). `level.zoned = {at, size, have: [[column, row]]}`; row 1 is south of row 0.
+- An imported map can grow by zones of its own size (`growth()` in `app.js`, limit `ROOM`, about 16 zones of 3 km with all streets, or more with fewer roads). `level.zoned = {at, size, have: [[column, row]], roads: [detail]}`; row 1 is south of row 0.
 - The map file of every zone is kept packed in the browser's database as `raw:<map>:<column>,<row>`. Adding or removing a zone builds the whole map anew from those files (`importOsm([texts], {zones})`), so streets across a border stay whole. `carryPlan` keeps the changes.
 - Zones under 1.5 km keep their buildings, larger ones show land use.
 - Measured on 8 zones of Warsaw (2,830 junctions, 2,850 vehicles): building takes about a minute, a street edit about 2 seconds, and the simulation runs about 40 times faster than real time.

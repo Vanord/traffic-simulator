@@ -4,9 +4,24 @@
 // Streets for cars, from big to small, and the usual speed (km/h) where the map gives none.
 const DRIVE = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street'];
 const SPEED = {motorway: 90, trunk: 70, primary: 50, secondary: 50, tertiary: 50, unclassified: 40, residential: 30, living_street: 20};
+// How many kinds of road a map keeps, from every street down to the big roads only. keep: how many of DRIVE. max: the widest map in metres
+// that still runs well. cost: how much of a map's room a square metre takes, where 1 is the room for all streets (see ROOM in app.js).
+const DETAIL = {
+  all: {keep: 8, max: 6500, cost: 1, label: 'All streets', note: ''},
+  main: {keep: 5, max: 10500, cost: .375, label: 'Main streets, no local streets', note: 'Only main streets are on this map, so side streets carry no traffic.'},
+  large: {keep: 4, max: 21000, cost: .1875, label: 'Larger roads only', note: 'Only larger roads are on this map, so smaller streets carry no traffic.'},
+  top: {keep: 3, max: 42000, cost: .09375, label: 'Highways and major roads only', note: 'Only highways and major roads are on this map, so smaller streets carry no traffic.'}
+};
+const detailOr = (d, or = 'all') => Object.hasOwn(DETAIL, d) ? d : or;
+// The most roads a new map this wide can have, when this much was asked for.
+const detailFor = (span, d) => { const k = Object.keys(DETAIL); return k.slice(k.indexOf(detailOr(d))).find(x => span <= DETAIL[x].max) || 'top'; };
+// Which roads a saved map has. Maps from before there was a choice don't say so, but the ones without local streets have only main streets.
+const detailOf = level => detailOr(level.detail, level.big && !level.roads.some(r => /^(residential|living_street|unclassified)$/.test(r.cls)) ? 'main' : 'all');
+// The same for every zone of a map that has grown.
+const zoneDetails = level => level.zoned ? level.zoned.have.map((q, k) => detailOr(level.zoned.roads?.[k], detailOf(level))) : [detailOf(level)];
 // All in metres. MERGE: junctions closer than this become one. SIGNAL: how far a light may stand from its junction. KINK: bends smaller than
 // this are straightened. CORNER: radius of a real corner. MAX, MIN: size of a map.
-const MERGE = 20, SIGNAL = 45, KINK = 3.5, CORNER = 18, MAX = 10500, MIN = 300, BIG = 2500;    // wider than BIG: no buildings, land use instead
+const MERGE = 20, SIGNAL = 45, KINK = 3.5, CORNER = 18, MAX = DETAIL.top.max, MIN = 300, BIG = 2500;    // wider than BIG: no buildings, land use instead
 const {dist, unit, lengths, sample, pointSeg, clamp} = T;
 // plen: length of a line. mid: its middle. near: distance from a point to a line.
 const plen = p => lengths(p).pop();
@@ -152,21 +167,24 @@ const LEFT = [[-11, 49.8, 1.9, 61], [32, 34.4, 34.7, 35.8], [14.1, 35.7, 14.7, 3
 const guessSide = (lon, lat) => LEFT.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51) && !(lon < 105.7 && lon > 102.2 && lat > 10 && lat < 14.5) && !(lon > 124 && lon < 129.7 && lat > 34.8) ? 'left' : 'right';
 
 // From a map file to a level. text: one file or a list of files side by side. want: {side, name, detail, zones}.
+// detail: a key of DETAIL. A map too wide for that keeps fewer roads. With zones, zones.roads has the detail of each one.
 // The steps: streets become edges between junctions; dead ends go; junctions that lie close together become one; lights and mini
 // roundabouts are matched to junctions; streets are straightened and divided roads joined; then come buildings, places and bus lines.
 // Ids of edges start with g at the edge of the map (gates) and with n at a node of the file.
 function importOsm(text, want = {}) {
-  const raw = Array.isArray(text) ? readAll(text) : read(text), notes = [], zones0 = want.zones;     // zones0: {at: [lat, lon] of the first zone, size, have: [[column, row]]}
+  const raw = Array.isArray(text) ? readAll(text) : read(text), notes = [], zones0 = want.zones;     // zones0: {at: [lat, lon] of the first zone, size, have: [[column, row]], roads: [detail]}
   const [W, S, E, N] = raw.box, cx = zones0 ? zones0.at[1] : (W + E) / 2, cy = zones0 ? zones0.at[0] : (S + N) / 2, kx = 111320 * Math.cos(cy * Math.PI / 180), ky = 110574;
   const hw = zones0 ? zones0.size / 2 : Math.min((E - W) * kx, MAX) / 2, hh = zones0 ? hw : Math.min((N - S) * ky, MAX) / 2;
   if (hw * 2 < MIN || hh * 2 < MIN) throw new Error(`This area is too small. Choose at least ${MIN} m on each side.`);
   if (!zones0 && ((E - W) * kx > MAX + 5 || (N - S) * ky > MAX + 5)) notes.push(`The file covers more than ${MAX / 1000} km, so only its middle is used.`);
   const boxes = zones0 ? zones0.have.map(([i, j]) => [(2 * i - 1) * hw, (2 * j - 1) * hh, (2 * i + 1) * hw, (2 * j + 1) * hh]) : [[-hw, -hh, hw, hh]];
   const box = [0, 1, 2, 3].map(k => (k < 2 ? Math.min : Math.max)(...boxes.map(b => b[k])));
-  const span = Math.max(box[2] - box[0], box[3] - box[1]), big = span > BIG, mainOnly = want.detail === 'main' || want.detail !== 'all' && span > 6500;
+  const span = Math.max(box[2] - box[0], box[3] - box[1]), big = span > BIG;
+  const details = zones0 ? zones0.have.map((q, k) => detailOr(zones0.roads?.[k], detailOr(want.detail))) : [detailFor(span, want.detail)];
   const flat = big && !(zones0 && zones0.size < 1500);           // flat: land use instead of buildings. Small zones keep their buildings
-  const WANTED = mainOnly ? DRIVE.slice(0, 5) : DRIVE;
-  if (mainOnly) notes.push('Only main streets are on this map, so side streets carry no traffic.');
+  const keep = details.map(d => DETAIL[d].keep), most = Math.max(...keep), least = Math.min(...keep), WANTED = DRIVE.slice(0, most);
+  if (most > least) notes.push('Some zones of this map have only their larger roads, so smaller streets carry no traffic there.');
+  else if (DETAIL[details[0]].note) notes.push(DETAIL[details[0]].note);
   // Metres from the middle of the map, x to the east and y to the south.
   const P = n => n.p || (n.p = [(n.lon - cx) * kx, (cy - n.lat) * ky]);
   // The unit of speed: what most signs on the map use, or else what the country uses.
@@ -179,7 +197,9 @@ function importOsm(text, want = {}) {
   // The class of a street that cars may use, or null.
   const roadway = w => { const t = w.tags, c = (t.highway || '').replace('_link', ''); return WANTED.includes(c) && t.area !== 'yes' && !['no', 'private'].includes(t.motor_vehicle || t.vehicle || t.access) ? c : null; };
   // uses: how many streets meet at a node of the file. Where it is 2 or more, a street is cut in two.
-  const roads0 = [...raw.ways.values()].filter(roadway), uses = new Map();
+  // A small street counts when it runs through a zone that keeps its kind. It goes on into the next zone, so that it can still reach a larger road there.
+  const kept = w => { const k = DRIVE.indexOf(roadway(w)); return k < least || boxes.some((b, i) => k < keep[i] && clipLine(line(w), [b]).some(c => plen(c.pts) > 1)); };
+  const roads0 = [...raw.ways.values()].filter(w => roadway(w) && kept(w)), uses = new Map();
   for (const w of roads0) w.refs.forEach((r, i) => uses.set(r, (uses.get(r) || 0) + (i && i < w.refs.length - 1 ? 1 : 2)));
   const num = v => { const n = parseInt(v, 10); return n > 0 ? n : 0; };
   for (const w of roads0) {
@@ -448,7 +468,7 @@ function importOsm(text, want = {}) {
   if (!flat) for (const w of raw.ways.values()) if (['pedestrian', 'service'].includes(w.tags.highway) && w.tags.area !== 'yes') for (const c of clipLine(line(w), boxes)) if (plen(c.pts) > 3) paths.push(round(simplify(c.pts, 2)));
 
   const level = {format: 1, ...(want.flow ? {flow: want.flow} : {}), title: want.name || '', drive_side: want.side === 'left' || want.side === 'right' ? want.side : guessSide(cx, cy), source: '© OpenStreetMap contributors (ODbL)', size: box.map(R1), at: [+cy.toFixed(5), +cx.toFixed(5)], units: miles ? 'mph' : 'kmh',
-    nodes, roads, bus_lines: [], side_streets: decor.map(p => round(simplify(p, 2))), paths, buildings, water, green, zones, targets, span: Math.round(span),
+    nodes, roads, bus_lines: [], side_streets: decor.map(p => round(simplify(p, 2))), paths, buildings, water, green, zones, targets, span: Math.round(span), detail: details[0],
     places: [...raw.nodes.values()].filter(n => n.tags.place && n.tags.name && /^(suburb|quarter|neighbourhood|town|village|city)$/.test(n.tags.place) && within(P(n))).map(n => ({name: n.tags.name, x: R1(n.p[0]), y: R1(n.p[1]), k: n.tags.place === 'city' ? 3 : /^(suburb|town|village)$/.test(n.tags.place) ? 2 : 1}))};
   level.places.sort((a, b) => b.k - a.k); if (big) level.big = true;
   if (zones0) { level.zoned = zones0; level.title = level.title.replace(/, [\d.]+ km$/, `, ${Math.round(span / 1000)} km`); }
@@ -537,13 +557,14 @@ async function findFlow(level, step, per) {                      // not when the
   if (level.flow) return level.flow;
   if (level.big) {                                               // start from the length of the lanes, then see what still moves
     let km = 0; for (const r of level.roads) for (let i = 1; i < r.pts.length; i++) km += dist(r.pts[i - 1], r.pts[i]) * (r.lanes[0] + r.lanes[1]) / 1000;
-    const base = new T.Network(level, null); let low = km * (per ? per * .4 : 2), high = km * (per ? per * 1.3 : 16), best = low; const tries = per ? 3 : 4;
+    const base = new T.Network(level, null); const far = level.span > 10500;       // trips are longer there, so fewer of them fill the roads
+    let low = km * (per ? per * (far ? .2 : .4) : far ? .6 : 2), high = km * (per ? per * 1.3 : far ? 7 : 16), best = low; const tries = per ? 3 : 4, full = n => Math.max(12, n * .045);
     for (let k = 0; k < tries; k++) {
       level.flow = Math.round(Math.sqrt(low * high)); await (step && step(k / tries));
       const sim = new T.Sim(new T.Network(level, null), new T.Demand(base, 5, {time: 'morning', volume: 1, accidents: 'off'}));
       sim.prefill(40); let ok = sim.count < 6500;
-      for (let i = 0; ok && i < 4800; i++) sim.step();
-      if (ok && sim.stuck + sim.waiting.length < Math.max(12, sim.count * .045)) best = low = level.flow; else high = level.flow;
+      for (let i = 1; ok && i <= 4800; i++) { sim.step(); if (far && i % 600 === 0 && sim.stuck + sim.waiting.length > full(sim.count) * 2) ok = false; }      // on a huge map it pays to stop once it is clearly too much
+      if (ok && sim.stuck + sim.waiting.length < full(sim.count)) best = low = level.flow; else high = level.flow;
     }
     return level.flow = Math.round(best / 50) * 50;
   }
@@ -687,5 +708,5 @@ const pack = async text => typeof CompressionStream === 'undefined' ? new Blob([
 const unpack = async b => typeof b === 'string' ? b : b.type === 'application/gzip' ? new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).text() : b.text();
 // Kilometres of lane on a map, a measure of how much traffic it can take.
 const lanesKm = level => { let km = 0; for (const r of level.roads) for (let i = 1; i < r.pts.length; i++) km += dist(r.pts[i - 1], r.pts[i]) * (r.lanes[0] + r.lanes[1]) / 1000; return km; };
-T.lanesKm = lanesKm; T.pack = pack; T.unpack = unpack; T.boxOf = boxOf; T.faulty = faulty; T.carryPlan = carryPlan; T.marksOf = marksOf; T.mapOfMarks = mapOfMarks; T.toLink = toLink; T.fromLink = fromLink; T.whole = whole; T.planOnWhole = planOnWhole; T.importOsm = importOsm; T.findFlow = findFlow;
+T.DRIVE = DRIVE; T.DETAIL = DETAIL; T.detailOr = detailOr; T.detailFor = detailFor; T.detailOf = detailOf; T.zoneDetails = zoneDetails; T.lanesKm = lanesKm; T.pack = pack; T.unpack = unpack; T.boxOf = boxOf; T.faulty = faulty; T.carryPlan = carryPlan; T.marksOf = marksOf; T.mapOfMarks = mapOfMarks; T.toLink = toLink; T.fromLink = fromLink; T.whole = whole; T.planOnWhole = planOnWhole; T.importOsm = importOsm; T.findFlow = findFlow;
 })(Traffic);

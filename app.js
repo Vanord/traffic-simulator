@@ -373,7 +373,7 @@ function render() {
 function busyHtml() { if (busy.plain) return `<h2>${busy.title}</h2><p class="soft">${busy.plain}</p><progress max="1" ${busy.value === undefined ? '' : `value="${busy.value}"`}></progress>${busy.quits ? '<p style="margin-top:14px"><button data-do="stop">Cancel</button></p>' : ''}`; return `<h2>${busy.title}</h2><p class="soft">Running the same trips through each layout, ${busy.note}.</p><progress id="bar" max="1" value="0"></progress><p style="margin-top:14px"><button data-do="stop">Cancel</button></p>`; }
 function homeHtml() {
   const K = LOOK[view.dark ? 'dark' : 'light'];
-  return `${tabsHtml()}<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? 'Import a map, or manage my maps' : 'Import my own map'}</button>${mine[opt.city] ? `<div class="${mine[opt.city].city ? '' : 'pair'}" style="margin-bottom:14px">${mine[opt.city].city ? '' : `<button data-do="again" data-v="${esc(opt.city)}">Import this map again</button>`}<button data-do="dropmap" data-v="${esc(opt.city)}">Remove this map</button></div>${view.free?.length ? `<p class="soft">Click a grey zone round the map to add it with all its streets.${level.zoned?.have.length > 1 ? '' : ' That way a map can grow to about 12 km across.'}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">Remove the zone added last</button>` : ''}` : ''}<h2>Where it jams now</h2><ul class="list" id="jams"></ul>
+  return `${tabsHtml()}<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? 'Import a map, or manage my maps' : 'Import my own map'}</button>${mine[opt.city] ? `<div class="${mine[opt.city].city ? '' : 'pair'}" style="margin-bottom:14px">${mine[opt.city].city ? '' : `<button data-do="again" data-v="${esc(opt.city)}">Import this map again</button>`}<button data-do="dropmap" data-v="${esc(opt.city)}">Remove this map</button></div>${view.free?.length ? `<p class="soft">Click a grey zone round the map to add it, with all its streets or only its larger roads. With fewer roads the map can grow further.</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">Remove the zone added last</button>` : ''}` : ''}<h2>Where it jams now</h2><ul class="list" id="jams"></ul>
   <p class="soft" style="margin-top:10px">Click any junction or street on the map to change it.</p>
   <h3>New roads</h3><p class="soft">Draw a local road, a link to a car park or a highway, straight or curved.</p><button class="full" data-do="newroad">Draw a new road</button>
   ${timeHtml()}
@@ -830,6 +830,7 @@ panel.addEventListener('change', ev => {
   if (t.id === 'dye') { opt.dye = t.checked; saveOpt(); }
   if (t.id === 'file' && t.files[0]) takeFiles(t.files);
   if (['side', 'span', 'detail'].includes(t.id)) { want[t.id] = t.value; want.link = null; render(); }
+  if (t.id === 'zoneroads') { const J = want.join; J.roads = t.value; for (const k of [...J.got.keys()]) if (!J.z.have.some(x => x.join() === k)) J.got.delete(k); render(); }      // a file with other roads does not fit any more
   if (t.id === 'accidents') { opt.accidents = t.value; saveOpt(); }
   dayChange(t);
   if (t.id === 'size') edit(p => control(p, n, 'ring', {ring: {...ringOf(p, n), r: +t.value}}));
@@ -1414,17 +1415,22 @@ async function again(key) {
   cities[key] = m; if (m.zoned?.have.length > 1) { if (key !== opt.city) await open(key); return addZones(m.zoned.have); }
   showImport();
   const s = m.size, span = m.span || Math.max(s[2] - s[0], s[3] - s[1]), near = SPANS.find(x => Math.abs(x[0] - span) < x[0] * .03);
-  want = {...want, again: key, where: m.at ? m.at.join(', ') : '', mapname: mine[key].name, side: m.drive_side, span: String(near ? near[0] : Math.round(span / 100) * 100), detail: mine[key].detail || (m.big && !m.roads.some(r => /^(residential|living_street|unclassified)$/.test(r.cls)) ? 'main' : 'all')};
+  want = {...want, again: key, where: m.at ? m.at.join(', ') : '', mapname: mine[key].name, side: m.drive_side, span: String(near ? near[0] : Math.round(span / 100) * 100), detail: T.detailOf(m)};
   if (want.where) await getMap(); else render();
 }
-const SPANS = [[600, '600 m across'], [1000, '1 km across'], [1400, '1.4 km across'], [3000, '3 km across'], [5000, '5 km across'], [10000, '10 km across']];
+const SPANS = [[600, '600 m across'], [1000, '1 km across'], [1400, '1.4 km across'], [3000, '3 km across'], [5000, '5 km across'], [10000, '10 km across'], [20000, '20 km across'], [40000, '40 km across']];
+// The choice of roads, for a new map this wide or for a zone. why: what the choice means, in words.
+const roadsPick = (id, list, now) => `<div class="row"><label for="${id}">Roads</label>${pickOne(id, list.map(k => [k, T.DETAIL[k].label]), now)}</div><p class="soft">${ROADS[now]}</p>`;
+const ROADS = {all: 'Every street that cars may use.', main: 'Leaves out residential and other local streets.', large: 'Leaves out local streets and small through roads. What stays are highways and the roads that link districts and towns.', top: 'Keeps only motorways, expressways and the most important main roads, for traffic between towns and round a city.'};
+const fits = span => Object.keys(T.DETAIL).filter(k => span <= T.DETAIL[k].max);
 function importHtml() {
   const L = want.link, sizes = SPANS.some(x => x[0] === +want.span) ? SPANS : [[+want.span, want.span < 1000 ? want.span + ' m across' : (want.span / 1000).toFixed(1) + ' km across'], ...SPANS];
   return `<button class="back" data-do="back">Back</button>${Object.keys(mine).length && !want.again ? `<h2>My maps</h2><ul class="list">${Object.entries(mine).map(([k, m]) => `<li><button class="full" style="text-align:left" data-do="openmap" data-v="${esc(k)}"><b>${esc(m.name)}</b></button><div class="${m.city ? '' : 'pair'}" style="margin:6px 0 14px">${m.city ? '' : `<button data-do="again" data-v="${esc(k)}" aria-label="Import ${esc(m.name)} again">Import again</button>`}<button data-do="dropmap" data-v="${esc(k)}" aria-label="Remove ${esc(m.name)}">Remove</button></div></li>`).join('')}</ul>` : ''}<h2>${want.again ? `Import ${esc(mine[want.again].name)} again` : 'Import my own map'}</h2>${want.again ? '<p>The place, size and name are filled in. The fresh map takes the place of the saved one, and your changes and areas move over to it. Until then the saved map stays as it is.</p>' : ''}
   <h3>1. Choose the place</h3><p>Find it on <a href="https://www.openstreetmap.org" target="_blank" rel="noopener">openstreetmap.org</a> or Google Maps, with the spot you want in the middle. Copy the address from the browser and paste it here. Coordinates work too.</p>
   <label for="where" class="soft">Map address or coordinates</label><input class="text" id="where" value="${esc(want.where)}" placeholder="52.2297, 21.0122" autocomplete="off">
   <div class="row" style="margin-top:10px"><label for="span">Size</label>${pickOne('span', sizes, want.span)}</div>
-  ${!want.again ? `<p class="soft">${+want.span > 5000 ? 'For local streets on a map this big, start with 3 km and then' : 'You can'} add the zones around it one by one: they show in grey round the finished map.</p>` : ''}${+want.span > 1400 ? `<div class="row"><label for="detail">Streets</label>${+want.span > 5000 ? '<span>Main streets only</span>' : pickOne('detail', [['all', 'All streets'], ['main', 'Main streets only']], want.detail)}</div><p class="soft">Maps from 3 km show what the land is used for instead of single buildings.</p>` : ''}
+  ${roadsPick('detail', fits(+want.span), T.detailFor(+want.span, want.detail))}${+want.span > 6500 ? '<p class="soft">The larger the map, the fewer kinds of road it can hold. You can draw a missing road yourself afterwards.</p>' : ''}
+  ${!want.again && +want.span < 40000 ? '<p class="soft">You can add the zones around the map one by one afterwards, and choose the roads for each. They show in grey round the finished map.</p>' : ''}${+want.span > 1400 ? '<p class="soft">Maps from 3 km show what the land is used for instead of single buildings.</p>' : ''}
   <div class="row"><label for="side">Drive on the</label>${pickOne('side', [['auto', 'Side used there'], ['left', 'Left'], ['right', 'Right']], want.side)}</div>
   <label for="mapname" class="soft">Name, if you like</label><input class="text" id="mapname" value="${esc(want.mapname)}" maxlength="40" autocomplete="off">
   <p style="margin-top:12px"><button class="main" data-do="fetchmap">Get this map</button></p>
@@ -1441,15 +1447,19 @@ function findPlace(text) {
   const lat = +m[1], lon = +m[2];
   return Math.abs(lat) < 84 && Math.abs(lon) <= 180 ? [lat, lon] : null;
 }
-// A big map asks only for streets, land use, water, parks and bus lines. The full map would be hundreds of megabytes.
-function bigMap(p, dx, dy, span = +want.span) {
-  const main = span > 5200 || want.detail === 'main', box = [p[0] - dy, p[1] - dx, p[0] + dy, p[1] + dx].map(v => v.toFixed(5)).join(',');
-  const streets = 'motorway|trunk|primary|secondary|tertiary' + (main ? '' : '|unclassified|residential|living_street');
-  return `[out:xml][timeout:90][bbox:${box}];way[highway~"^(${streets})(_link)?$"]->.r;.r out body;node(w.r);out body;(way[landuse~"^(residential|commercial|retail|industrial|cemetery|forest)$"];way[leisure=park];way[natural~"^(water|wood)$"];rel[type=multipolygon][natural=water];rel[type=multipolygon][leisure=park];way[waterway=river];way[amenity~"^(hospital|clinic|school|college|university)$"];way[shop~"^(supermarket|mall|department_store|doityourself)$"];)->.a;.a out body;way(r.a)->.b;.b out body;(node(w.a);node(w.b););out skel;node[place~"^(suburb|quarter|neighbourhood|town|village|city)$"];out body;node[amenity~"^(${'fast_food|restaurant|pub|bar|hospital|clinic|doctors|school|college|university' + (main ? '' : '|cafe|food_court|nightclub|kindergarten|marketplace|pharmacy')})$"];out body;node[shop~"^(supermarket|mall|department_store|doityourself${main ? '' : '|convenience|clothes|bakery|furniture|electronics|hardware|hairdresser|butcher|garden_centre'})$"];out body;rel[type=route][route=bus]->.l;.l out body;node(r.l);out skel;`;
+// A big map asks only for streets, land use, water, parks and bus lines. The full map would be hundreds of megabytes. Very wide ones leave
+// out small pieces of land, bus lines and small places too.
+function bigMap(p, dx, dy, span, detail) {
+  const kinds = T.DETAIL[detail].keep, local = kinds > 5, wide = span > 12000, box = [p[0] - dy, p[1] - dx, p[0] + dy, p[1] + dx].map(v => v.toFixed(5)).join(','), long = wide ? `(if:length()>${span > 25000 ? 2500 : 1200})` : '';
+  const streets = T.DRIVE.slice(0, kinds).join('|'), ground = wide ? '' : 'rel[type=multipolygon][natural=water];rel[type=multipolygon][leisure=park];';
+  return `[out:xml][timeout:90][bbox:${box}];way[highway~"^(${streets})(_link)?$"]->.r;.r out body;node(w.r);out body;(way[landuse~"^(residential|commercial|retail|industrial|cemetery|forest)$"]${long};way[leisure=park]${long};way[natural~"^(water|wood)$"]${long};${ground}way[waterway=river];way[amenity~"^(hospital|${wide ? '' : 'clinic|school|'}college|university)$"];way[shop~"^(supermarket|mall|department_store|doityourself)$"];)->.a;.a out body;way(r.a)->.b;.b out body;(node(w.a);node(w.b););out skel;node[place~"^(suburb|quarter|neighbourhood|town|village|city)$"];out body;`
+    + (wide ? 'node[amenity~"^(hospital|college|university)$"];out body;'
+      : `node[amenity~"^(${'fast_food|restaurant|pub|bar|hospital|clinic|doctors|school|college|university' + (local ? '|cafe|food_court|nightclub|kindergarten|marketplace|pharmacy' : '')})$"];out body;node[shop~"^(supermarket|mall|department_store|doityourself${local ? '|convenience|clothes|bakery|furniture|electronics|hardware|hairdresser|butcher|garden_centre' : ''})$"];out body;rel[type=route][route=bus]->.l;.l out body;node(r.l);out skel;`);
 }
-function linksFor(p, span, high = span) {       // where to get the map of a square around p, or of a part that is not as high as it is wide
-  const dy = high / 2 / 110574, dx = span / 2 / (111320 * Math.cos(p[0] * Math.PI / 180));
-  return Math.max(span, high) > 1450 ? ['overpass-api.de', 'overpass.kumi.systems'].map(s => `https://${s}/api/interpreter?data=${encodeURIComponent(bigMap(p, dx, dy, Math.max(span, high)))}`)
+// Where to get the map of a square around p, or of a part that is not as high as it is wide, with the roads that were asked for.
+function linksFor(p, span, high = span, detail = want.detail) {
+  const dy = high / 2 / 110574, dx = span / 2 / (111320 * Math.cos(p[0] * Math.PI / 180)), most = Math.max(span, high);
+  return most > 1450 ? ['overpass-api.de', 'overpass.kumi.systems'].map(s => `https://${s}/api/interpreter?data=${encodeURIComponent(bigMap(p, dx, dy, most, T.detailOr(detail)))}`)
     : [`https://api.openstreetmap.org/api/0.6/map?bbox=${[p[1] - dx, p[0] - dy, p[1] + dx, p[0] + dy].map(v => v.toFixed(5)).join(',')}`];
 }
 // Gets a map file straight from OpenStreetMap. Gives null where the page may not do that or no server answers.
@@ -1480,7 +1490,7 @@ async function download(links, title, plain) {
 async function getMap() {
   const p = findPlace(want.where);
   if (!p) return toast(want.where.trim() ? 'No place found in that text. Zoom in on the map first, then copy the whole address.' : 'Paste a map address or coordinates first.');
-  const links = linksFor(p, +want.span);
+  want.detail = T.detailFor(+want.span, want.detail); const links = linksFor(p, +want.span);
   try {
     const text = await download(links, 'Getting the map', 'Asking OpenStreetMap for the streets. This can take ' + (links[1] ? 'a minute or two.' : 'ten seconds.'));
     if (text !== null) return await takeMap(text);
@@ -1488,13 +1498,16 @@ async function getMap() {
   want.link = links; render(); $('ways').scrollIntoView({block: 'center'});     // blocked here: the person's browser downloads it
 }
 // ---- growing a map: zones of the same size, side by side ----
-const ROOM = 150e6;                              // square metres: about 16 zones of 3 km
-function growth() {                              // the zones of the open map, or null when it can't grow
+const ROOM = 150e6;                              // square metres with all streets: about 16 zones of 3 km. Zones with fewer roads take less, see DETAIL in import.js
+const filled = (size, roads) => roads.reduce((s, d) => s + size ** 2 * T.DETAIL[d].cost, 0);
+// Which roads one more zone could have without the map getting too heavy.
+const zoneChoices = z => Object.keys(T.DETAIL).filter(d => z.size <= T.DETAIL[d].max && filled(z.size, [...z.roads, d]) <= ROOM);
+// The zones of the open map, or null when it can't grow. roads: the detail of every zone. more: is there room for another?
+function growth() {
   if (!mine[opt.city] || mine[opt.city].city || !level.at) return null;
-  if (level.zoned) return {...level.zoned, ready: !!mine[opt.city].raw, more: (level.zoned.have.length + 1) * level.zoned.size ** 2 <= ROOM};
-  const s = level.size, w = s[2] - s[0], h = s[3] - s[1];
-  if (w > 5200 || Math.abs(w - h) > w * .03 || mine[opt.city].detail === 'main' || level.big && !level.roads.some(r => /^(residential|living_street|unclassified)$/.test(r.cls))) return null;
-  return {at: level.at, size: Math.round(w / 10) * 10, have: [[0, 0]], ready: false, more: true};
+  const roads = T.zoneDetails(level), s = level.size, w = s[2] - s[0], h = s[3] - s[1]; if (!level.zoned && Math.abs(w - h) > w * .03) return null;
+  const z = level.zoned ? {...level.zoned, roads, ready: !!mine[opt.city].raw} : {at: level.at, size: Math.round(w / 10) * 10, have: [[0, 0]], roads, ready: false};
+  return {...z, more: zoneChoices(z).length > 0};
 }
 // Middle of a zone as [latitude, longitude]. Zones are [column, row], counted from the first one; rows go south.
 const zoneMid = (z, [i, j]) => [z.at[0] - j * z.size / 110574, z.at[1] + i * z.size / (111320 * Math.cos(z.at[0] * Math.PI / 180))];
@@ -1507,17 +1520,21 @@ function zoneOf(z, b) {                          // which zone a file with this 
 const same2 = (a, b) => a[0] === b[0] && a[1] === b[1];
 const rawKey = (key, q) => `raw:${key}:${q[0]},${q[1]}`;
 function sideOf([i, j]) { const v = j < 0 ? 'north' : j > 0 ? 'south' : '', h = i < 0 ? 'west' : i > 0 ? 'east' : '', n = Math.max(Math.abs(i), Math.abs(j)); return !n ? 'the middle' : (n > 1 ? n + ' zones ' : '') + (v && h ? v + '-' + h : v || h); }
+// The roads a new zone starts with: the same as the zone added last, or the nearest to that with room left.
+function zoneRoads(z) { const can = zoneChoices(z), all = Object.keys(T.DETAIL), k = all.indexOf(z.roads.at(-1)); return can.find(d => all.indexOf(d) >= k) || can.at(-1) || 'top'; }
+// Where to get the file of zone q: a zone of the map keeps its roads, a new one gets those that were chosen.
+const zoneLinks = (J, q) => linksFor(zoneMid(J.z, q), J.z.size, J.z.size, J.z.roads[J.z.have.findIndex(x => same2(x, q))] || J.roads);
 async function addZones(list) {                  // list: which zones to fetch; without packed files of the old ones, those too
   if (busy) return toast('Wait for the test to finish, or cancel it.');
   const z = growth(), all = [...(z.ready ? [] : z.have), ...list].filter((q, k, a) => a.findIndex(x => same2(x, q)) === k);
-  want = {...want, again: null, link: null, detail: 'all', join: {key: opt.city, z, list: all, got: new Map()}}; sel = null; joins = null; hover = null; screen = 'zone'; panel.scrollTop = 0; render();
-  await getZones();
+  want = {...want, again: null, link: null, join: {key: opt.city, z, list: all, got: new Map(), roads: zoneRoads(z)}}; sel = null; joins = null; hover = null; screen = 'zone'; panel.scrollTop = 0; render();
+  if (all.every(q => z.have.some(x => same2(x, q)))) await getZones();      // for a new zone the person chooses the roads first
 }
 async function getZones() {                      // where the page may fetch by itself, nothing is left to do
   const J = want.join, todo = J.list.filter(q => !J.got.has(q.join())), many = todo.length > 1, in_ = []; J.note = '';
   for (const q of todo) {
     let text = null;
-    try { text = await download(linksFor(zoneMid(J.z, q), J.z.size), 'Getting the zone', `Asking OpenStreetMap for the streets${many ? `, file ${in_.length + 1} of ${todo.length}` : ''}. This can take a minute or two.`); }
+    try { text = await download(zoneLinks(J, q), 'Getting the zone', `Asking OpenStreetMap for the streets${many ? `, file ${in_.length + 1} of ${todo.length}` : ''}. This can take a minute or two.`); }
     catch (e) { J.note = e.message; J.bad = true; render(); return; }
     if (text === null) { if (HOME) { J.note = 'The map servers are too busy right now. Wait a minute and press Try again.'; J.bad = true; } break; }
     in_.push(text); J.got.set(q.join(), text);
@@ -1529,10 +1546,11 @@ function zoneHtml() {
   const J = want.join, name = esc(mine[J.key].name), many = J.list.length > 1, km = J.z.size < 1000 ? J.z.size + ' m' : +(J.z.size / 1000).toFixed(1) + ' km', old = q => J.z.have.some(x => same2(x, q));
   const fresh = J.list.every(old);
   return `<button class="back" data-do="back">Back</button><h2>${fresh ? `Import ${name} again` : 'Import surrounding zone'}</h2>
-  <p>${fresh ? `This map has ${J.list.length} zones. Download the ones you want to refresh. Your changes stay.` : `This adds ${km} with all its streets ${`to the ${sideOf(J.list.find(q => !old(q)))}`.replace(/to the (\d+ zones) /, '$1 to the ')} of ${J.z.have.length > 1 ? 'the first zone of ' : ''}${name}. Your changes stay.`}</p>
+  <p>${fresh ? `This map has ${J.list.length} zones. Download the ones you want to refresh. Your changes stay.` : `This adds ${km} ${`to the ${sideOf(J.list.find(q => !old(q)))}`.replace(/to the (\d+ zones) /, '$1 to the ')} of ${J.z.have.length > 1 ? 'the first zone of ' : ''}${name}. Your changes stay.`}</p>
   ${J.note ? `<p class="note${J.bad ? ' bad' : ''}" id="zoneNote" role="status">${esc(J.note)}</p>` : ''}
   ${!J.z.ready && !fresh ? '<p>Your saved map is from before zones could be added, so this first time its own file is needed as well.</p>' : ''}
-  ${HOME ? '<p><button class="main" data-do="getzones">Try again</button></p><p class="soft">Or do it by hand:</p>' : ''}<h3>1. Download ${many ? 'the map files' : 'the map file'}</h3>${J.list.map(q => { const L = linksFor(zoneMid(J.z, q), J.z.size), got = J.got.has(q.join()), label = old(q) ? (same2(q, [0, 0]) ? (fresh ? 'The first zone' : 'The map you have') : 'Zone: ' + sideOf(q)) : 'The new zone'; return `<div style="margin-bottom:12px">${many ? `<b>${label}</b>` : ''}${got ? '<p class="better">This file is in.</p>' : `<a class="main link" href="${esc(L[0])}" target="_blank" rel="noopener">Download${many ? ': ' + label.toLowerCase() : ' the map file'}</a>${L[1] ? `<p class="soft" style="margin-top:4px">Server too busy? <a href="${esc(L[1])}" target="_blank" rel="noopener">Use the second server</a>.</p>` : ''}`}</div>`; }).join('')}
+  ${fresh ? '' : roadsPick('zoneroads', zoneChoices(J.z), J.roads)}
+  ${HOME ? `<p><button class="main" data-do="getzones">${J.bad ? 'Try again' : many ? 'Get these zones' : 'Get this zone'}</button></p><p class="soft">Or do it by hand:</p>` : ''}<h3>1. Download ${many ? 'the map files' : 'the map file'}</h3>${J.list.map(q => { const L = zoneLinks(J, q), got = J.got.has(q.join()), label = old(q) ? (same2(q, [0, 0]) ? (fresh ? 'The first zone' : 'The map you have') : 'Zone: ' + sideOf(q)) : 'The new zone'; return `<div style="margin-bottom:12px">${many ? `<b>${label}</b>` : ''}${got ? '<p class="better">This file is in.</p>' : `<a class="main link" href="${esc(L[0])}" target="_blank" rel="noopener">Download${many ? ': ' + label.toLowerCase() : ' the map file'}</a>${L[1] ? `<p class="soft" style="margin-top:4px">Server too busy? <a href="${esc(L[1])}" target="_blank" rel="noopener">Use the second server</a>.</p>` : ''}`}</div>`; }).join('')}
   ${J.z.size > 1450 ? '<p class="soft">A new tab can stay empty for a minute or two while the server collects the streets. The file name can start with “interpreter” or “application”. That is fine.</p>' : ''}
   <h3>2. Add ${many ? 'the files' : 'the file'} here</h3><label id="drop" for="file"><b>Choose the map file${many ? 's' : ''}</b><span class="soft">or drop ${many ? 'them' : 'it'} anywhere on this page</span><input type="file" id="file" multiple></label>
   <p class="soft" style="margin-top:8px">The page works out which zone a file belongs to, so you can add several at once.</p>`;
@@ -1552,20 +1570,20 @@ async function takeZones(texts) {
     }
     const own = J.got.get('0,0');                 // a map from before zones: keep its own file right away, so that it is never asked for twice
     if (own && !mine[key].raw && z.have.length === 1) {
-      const m = cities[key] || await vault('get', key); m.zoned = {at: z.at, size: z.size, have: [[0, 0]]}; if (key === opt.city) map.zoned = level.zoned = m.zoned;
+      const m = cities[key] || await vault('get', key); m.zoned = {at: z.at, size: z.size, have: [[0, 0]], roads: z.roads}; if (key === opt.city) map.zoned = level.zoned = m.zoned;
       try { await vault('put', rawKey(key, [0, 0]), await T.pack(own)); await vault('put', key, m); mine[key].raw = true; z.ready = true; store.set('ctl-maps', mine); } catch { m.zoned = undefined; if (key === opt.city) map.zoned = level.zoned = undefined; }
     }
     // keep what touches the map
-    const have = z.have.map(q => q.slice()), left = [...J.got.keys()].map(k => k.split(',').map(Number)).filter(q => !have.some(x => same2(x, q)));
+    const have = z.have.map(q => q.slice()), roads = () => have.map((q, k) => z.roads[k] || J.roads), left = [...J.got.keys()].map(k => k.split(',').map(Number)).filter(q => !have.some(x => same2(x, q)));
     for (let k = 0; k < left.length;) { const q = left[k]; if (have.some(x => Math.abs(x[0] - q[0]) < 2 && Math.abs(x[1] - q[1]) < 2)) { have.push(q); left.splice(k, 1); k = 0; } else k++; }
     for (const q of left) { J.got.delete(q.join()); wrong.push('That zone does not touch your map. Add the zone in between first.'); }
-    if (have.length * z.size ** 2 > ROOM) { for (const q of have.slice(z.have.length)) J.got.delete(q.join()); throw new Error('That is too much for one map.'); }
+    if (have.length > z.have.length && filled(z.size, roads()) > ROOM) { for (const q of have.slice(z.have.length)) J.got.delete(q.join()); throw new Error('That is too much for one map.'); }
     if (!J.got.size) throw new Error(wrong[0]);
     const files = []; let missing = false;
     for (const q of have) { const t = J.got.get(q.join()) || (mine[key].raw ? await vault('get', rawKey(key, q)) : null); if (!t) missing = true; files.push(t); }
     if (missing) return say((wrong[0] ? wrong[0] + ' ' : '') + 'The new zone’s file is in, but it can’t show yet. Your map’s own file is still needed: use the download button below and add that file too.', true);
     if (have.length === z.have.length && J.list.some(q => !J.got.has(q.join()) && !have.some(x => same2(x, q)))) return say((wrong[0] ? wrong[0] + ' ' : '') + 'That was the file of the map you have. The file of the new zone is still needed.', true);
-    await rebuild(key, {at: z.at, size: z.size, have}, files, J.got, show);
+    await rebuild(key, {at: z.at, size: z.size, have, roads: roads()}, files, J.got, show);
     const n = have.length - z.have.length; toast((n > 0 ? `${n > 1 ? n + ' zones are' : 'The zone is'} joined to your map.` : 'Your map is up to date.') + (rebuild.lost ? ` ${rebuild.lost} of your changes no longer fit and were left out.` : '') + (wrong.length ? ' ' + wrong[0] : ''));
   } catch (e) { say(e.message || 'That map could not be read.', true); }
 }
@@ -1573,11 +1591,11 @@ async function takeZones(texts) {
 async function rebuild(key, zones, files, got, show) {
   await show('Reading streets and junctions.', .05);
   const old = cities[key] || await vault('get', key), was = key === opt.city ? plan : store.get('ctl-plan-' + key), cam = {...view.cam};
-  const map = await build(files, {side: old.drive_side, name: mine[key].name, detail: 'all', zones, per: old.big && old.flow / T.lanesKm(old)}, k => show('Working out how much traffic these streets can take. A large map takes a minute or two.', .2 + .8 * k));
+  const map = await build(files, {side: old.drive_side, name: mine[key].name, zones, per: old.big && old.flow / T.lanesKm(old)}, k => show('Working out how much traffic these streets can take. A large map takes a minute or two.', .2 + .8 * k));
   const moved = was ? carry(old, map, was) : null;
   try { for (const [k, t] of got) await vault('put', `raw:${key}:${k}`, await T.pack(t)); await vault('put', key, map); } catch { throw new Error('This browser has no room for the bigger map, so the saved one was left as it is.'); }
   if (moved) store.set('ctl-plan-' + key, moved.plan); rebuild.lost = moved ? moved.all - moved.kept : 0;
-  cities[key] = map; mine[key] = {...mine[key], name: map.title, detail: 'all', raw: true}; store.set('ctl-maps', mine);
+  cities[key] = map; mine[key] = {...mine[key], name: map.title, detail: map.detail, raw: true}; store.set('ctl-maps', mine);
   busy = null; want = {...want, join: null}; await open(key); if (got.size) { view.cam = cam; view.cam.z = 0; view.clampCam(); }
 }
 async function dropZone() {                      // take the zone added last off again
@@ -1586,7 +1604,7 @@ async function dropZone() {                      // take the zone added last off
   const show = (t, v) => { busy = {title: 'Removing the zone', plain: t, value: v}; render(); return new Promise(r => setTimeout(r, 30)); };
   try {
     const files = []; for (const q of have) files.push(await vault('get', rawKey(key, q))); if (files.some(f => !f)) throw new Error('The files of this map are missing. Import it again first.');
-    await rebuild(key, {at: z.at, size: z.size, have}, files, new Map(), show); await vault('delete', rawKey(key, last)); toast('The zone is removed.' + (rebuild.lost ? ` ${rebuild.lost} of your changes were on it.` : ''));
+    await rebuild(key, {at: z.at, size: z.size, have, roads: T.zoneDetails(level).slice(0, -1)}, files, new Map(), show); await vault('delete', rawKey(key, last)); toast('The zone is removed.' + (rebuild.lost ? ` ${rebuild.lost} of your changes were on it.` : ''));
   } catch (e) { busy = null; want.join = null; render(); toast(e.message); }
 }
 // ---- taking maps and changes to another browser ----
@@ -1632,7 +1650,7 @@ async function loadMaps(text) {
       }
       const files = m.files && typeof m.files === 'object' ? m.files : {}, have = l.zoned?.have || []; let raw = have.length > 0;
       for (const q of have) { const f = files[q.join()]; if (Array.isArray(f)) await vault('put', rawKey(key, q), await blob(f)); else raw = false; }
-      await vault('put', key, l); cities[key] = l; mine[key] = {name, detail: m.detail === 'main' ? 'main' : 'all', raw, ...(FILES.includes(m.city) ? {city: m.city} : {})}; store.set('ctl-maps', mine); if (m.plan) store.set('ctl-plan-' + key, m.plan); n++; last = key;
+      await vault('put', key, l); cities[key] = l; mine[key] = {name, detail: T.detailOr(m.detail), raw, ...(FILES.includes(m.city) ? {city: m.city} : {})}; store.set('ctl-maps', mine); if (m.plan) store.set('ctl-plan-' + key, m.plan); n++; last = key;
     }
     let held = 0; for (const c of FILES) if (changed(d.plans?.[c])) { if (changed(store.get('ctl-plan-' + c))) { held++; continue; } store.set('ctl-plan-' + c, d.plans[c]); plans++; last = last || c; }      // never over changes that are here
     busy = null; listMaps(); if (last) await open(last); else render();
@@ -1646,7 +1664,7 @@ async function takeFiles(list) {
   if (!want.join || screen !== 'zone') {          // a zone next to the open map joins it, wherever the file is added
     want.join = null; const z = !busy && !want.again && growth(), L = z && F.every(f => f.size < 2.5e8) ? await Promise.all(F.map(async f => zoneOf(z, T.boxOf(await f.slice(0, 5000).text())))) : [];
     if (!L.length || !L.every(q => q && !z.have.some(x => same2(x, q)))) return takeFile(F[0]);
-    want = {...want, join: {key: opt.city, z, list: [...(z.ready ? [] : z.have), ...L], got: new Map()}}; screen = 'zone';
+    want = {...want, join: {key: opt.city, z, list: [...(z.ready ? [] : z.have), ...L], got: new Map(), roads: zoneRoads(z)}}; screen = 'zone';
   }
   if (F.some(f => f.size > 2.5e8 || /\.(pbf|zip|gz|bz2)$/i.test(f.name))) return toast('Use the plain .osm files from the download buttons.');
   await takeZones(await Promise.all(F.map(f => f.text())));
@@ -1674,7 +1692,7 @@ async function takeMap(text) {
   const show = (t, v) => { busy = {title: 'Building your map', plain: t, value: v}; screen = want.join ? 'zone' : 'import'; render(); return new Promise(r => setTimeout(r, 30)); };
   try {
     await show('Reading streets, junctions and buildings.', .05);
-    const old = want.again, before = old && cities[old], key = old || 'my-' + Date.now().toString(36), map = await build(text, {side: want.side, name: want.mapname.trim()}, k => show('Working out how much traffic these streets can take.', .2 + .8 * k));
+    const old = want.again, before = old && cities[old], key = old || 'my-' + Date.now().toString(36), map = await build(text, {side: want.side, name: want.mapname.trim(), detail: want.detail}, k => show('Working out how much traffic these streets can take.', .2 + .8 * k));
     if (before?.at && Math.hypot((map.at[0] - before.at[0]) * 110.574, (map.at[1] - before.at[1]) * 111.32 * Math.cos(map.at[0] * Math.PI / 180)) > (before.span || 1000) / 2000) throw new Error('That file shows a different place, so the saved map was left as it is.');
     let kept = true, moved = null;
     try { await vault('put', key, map); } catch { kept = false; }
@@ -1682,11 +1700,11 @@ async function takeMap(text) {
     if (old) { const was = key === opt.city ? plan : store.get('ctl-plan-' + key); if (was) { moved = carry(before, map, was); store.set('ctl-plan-' + key, moved.plan); } }
     cities[key] = map; let raw = false;
     const wide = map.size[2] - map.size[0], b = T.boxOf(text);
-    if (kept && b && wide < 5200 && Math.abs(wide - map.size[3] + map.size[1]) < wide * .03 && want.detail !== 'main') {        // it can grow later
-      map.zoned = {at: [(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], size: Math.round(wide / 10) * 10, have: [[0, 0]]};
+    if (kept && b && Math.abs(wide - map.size[3] + map.size[1]) < wide * .03) {        // it can grow later
+      map.zoned = {at: [(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], size: Math.round(wide / 10) * 10, have: [[0, 0]], roads: [map.detail]};
       try { await vault('put', rawKey(key, [0, 0]), await T.pack(text)); await vault('put', key, map); raw = true; } catch { delete map.zoned; }
     }
-    mine[key] = {name: map.title, detail: want.detail, raw}; if (!kept) mine[key].lost = true; saveList();
+    mine[key] = {name: map.title, detail: map.detail, raw}; if (!kept) mine[key].lost = true; saveList();
     busy = null; want = {...want, where: '', mapname: '', side: 'auto', link: null, again: null}; listMaps(); await open(key);
     const lost = moved ? moved.all - moved.kept : 0;
     toast(old ? `${map.title} is up to date.${lost ? ` ${lost} of your ${moved.all} street changes no longer fit and ${lost === 1 ? 'was' : 'were'} left out.` : moved && (moved.all || moved.plan.areas) ? ' Your changes are still there.' : ''}` : kept ? `${map.title} is ready. It is saved under My maps.` : `${map.title} is ready, but this browser would not save it. It is gone when you close the page.`);
@@ -1717,7 +1735,7 @@ async function share() {
   if (busy) return toast('Wait for the test to finish, or cancel it.');
   const m = mine[opt.city], home = m ? m.city : opt.city, name = (m ? m.name : $('city').selectedOptions[0].text).replace(/ \(shared\)$/, ''), s = level.size, r = Math.round;
   if (!home && !level.at) return toast('This map is too old for a link. Import it again first, then share it.');
-  const where = home ? {city: home} : {map: {at: level.at, size: [r(s[2] - s[0]), r(s[3] - s[1])], side: level.drive_side, flow: level.flow, detail: m.detail === 'main' ? 'main' : 'all', ...(level.zoned?.have.length > 1 ? {zones: level.zoned} : {})}};
+  const where = home ? {city: home} : {map: {at: level.at, size: [r(s[2] - s[0]), r(s[3] - s[1])], side: level.drive_side, flow: level.flow, detail: T.detailOf(level), ...(level.zoned?.have.length > 1 ? {zones: level.zoned} : {})}};
   const turn = opt.city, text = await T.toLink({v: 1, name, ...where, plan, marks: T.marksOf(level, plan), set: {time: opt.time, volume: opt.volume, accidents: opt.accidents, pace: opt.pace}});
   if (busy || turn !== opt.city) return;
   shared = {name, own: !home, url: (HOME && location.protocol === 'https:' ? location.origin + location.pathname : SITE) + HASH + text};
@@ -1738,9 +1756,9 @@ function giftHtml() { return `<h2>A city was shared with you</h2><p class="note 
 // Checks what a link says about its map: numbers only, and no larger than the page can build itself.
 function giftMap(m) {
   const num = (v, a, b) => { if (!Number.isFinite(v) || v < a || v > b) throw new Error('bad map'); return v; }, at = q => [num(q?.[0], -84, 84), num(q?.[1], -180, 180)];
-  const z = m.zones, o = {at: at(m.at), size: [num(m.size?.[0], 100, 30000), num(m.size?.[1], 100, 30000)], side: m.side === 'left' ? 'left' : 'right', flow: num(m.flow, 50, 200000), detail: m.detail === 'main' ? 'main' : 'all'};
-  if (z) { o.zones = {at: at(z.at), size: num(z.size, 100, 5300), have: z.have.slice(0, 400).map(q => [num(q[0], -99, 99), num(q[1], -99, 99)].map(Math.round))}; if (!o.zones.have.length || (o.zones.have.length - 1) * o.zones.size ** 2 > ROOM) throw new Error('bad map'); }
-  else if (Math.max(...o.size) > 10600) throw new Error('bad map');
+  const z = m.zones, o = {at: at(m.at), size: [num(m.size?.[0], 100, 200000), num(m.size?.[1], 100, 200000)], side: m.side === 'left' ? 'left' : 'right', flow: num(m.flow, 50, 200000)}; o.detail = T.detailFor(Math.max(...o.size), m.detail);
+  if (z) { o.zones = {at: at(z.at), size: num(z.size, 100, T.DETAIL.top.max), have: z.have.slice(0, 400).map(q => [num(q[0], -99, 99), num(q[1], -99, 99)].map(Math.round))}; o.zones.roads = o.zones.have.map((q, k) => T.detailFor(o.zones.size, z.roads?.[k])); if (!o.zones.have.length || filled(o.zones.size, o.zones.roads.slice(1)) > ROOM) throw new Error('bad map'); }
+  else if (Math.max(...o.size) > T.DETAIL.top.max) throw new Error('bad map');
   return o;
 }
 // Opens a shared city as a map of its own, so that nothing the person has here is overwritten.
@@ -1757,17 +1775,17 @@ async function openShared(text) {
     if (M) {
       const Z = M.zones; want = {...want, again: null, join: null, link: null, detail: M.detail, span: String(Math.max(...M.size))};      // bigMap() reads the detail from there
       for (const q of Z ? Z.have : [[0, 0]]) {
-        const t = await download(Z ? linksFor(zoneMid(Z, q), Z.size) : linksFor(M.at, ...M.size), 'Opening the shared city', `Asking OpenStreetMap for the streets${Z ? `, part ${files.length + 1} of ${Z.have.length}` : ''}. This can take ${Math.max(...M.size) > 1450 ? 'a minute or two' : 'ten seconds'}.`);
+        const t = await download(Z ? linksFor(zoneMid(Z, q), Z.size, Z.size, Z.roads[files.length]) : linksFor(M.at, ...M.size), 'Opening the shared city', `Asking OpenStreetMap for the streets${Z ? `, part ${files.length + 1} of ${Z.have.length}` : ''}. This can take ${Math.max(...M.size) > 1450 ? 'a minute or two' : 'ten seconds'}.`);
         if (t === null) throw new Error('The map servers do not answer right now. Wait a minute and try again.'); files.push(t);
       }
       await show('Reading streets, junctions and buildings.', .3);
-      map = await build(Z ? files : files[0], {side: M.side, name, flow: M.flow, ...(Z ? {detail: 'all', zones: Z} : M.detail === 'main' ? {detail: 'main'} : {})}, () => {});
+      map = await build(Z ? files : files[0], {side: M.side, name, flow: M.flow, detail: M.detail, ...(Z ? {zones: Z} : {})}, () => {});
     } else map = JSON.parse(await own(`data/${s.city}.json`));
     await show('Putting the changes on the map.', .8);
-    const Z = map.zoned || M && M.detail !== 'main' && M.size[0] < 5200 && Math.abs(M.size[0] - M.size[1]) < M.size[0] * .03 && {at: M.at, size: Math.round(M.size[0] / 10) * 10, have: [[0, 0]]};      // it can grow later
+    const Z = map.zoned || M && Math.abs(M.size[0] - M.size[1]) < M.size[0] * .03 && {at: M.at, size: Math.round(M.size[0] / 10) * 10, have: [[0, 0]], roads: [map.detail]};      // it can grow later
     if (Z) map.zoned = Z;                         // before whole(), which takes a copy
     const moved = T.carryPlan(T.mapOfMarks(s.marks || {}, M ? M.at : undefined), T.whole(map), s.plan); moved.plan.form = 2;
-    const key = 'my-' + Date.now().toString(36), info = {name: name + ' (shared)', detail: M ? M.detail : 'all', raw: false, from, ...(M ? {} : {city: s.city})};
+    const key = 'my-' + Date.now().toString(36), info = {name: name + ' (shared)', detail: M ? map.detail : 'all', raw: false, from, ...(M ? {} : {city: s.city})};
     try { if (Z) { for (let k = 0; k < files.length; k++) await vault('put', rawKey(key, Z.have[k]), await T.pack(files[k])); } await vault('put', key, map); info.raw = !!Z; } catch { info.lost = true; }
     cities[key] = map; mine[key] = info; saveList(); store.set('ctl-plan-' + key, moved.plan);
     const q = s.set || {}; if (Object.hasOwn(T.TIMES, q.time) || /^day:\w+$/.test(q.time)) opt.time = q.time; if (q.volume >= .4 && q.volume <= 2) opt.volume = q.volume; if (['off', 'rare', 'often'].includes(q.accidents)) opt.accidents = q.accidents; if ([5, 10, 15].includes(q.pace)) opt.pace = q.pace;
