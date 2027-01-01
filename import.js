@@ -700,7 +700,9 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
     if (e.exits) for (const d in e.exits) for (const l in e.exits[d]) { const L = e.exits[d][l].map(a => road(a)?.[0]); if (L.includes(undefined)) ok = false; e.exits[d][l] = L; }
     if (ok && k[1]) {
       for (const f of ['lanes', 'bus', 'only']) if (e[f]) e[f].reverse();
-      if (e.bumps) { const L = Math.round(old.roads[i].len ?? T.lengths(old.roads[i].pts).pop()); e.bumps = e.bumps.map(m => L - m).reverse(); }
+      const L = Math.round(old.roads[i].len ?? T.lengths(old.roads[i].pts).pop());
+      if (e.bumps) e.bumps = e.bumps.map(m => L - m).reverse();
+      if (e.walks) e.walks = e.walks.map(w => ({...w, at: L - w.at})).reverse();
       for (const f of ['arrows', 'joins', 'extra', 'first', 'exits', 'limits']) if (e[f]) { const q = {}; for (const d in e[f]) q[1 - d] = e[f][d]; e[f] = q; }
     }
     items.push(ok ? ['roads', k[0], e] : null);

@@ -6,7 +6,14 @@ What changed in each version of City traffic lab, for the people who use it. The
 
 Finished changes that are not on the website yet.
 
-Nothing yet.
+### New
+
+- **Crossings with lights for people on foot.** Put one anywhere along a street, drag it to move it, and watch people press the button and cross. You choose how long after the button the lights change, how long people have green, and how soon they can get green again. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
+- **A step for people on foot at junctions with lights**, added with one button. Every street with a light waits while people cross. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
+
+### Good to know
+
+- How many people come to a crossing is a guess that you can change. The maps don't bring crossings of their own yet.
 
 ## 1.2 (1 January 2027)
 

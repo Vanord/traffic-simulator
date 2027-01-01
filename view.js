@@ -63,7 +63,7 @@ class View {
     this.net = net; this.dirty = true; this.shot = null; this.slow = null;
     this.areas = net.nodes.filter(n => n.mouths.length > 1).map(n => ({n, level: n.mouths.reduce((b, m) => Math.abs(m.road.level) < Math.abs(b) ? m.road.level : b, 9), path: this.junction(n), disc: n.dome ? (q => { q.arc(n.x, n.y, n.room, 0, 7); return q; })(new Path2D()) : null}));
     this.roads = net.roads.map(r => ({r, path: line(r.mid), w: (r.lanes[0] + r.lanes[1]) * W}));
-    this.names = []; this.signs = this.posts(net); this.bumps = this.humps(net);
+    this.names = []; this.signs = this.posts(net); this.bumps = this.humps(net); this.walks = net.walks.map(w => ({p: w.p, d: w.d, w: w.w, level: w.road.level, walk: w, post: {kind: 'walk', i: w.road.id, k: w.k}}));
     // for the view of a whole city: all main streets in one shape, all others in another
     this.far = [new Path2D(), new Path2D(), new Path2D()];
     const box = (o, P, m) => { const X = P.map(p => p[0]), Y = P.map(p => p[1]); o.box = [Math.min(...X) - m, Math.min(...Y) - m, Math.max(...X) + m, Math.max(...Y) + m]; };
@@ -107,11 +107,36 @@ class View {
     g.save(); g.transform(d[0], d[1], -d[1], d[0], p[0], p[1]); g.fillStyle = fill; g.fillRect(-1.3, -w / 2, 2.6, w); g.fillStyle = mark; g.beginPath();
     for (let y = -w / 2 + .4; y < w / 2 - .5; y += 1.6) { g.moveTo(-1.1, y); g.lineTo(-1.1, y + 1); g.lineTo(-.1, y + .5); g.moveTo(1.1, y); g.lineTo(1.1, y + 1); g.lineTo(.1, y + .5); } g.fill(); g.restore();
   }
-  // The speed sign or bump under the pointer that somebody put there, or null.
-  postAt(x, y) { const q = this.signAt(x, y); if (q) return q.post || null; if (this.cam.z < 1.5) return null; const p = this.world(x, y), b = (this.bumps || []).find(b => { const u = p[0] - b.p[0], v = p[1] - b.p[1]; return Math.abs(u * b.d[0] + v * b.d[1]) < Math.max(1.8, 9 / this.cam.z) && Math.abs(v * b.d[0] - u * b.d[1]) < b.w / 2; }); return b ? b.post : null; }
+  // A crossing with lights: bars across the whole street, with a line on both sides where vehicles wait. mark: the colour of the bars. ground: what lies under them.
+  walk(g, {p, d, w}, mark, ground) {
+    g.save(); g.transform(d[0], d[1], -d[1], d[0], p[0], p[1]); if (ground) { g.fillStyle = ground; g.fillRect(-1.9, -w / 2, 3.8, w); } g.fillStyle = mark; const n = Math.max(2, Math.round(w / 1.1)), b = w / n;
+    for (let i = 0; i < n; i++) g.fillRect(-1.5, -w / 2 + (i + .25) * b, 3, b / 2); g.restore();
+  }
+  // People on foot: list = [{side, y, go}], see Sim._walk. They walk across a street w wide at p, where d is the way the street runs.
+  people(g, p, d, w, list) {
+    const r = Math.max(.42, 1.6 / this.cam.z);
+    list.forEach(f => {
+      const s = (w / 2 + .8 - (f.go || 0)) * (f.side ? 1 : -1), y = f.y * (f.go === null ? 1.7 : 1.1), x = p[0] + d[0] * y - d[1] * s, v = p[1] + d[1] * y + d[0] * s;
+      g.beginPath(); g.arc(x, v, r, 0, 7); g.fillStyle = ['#ffd166', '#7bdff2', '#f7aef8', '#b8f2a0'][Math.floor((f.y + 1) * 20) % 4]; g.fill(); g.lineWidth = r * .4; g.strokeStyle = '#14181c'; g.stroke();
+    });
+  }
+  // The lights and the people at crossings, and the people at junctions while the lights have a step in which every street waits.
+  walkers(g, net) {
+    const z = this.cam.z, a = this.rect, in_ = p => p[0] > a[0] && p[0] < a[2] && p[1] > a[1] && p[1] < a[3];
+    for (const q of this.walks) if (q.level >= 0 && in_(q.p)) {
+      const w = q.walk; g.strokeStyle = ['#ff3b30', '#ffb300', '#35d45c'][net.walkLight(w)]; g.lineWidth = Math.max(.9, 3 / z);
+      for (const l of w.road.lanes.map((n, d) => n && net.along(w.road.id, d).find(l => l.road === w.road))) if (l) { const at = l.walks.find(x => x.walk === w).at, A = l.lanes.map((k, i) => T.sample(k.pts, k.cum, Math.max(0, at[i] - 2.6))), e = l.dir ? [-w.d[0], -w.d[1]] : w.d, h = 1.3 * net.side, B = A[A.length - 1]; g.beginPath(); g.moveTo(A[0][0] - e[1] * h, A[0][1] + e[0] * h); g.lineTo(B[0] + e[1] * h, B[1] - e[0] * h); g.stroke(); }
+      if (z > 2) this.people(g, w.p, w.d, w.w, w.live.folk);
+    }
+    if (z > 2) for (const {n} of this.areas) if (n.steps?.length && !net.rings[n.id] && !Object.keys(n.steps[n.now]).length && this.sees(n.box) && n.in.every(l => l.phase >= 0))
+      for (const m of n.mouths) this.people(g, [m.p[0] - m.d[0] * 1.5, m.p[1] - m.d[1] * 1.5], m.d, m.h * 2, [0, 1, 2, 3].map(i => ({side: i % 2, y: Math.sin(n.id * 7 + i * 2.3), go: Math.max(0, n.clock * T.PACE - i * .5)})).filter(f => f.go < m.h * 2 + 1.6));
+  }
+  // The speed sign, bump or crossing under the pointer that somebody put there, or null.
+  postAt(x, y) { const q = this.signAt(x, y); if (q) return q.post || null; if (this.cam.z < 1.5) return null; const p = this.world(x, y), b = [...this.bumps || [], ...this.walks || []].find(b => { const u = p[0] - b.p[0], v = p[1] - b.p[1]; return Math.abs(u * b.d[0] + v * b.d[1]) < Math.max(b.walk ? 2.2 : 1.8, 9 / this.cam.z) && Math.abs(v * b.d[0] - u * b.d[1]) < b.w / 2; }); return b ? b.post : null; }
   // A sign or bump being placed, moved or chosen, with the stretch of street that the sign counts for. G is made by ghostOf in app.js.
   ghost(g, G) {
     if (G.line) { g.lineCap = 'butt'; g.strokeStyle = '#1677e0'; g.globalAlpha = .45; g.lineWidth = G.wide; g.stroke(line(G.line)); g.globalAlpha = 1; }
+    if (G.walk) { this.walk(g, G.walk, '#fff', '#1677e0'); return; }
     if (G.bump) { this.bump(g, G.bump, '#1677e0', '#fff'); return; }
     const R = T.clamp(this.cam.z * 2.6, 11, 17), p = this.screen(G.p), im = this.picture('kmh', G.v); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.beginPath(); g.arc(p[0], p[1], R * 1.35, 0, 7); g.fillStyle = '#1677e0'; g.fill(); if (im.complete && im.naturalWidth) g.drawImage(im, p[0] - R, p[1] - R, R * 2, R * 2); this.apply(g);
@@ -184,6 +209,7 @@ class View {
     if (!this.city) for (const n of this.level.ends || []) this.deadEnd(g, n, K);
     if (!this.city) for (const n of this.level.parks || []) this.carPark(g, n, K);
     if (z > .9) for (const b of this.bumps) if (b.level >= 0) this.bump(g, b, '#2b2f38', '#f2b705');
+    if (z > .9) for (const q of this.walks) if (q.level >= 0) this.walk(g, q, '#f4f4f0', K.road);
     if (!this.city) for (const {n} of this.areas) if (n.dome && this.sees(n.box)) this.dome(g, n, K);
     if (!this.city) for (const id in net.rings) {
       const r = net.rings[id], q = r.r - r.half;
@@ -353,6 +379,7 @@ class View {
       const p = l.lanes[0].pts, q = l.lanes[l.n - 1].pts, A = p[p.length - 1], B = q[q.length - 1], e = l.end, h = 1.3 * net.side;
       g.beginPath(); g.moveTo(A[0] - e[1] * h, A[1] + e[0] * h); g.lineTo(B[0] + e[1] * h, B[1] - e[0] * h); g.stroke();
     }
+    if (z > .7 && !this.city) this.walkers(g, net);
     if (extra.signs && !this.city) this.drawSigns(g); else this.seen = [];
     if (extra.ghost && !this.city) this.ghost(g, extra.ghost);
     if (extra.pave) this.paving(g, extra.pave);
