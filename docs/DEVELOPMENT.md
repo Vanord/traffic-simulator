@@ -114,6 +114,18 @@ A traffic simulator that runs in the browser.
 - Links lead to the website the page is on. From the one-file copy or a local server they lead to `SITE`.
 - Check: `node tests/share.js data/london.json`. With a newer copy of an imported map as second argument it prints how many changes still fit.
 
+## Languages
+
+- The page is in English, German, French, Spanish, Portuguese, Italian and Polish. It starts in the first language of the browser that it has, or else in English. The list in the header changes it at once, and the choice is kept as `lang` in `ctl-options` (`auto` follows the browser).
+- English stands in the code and is also the key: `tr('Draw an area')` looks it up in `lang/<code>.json`. Values go in as `{0}`, and `{0|lane|lanes}` is a word that depends on a number. A translation gives as many forms as its language needs, such as three in Polish.
+- `later('…')` marks a text that is kept in a list and translated when it is shown. Fixed texts in `index.html` have `data-tr`, and labels for screen readers `data-tr-label`.
+- The model speaks English only, because it also runs in workers and in Node. `said()` recognises its messages by the list `SAID` in `lang.js`. Add new messages there.
+- Names the page makes up, such as "Area 1" or "Copy of Saturday", are kept in English in plans, so that a shared city reads well in every language. `named()` translates them when they are shown.
+- `speak()` in `app.js` loads a language and writes everything again. The packed page from `tools/pack_home.py` holds all languages inside.
+- Changed an English text? Then its key changed too: rename it in every file in `lang/`. `node tests/lang.js` lists missing and unused texts, wrong placeholders and wrong plural forms. `--list` prints all texts. It can't find a text that was never put through `tr()`, so look at the page in another language as well.
+- To add a language, write `lang/<code>.json`, and add its name to `LANGS` in `lang.js`.
+- Portuguese is the European kind. German uses "du", French "vous".
+
 ## Whole days
 
 - "Time of day" offers the five fixed times (`TIMES`) and whole days. A day is `{name, hours}`, where `hours` has 24 numbers for each kind of place: 100 is its busiest hour on an ordinary weekday. Ready-made days are in `DAYS` in `sim.js`. All numbers are estimates.
