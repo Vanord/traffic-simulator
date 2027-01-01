@@ -46,6 +46,8 @@ Then open http://localhost:8000. Any static web host works too.
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how the features work, how to add a city and how to run the tests.
 [CLAUDE.md](CLAUDE.md) is a short guide to the code for AI coding assistants, and a good start for people too.
 
+Changes go to the `develop` branch first, so please open pull requests against it. The website shows `main`.
+
 ## Support
 
 The simulator is free. If you like it, you can [buy me a coffee](https://buymeacoffee.com/vanord).

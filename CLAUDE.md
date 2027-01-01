@@ -42,6 +42,13 @@ There is no test runner. Each script prints its counts: overlaps, `bad` and `nan
 
 `lanes.js` reports 9 wrong lanes (`viol`) out of about 1,100 for `data/newyork.json`. `mini.js` reports 1 overlap for `data/london.json`. Both are known open problems, not something you broke.
 
+## Branches and going live
+
+- `main` is the live website: whatever is merged there is online a few minutes later. Don't open a pull request for a change against it.
+- `develop` collects the changes. Start every branch from `develop` and open its pull request with `develop` as the base. GitHub suggests `main`, so set the base yourself.
+- To go live, open a pull request from `develop` to `main` that lists what is new. Merge it with a merge commit, not a squash, or the two branches drift apart. Keep `develop` afterwards.
+- GitHub Pages serves only `main`. To try `develop` first, check it out and run the web server above, or pack it into one page that opens with a double-click: `python3 tools/pack_home.py . preview.html`. Don't commit that file.
+
 ## Rules that are easy to break
 
 - Units are metres, seconds and m/s. Screen y points down. Speed limits are stored in km/h, and `units` only changes what people see.
