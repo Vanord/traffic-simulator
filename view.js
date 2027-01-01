@@ -1,0 +1,350 @@
+// Draws the map and the traffic. Reads the simulation, never changes it.
+(function () {
+'use strict';
+const T = Traffic, W = T.LANE;
+const LOOK = {
+  light: {ground: '#efebe2', water: '#9fcbe6', park: '#a9d18e', path: '#e0dace', side: '#d3cdc0', kerb: '#4a505c', road: '#666d7a', tunnel: '#a3a8b0', pavement: '#dcd7cb', mark: '#dfe2e6', edge: .22,
+    office: '#b5c6e0', shop: '#f6b98a', home: '#f5df8e', health: '#f08a8f', school: '#c9a7e8', civic: '#8fcfc4', transport: '#a8a4b8', other: '#dcd6ca'},
+  dark: {ground: '#20252b', water: '#1f4259', park: '#35522f', path: '#2b3138', side: '#343b43', kerb: '#0c0f12', road: '#59606b', tunnel: '#3a4048', pavement: '#2f363e', mark: '#c3c8ce', edge: .3,
+    office: '#3b4d6b', shop: '#7a5134', home: '#6d6130', health: '#7a3b40', school: '#594173', civic: '#2f6059', transport: '#4b485a', other: '#3a3f45'}};
+const USES = {office: 'Offices', shop: 'Shops, food, hotels', home: 'Homes', health: 'Hospitals', school: 'Schools', civic: 'Civic, culture', transport: 'Stations', other: 'Other', park: 'Parks'};
+const line = (p, close) => { const q = new Path2D(); add(q, p, close); return q; };
+const add = (q, p, close) => { p.forEach((a, i) => i ? q.lineTo(a[0], a[1]) : q.moveTo(a[0], a[1])); if (close) q.closePath(); };
+
+class View {
+  constructor(stage, ground, live) {
+    this.stage = stage; this.g = ground.getContext('2d'); this.l = live.getContext('2d'); this.cv = [ground, live];
+    this.cam = {x: 0, y: 0, z: 2}; this.dirty = true;
+    new ResizeObserver(() => this.resize()).observe(stage); this.resize();
+  }
+  resize() {
+    const r = this.stage.getBoundingClientRect(); this.w = r.width; this.h = r.height; this.dpr = Math.min(devicePixelRatio || 1, 2);
+    for (const c of this.cv) { c.width = Math.round(this.w * this.dpr); c.height = Math.round(this.h * this.dpr); }
+    this.dirty = true; if (this.level) this.clampCam();
+  }
+  get dark() { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
+  world(px, py) { const c = this.cam; return [(px - this.w / 2) / c.z + c.x, (py - this.h / 2) / c.z + c.y]; }
+  screen(p) { const c = this.cam; return [(p[0] - c.x) * c.z + this.w / 2, (p[1] - c.y) * c.z + this.h / 2]; }
+  // the zones round the map that could still be added, and how far one can look out over them
+  setZones(z) {
+    this.free = []; this.gaps = []; this.reach = null; if (!z) { if (this.level) this.clampCam(); return; }
+    const S = z.size, has = (i, j) => z.have.some(q => q[0] === i && q[1] === j), s = this.level.size, m = z.more ? S * .34 : 0, R = this.reach = [s[0] - m, s[1] - m, s[2] + m, s[3] + m], I = z.have.map(q => q[0]), J = z.have.map(q => q[1]);
+    for (let i = Math.min(...I) - 1; i <= Math.max(...I) + 1; i++) for (let j = Math.min(...J) - 1; j <= Math.max(...J) + 1; j++) {
+      if (has(i, j)) continue;
+      const b = [(i - .5) * S, (j - .5) * S, (i + .5) * S, (j + .5) * S], v = [Math.max(b[0], R[0]), Math.max(b[1], R[1]), Math.min(b[2], R[2]), Math.min(b[3], R[3])]; if (v[2] <= v[0] || v[3] <= v[1]) continue;
+      const next = z.more && [-1, 0, 1].some(x => [-1, 0, 1].some(y => has(i + x, j + y)));
+      (next ? this.free : this.gaps).push({i, j, b, v, p: [(v[0] + v[2]) / 2, (v[1] + v[3]) / 2]});
+    }
+    this.clampCam();
+  }
+  zoneAt(p) { return (this.free || []).find(z => p[0] > z.b[0] && p[0] < z.b[2] && p[1] > z.b[1] && p[1] < z.b[3]) || null; }
+  clampCam() { const s = this.reach || this.level.size, c = this.cam; c.z = T.clamp(c.z, Math.min(this.w / (s[2] - s[0]), this.h / (s[3] - s[1])) * .9, 22); const X = this.w / 2 / c.z, Y = this.h / 2 / c.z, fit = (v, a, b, r) => b - a < 2 * r ? (a + b) / 2 : T.clamp(v, a + r, b - r); c.x = fit(c.x, s[0], s[2], X); c.y = fit(c.y, s[1], s[3], Y); this.dirty = true; this.touched = performance.now(); }
+  zoom(k, px = this.w / 2, py = this.h / 2) { const a = this.world(px, py); this.cam.z *= k; this.clampCam(); const b = this.world(px, py); this.cam.x += a[0] - b[0]; this.cam.y += a[1] - b[1]; this.clampCam(); }
+  setLevel(level) {
+    this.free = []; this.gaps = []; this.reach = null;
+    this.level = level; this.shapes = {}; this.zones = {};
+    for (const b of level.zones || []) add(this.zones[b.use] || (this.zones[b.use] = new Path2D()), b.pts, true);
+    for (const b of level.buildings) add(this.shapes[b.use] || (this.shapes[b.use] = new Path2D()), b.pts, true);
+    this.water = new Path2D(); level.water.forEach(p => add(this.water, p, true));
+    this.park = new Path2D(); level.green.forEach(p => add(this.park, p, true));
+    this.paths = new Path2D(); level.paths.forEach(p => add(this.paths, p));
+    this.sides = new Path2D(); level.side_streets.forEach(p => add(this.sides, p));
+  }
+  setNet(net) {
+    this.net = net; this.dirty = true; this.shot = null; this.slow = null;
+    this.areas = net.nodes.filter(n => n.mouths.length > 1).map(n => ({n, level: n.mouths.reduce((b, m) => Math.abs(m.road.level) < Math.abs(b) ? m.road.level : b, 9), path: this.junction(n), disc: n.dome ? (q => { q.arc(n.x, n.y, n.room, 0, 7); return q; })(new Path2D()) : null}));
+    this.roads = net.roads.map(r => ({r, path: line(r.mid), w: (r.lanes[0] + r.lanes[1]) * W}));
+    this.names = [];
+    // for the view of a whole city: all main streets in one shape, all others in another
+    this.far = [new Path2D(), new Path2D(), new Path2D()];
+    const box = (o, P, m) => { const X = P.map(p => p[0]), Y = P.map(p => p[1]); o.box = [Math.min(...X) - m, Math.min(...Y) - m, Math.max(...X) + m, Math.max(...Y) + m]; };
+    for (const x of this.roads) { box(x.r, x.r.mid, 14); add(this.far[x.r.level < 0 ? 2 : this.main(x.r) ? 0 : 1], x.r.mid); }
+    for (const a of this.areas) box(a.n, a.n.mouths.map(m => m.p), 20);
+    const put = [];
+    for (const r of net.roads.filter(r => r.name && r.id >= 0).map(r => ({r, c: T.lengths(r.mid)})).sort((a, b) => b.c[b.c.length - 1] - a.c[a.c.length - 1])) {
+      const L = r.c[r.c.length - 1], p = T.sample(r.r.mid, r.c, L / 2);
+      if (put.some(q => q.name === r.r.name && T.dist(q.p, p) < 130)) continue;
+      const a = T.sample(r.r.mid, r.c, L * .35), b = T.sample(r.r.mid, r.c, L * .65); let t = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      if (t > Math.PI / 2) t -= Math.PI; if (t < -Math.PI / 2) t += Math.PI;
+      const q = {name: r.r.name, p, t, L}; put.push(q); this.names.push(q);
+    }
+  }
+  main(r) { return /^(motorway|trunk|primary|secondary)/.test(r.cls || ''); }
+  sees(b) { const v = this.rect; return b[2] > v[0] && b[0] < v[2] && b[3] > v[1] && b[1] < v[3]; }
+  look() { const a = this.world(-20, -20), b = this.world(this.w + 20, this.h + 20); this.rect = [a[0], a[1], b[0], b[1]]; }
+  get city() { return !!this.level.big && this.cam.z < .45; }     // so far out that single vehicles are too small to see
+  junction(n) {
+    const q = new Path2D(), M = n.mouths.map(m => ({...m, l: [m.p[0] + m.d[1] * m.h, m.p[1] - m.d[0] * m.h], r: [m.p[0] - m.d[1] * m.h, m.p[1] + m.d[0] * m.h]}));
+    M.forEach((m, i) => {
+      if (i) q.lineTo(...m.l); else q.moveTo(...m.l);
+      q.lineTo(...m.r);
+      const o = M[(i + 1) % M.length], x = m.d[0] * o.d[1] - m.d[1] * o.d[0], mid = [(m.r[0] + o.l[0]) / 2, (m.r[1] + o.l[1]) / 2];
+      let c = mid;
+      if (Math.abs(x) > .15) {
+        const s = ((o.l[0] - m.r[0]) * o.d[1] - (o.l[1] - m.r[1]) * o.d[0]) / x, u = [m.r[0] + m.d[0] * s, m.r[1] + m.d[1] * s];
+        if (s <= .5 && s > -30 && T.dist(u, mid) < 22) c = u;
+      }
+      q.quadraticCurveTo(c[0], c[1], o.l[0], o.l[1]);
+    });
+    q.closePath(); return q;
+  }
+  apply(g) { const c = this.cam, k = c.z * this.dpr; g.setTransform(k, 0, 0, k, (this.w / 2 - c.x * c.z) * this.dpr, (this.h / 2 - c.y * c.z) * this.dpr); }
+  ground() {
+    const g = this.g, K = LOOK[this.dark ? 'dark' : 'light'], z = this.cam.z, s = this.level.size, net = this.net;
+    const t0 = performance.now(), cv = this.cv[0]; this.look();
+    this.K = K; this.dirty = false; this.shot = {...this.cam}; cv.style.transform = '';
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = K.ground; g.fillRect(0, 0, this.cv[0].width, this.cv[0].height);
+    this.apply(g); g.lineJoin = 'round'; g.lineCap = 'butt';
+    g.save(); g.beginPath(); g.rect(s[0], s[1], s[2] - s[0], s[3] - s[1]); g.clip();
+    g.globalAlpha = .62; for (const u in this.zones) { g.fillStyle = K[u] || K.other; g.fill(this.zones[u]); } g.globalAlpha = 1;
+    g.fillStyle = K.water; g.fill(this.water); g.fillStyle = K.park; g.fill(this.park);
+    g.strokeStyle = K.path; g.lineWidth = 3.5; g.stroke(this.paths); g.strokeStyle = K.side; g.lineWidth = 5; g.stroke(this.sides);
+    for (const u in this.shapes) { g.fillStyle = K[u] || K.other; g.fill(this.shapes[u]); g.strokeStyle = `rgba(0,0,0,${K.edge})`; g.lineWidth = .5; g.stroke(this.shapes[u]); }
+    if (this.city) for (const [i, w, col] of [[2, 1.4, K.tunnel], [1, z > .2 ? 1.8 : 1.1, K.road], [0, z > .2 ? 4.4 : 3, K.pavement], [0, z > .2 ? 3 : 2, K.kerb]]) { g.lineWidth = w / z; g.strokeStyle = col; g.stroke(this.far[i]); }
+    else for (const lv of [-1, 0, 1]) {
+      const R = this.roads.filter(x => x.r.level === lv && this.sees(x.r.box)), A = this.areas.filter(a => a.level === lv && this.sees(a.n.box));
+      for (const [grow, col] of [[lv ? 0 : 2.4, K.pavement], [.5, K.kerb], [0, lv < 0 ? K.tunnel : K.road]]) {
+        g.strokeStyle = g.fillStyle = col;
+        if (grow) { g.lineWidth = grow * 2; for (const a of A) { g.stroke(a.path); g.fill(a.path); if (a.disc) { g.stroke(a.disc); g.fill(a.disc); } } }
+        for (const x of R) { g.lineWidth = x.w + grow * 2; g.stroke(x.path); }
+        if (!grow) for (const a of A) { if (a.disc) g.fill(a.disc); g.fill(a.path); g.lineWidth = .4; g.stroke(a.path); }
+      }
+      if (z > .9) this.markings(g, K, lv);
+    }
+    if (z > 2 && this.level.targets) for (const [k, x, y] of this.level.targets) if (x > this.rect[0] && x < this.rect[2] && y > this.rect[1] && y < this.rect[3]) { g.beginPath(); g.arc(x, y, Math.max(1.1, 3.2 / z), 0, 7); g.fillStyle = T.WHY[k].color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = Math.max(.25, 1 / z); g.stroke(); }
+    if (!this.city) for (const {n} of this.areas) if (n.dome && this.sees(n.box)) this.dome(g, n, K);
+    if (!this.city) for (const id in net.rings) {
+      const r = net.rings[id], q = r.r - r.half;
+      g.beginPath(); g.arc(r.x, r.y, q - .4, 0, 7); g.fillStyle = K.park; g.fill(); g.lineWidth = .8; g.strokeStyle = K.mark; g.stroke();
+      g.beginPath(); g.arc(r.x, r.y, q * .4, 0, 7); g.fillStyle = this.dark ? '#456b3d' : '#8fbd72'; g.fill();
+    }
+    g.restore();
+    for (const q of [...this.free, ...this.gaps]) { g.fillStyle = this.dark ? '#363b41' : '#c2c5c9'; g.fillRect(q.b[0], q.b[1], q.b[2] - q.b[0], q.b[3] - q.b[1]); g.strokeStyle = this.dark ? '#555c64' : '#f3f4f5'; g.lineWidth = 2 / z; g.strokeRect(q.b[0], q.b[1], q.b[2] - q.b[0], q.b[3] - q.b[1]); }
+    this.cost = performance.now() - t0;
+  }
+  // the painted circle of a mini roundabout, with three arrows round it
+  dome(g, n, K) {
+    g.beginPath(); g.arc(n.x, n.y, n.dome, 0, 7); g.fillStyle = '#f4f4f0'; g.fill();
+    if (this.cam.z < 2) return;
+    const dir = this.net.side < 0 ? 1 : -1, r = n.dome + .75; g.strokeStyle = K.mark; g.lineWidth = .3; g.lineCap = 'round';
+    for (let k = 0; k < 3; k++) {
+      const a = k * Math.PI * 2 / 3, b = a + dir * 1.25, p = t => [n.x + r * Math.cos(t), n.y + r * Math.sin(t)], tip = p(b), d = [-Math.sin(b) * dir, Math.cos(b) * dir];
+      g.beginPath(); g.arc(n.x, n.y, r, a, b, dir < 0); g.stroke();
+      g.stroke(line([[tip[0] - d[0] * .7 - d[1] * .5, tip[1] - d[1] * .7 + d[0] * .5], tip, [tip[0] - d[0] * .7 + d[1] * .5, tip[1] - d[1] * .7 - d[0] * .5]]));
+    }
+    g.lineCap = 'butt';
+  }
+  labels(g) {
+    const z = this.cam.z;
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (this.level.places && z < 1.6) {
+      const put = []; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      for (const p of this.level.places) {
+        if (p.k < 2 && z < .2) continue;
+        const s = this.screen([p.x, p.y]), size = p.k > 2 ? 19 : p.k > 1 ? 15 : 13; if (s[0] < 0 || s[1] < 0 || s[0] > this.w || s[1] > this.h) continue;
+        g.font = `${p.k > 1 ? 700 : 600} ${size}px Overpass, Arial, sans-serif`; const w = g.measureText(p.name).width / 2 + 8;
+        if (put.some(q => Math.abs(q[0] - s[0]) < q[2] + w && Math.abs(q[1] - s[1]) < 24)) continue;
+        put.push([s[0], s[1], w]); g.lineWidth = 4; g.strokeStyle = this.dark ? '#14181ce0' : '#ffffffe0'; g.strokeText(p.name, s[0], s[1]); g.fillStyle = this.dark ? '#fff' : '#22262e'; g.fillText(p.name, s[0], s[1]);
+      }
+    }
+    if (z > 1.1) {
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      const size = T.clamp(z * 4.2, 13, 17); g.font = `600 ${size}px Overpass, Arial, sans-serif`; g.lineWidth = 4;
+      for (const n of this.names) {
+        if (n.w === undefined || n.size !== size) { n.w = g.measureText(n.name).width; n.size = size; }
+        const p = this.screen(n.p);
+        if (n.w > n.L * z - 6 || p[0] < -90 || p[1] < -90 || p[0] > this.w + 90 || p[1] > this.h + 90) continue;
+        g.save(); g.translate(p[0], p[1]); g.rotate(n.t); g.strokeStyle = this.dark ? '#14181c' : '#3b414b'; g.strokeText(n.name, 0, 1); g.fillStyle = '#fff'; g.fillText(n.name, 0, 1); g.restore();
+      }
+    }
+  }
+  markings(g, K, lv) {
+    const net = this.net, dash = new Path2D(), solid = new Path2D(), stop = new Path2D(), give = new Path2D(), arrows = new Path2D(), bus = new Path2D();
+    for (const l of net.links) if (l.level === lv && this.sees(l.road.box)) {
+      const r = l.road, one = !r.lanes[0] || !r.lanes[1], n = net.nodes[l.to];
+      l.lanes.forEach((k, i) => {
+        if (i === l.n - 1 && (one || l.dir)) return;
+        add(i === l.n - 1 ? solid : dash, T.offsetLine(k.pts, -net.side * W / 2));
+      });
+      if (l.bus) add(bus, l.lanes[0].pts);
+      if (!n.gate && r.ring === undefined) {
+        const a = l.lanes[0], b = l.lanes[l.n - 1], e = l.end, h = W / 2 - .2, s = net.side;
+        const p = a.pts[a.pts.length - 1], q = b.pts[b.pts.length - 1];
+        const seg = [[p[0] - e[1] * h * s, p[1] + e[0] * h * s], [q[0] + e[1] * h * s, q[1] - e[0] * h * s]];
+        if (l.phase >= 0 || l.sign === 'stop') add(stop, seg); else if (n.ringNode || n.dome || !n.widen && n.in.some(o => o.prio > l.prio)) add(give, seg);
+        if ((l.n > 1 || l.masks || l.first) && l.length > 18 && this.cam.z > 1.6 && !n.ringNode && !n.widen) l.lanes.forEach((k, i) => this.arrow(arrows, T.sample(k.pts, k.cum, k.len - 5), l.end, l.shown[i]));
+      }
+      if (one && r.ring === undefined && l.length > 30) l.lanes.forEach(k => { const p = T.sample(k.pts, k.cum, k.len / 2), q = T.sample(k.pts, k.cum, k.len / 2 + 1); this.arrow(arrows, p, T.unit(p, q), 2); });
+    }
+    g.strokeStyle = '#d0142e66'; g.lineWidth = W - .5; g.stroke(bus);
+    g.strokeStyle = K.mark; g.lineWidth = .28; g.stroke(solid); g.setLineDash([3, 4]); g.stroke(dash); g.setLineDash([]);
+    g.lineWidth = .7; g.stroke(stop); g.lineWidth = .5; g.setLineDash([.7, .5]); g.stroke(give); g.setLineDash([]);
+    g.lineWidth = .3; g.stroke(arrows);
+  }
+  arrow(q, p, d, mask) {
+    const at = (f, s) => [p[0] + d[0] * f - d[1] * s, p[1] + d[1] * f + d[0] * s];
+    add(q, [at(-2.4, 0), at(mask & 2 ? 2.2 : .2, 0)]);
+    if (mask & 2) add(q, [at(1.2, -.6), at(2.2, 0), at(1.2, .6)]);
+    for (const [bit, s] of [[1, -1], [4, 1]]) if (mask & bit) { add(q, [at(.2, 0), at(.2, s * 1.2)]); add(q, [at(.8, s * .7), at(.2, s * 1.25), at(-.4, s * .7)]); }
+  }
+  frame(sim, ahead, extra) {
+    if (this.dirty) {
+      const a = this.shot, c = this.cam;                         // a drawing that takes long is only shifted while the map moves
+      if (a && this.cost > 12 && performance.now() - this.touched < 120) this.cv[0].style.transform = `translate(${(a.x - c.x) * c.z}px,${(a.y - c.y) * c.z}px) scale(${c.z / a.z})`;
+      else this.ground();
+    }
+    this.look();
+    const g = this.l, z = this.cam.z, net = this.net;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.cv[1].width, this.cv[1].height); this.apply(g);
+    g.lineCap = 'butt'; g.lineJoin = 'round';
+    if (extra.delta) {
+      for (const x of this.roads) { const d = extra.delta[x.r.id] || 0; if (Math.abs(d) < .3) continue; g.strokeStyle = d > 0 ? '#e0261d' : '#1677e0'; g.globalAlpha = T.clamp(.35 + Math.abs(d) / 6, 0, .9); g.lineWidth = Math.max(x.w, 3 / z); g.stroke(x.path); }
+      g.globalAlpha = 1;
+    } else if (this.city) {
+      const t = performance.now();
+      if (!this.slow || t - this.slow.t > 500) {                 // slow and jammed streets, looked up twice a second
+        this.slow = {t, p: [new Path2D(), new Path2D()]};
+        const at = new Map(); for (const l of net.links) if (!net.nodes[l.to].gate) { const o = net.nodes[l.to].origin; at.set(o, (at.get(o) || 0) + l.loss); }
+        this.slow.at = [...at].filter(x => x[1] > 4).map(([n, v]) => [this.level.nodes[n], v]);
+        for (const l of net.links) if (l.count && l.road.id >= 0) { const k = l.loss / Math.max(l.length * l.n, 25) * 9; if (k > .3 && l.loss > .9) add(this.slow.p[k > .75 ? 1 : 0], l.road.mid); }
+      }
+      this.slow.p.forEach((p, i) => { g.strokeStyle = ['#f08a00', '#d3201a'][i]; g.lineWidth = (z > .2 ? 4 : 3) / z; g.stroke(p); });
+      for (const [n, v] of this.slow.at) { g.beginPath(); g.arc(n.x, n.y, (2.5 + Math.min(v, 25) * .3) / z, 0, 7); g.fillStyle = v > 9 ? '#d3201a' : '#f08a00'; g.fill(); g.lineWidth = 1.2 / z; g.strokeStyle = '#fff'; g.stroke(); }
+    } else for (const l of net.links) if (l.loss > 1.2 && this.sees(l.road.box)) {
+      const k = T.clamp((l.loss / Math.max(l.length * l.n, 12) * 9 - .35) / .9, 0, 1);
+      if (k <= 0) continue;
+      g.strokeStyle = `rgba(${215 + 15 * k},${Math.round(120 - 90 * k)},20,${.3 + .4 * k})`; g.lineWidth = W - .3;
+      for (const p of l.lanes) { g.beginPath(); p.pts.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.stroke(); }
+    }
+    if (extra.areas) this.outlines(g, extra.areas, extra.pen);
+    if (extra.route) this.route(g, extra.route);
+    this.marks(g, extra); this.labels(g); this.apply(g); if (extra.joins) this.curves(g, extra.joins);
+    const a = this.rect.slice(0, 2), b = this.rect.slice(2), big = Math.max(1, 1.5 / z);
+    if (!this.city) for (const l of net.links) {
+      if (!this.sees(l.road.box)) continue;
+      g.globalAlpha = l.level < 0 ? .45 : 1;
+      for (const k of l.lanes) for (const c of k.cars) {
+        const [x, y, t] = sim.pose(c, c.frozen ? 0 : c.v * ahead);
+        if (x < a[0] || y < a[1] || x > b[0] || y > b[1]) continue;
+        const cos = Math.cos(t), sin = Math.sin(t), L = c.length, H = c.width * big; g.save(); g.transform(cos, sin, -sin, cos, x, y);
+        g.fillStyle = extra.dye && c.why ? T.WHY[c.why].color : c.color; g.fillRect(-L / 2, -H / 2, L, H);
+        if (z > 1.5) { g.fillStyle = '#23262e'; g.fillRect(L / 2 - (L < 6 ? 2.3 : 1.4), -H / 2 + .2, L < 6 ? 1.1 : .8, H - .4); }
+        if (c.frozen && Math.floor(sim.now * 2) % 2) { g.strokeStyle = '#ff9d00'; g.lineWidth = Math.max(.8, 3 / z); g.strokeRect(-L / 2 - .6, -H / 2 - .6, L + 1.2, H + 1.2); }
+        if (c === extra.car) { g.strokeStyle = '#fff'; g.lineWidth = Math.max(.5, 3 / z); g.strokeRect(-L / 2 - .6, -H / 2 - .6, L + 1.2, H + 1.2); }
+        if (c.line && z > 4) { g.fillStyle = '#fff'; g.font = '800 2px Overpass, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; if (cos < 0) g.rotate(Math.PI); g.fillText(c.line.ref, 0, .15); }
+        g.restore();
+      }
+    }
+    if (z > 1.3) {                                               // somebody got where they were going
+      const now = performance.now();
+      for (const q of sim.arrived) { const k = (now - (q.seen || (q.seen = now))) / 1100; if (k > 1) continue; const r = Math.max(2, 7 / z); g.globalAlpha = 1 - k * k; g.beginPath(); g.arc(q.x, q.y - k * r * 1.6, r, 0, 7); g.fillStyle = T.WHY[q.why].color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = r * .22; g.stroke(); }
+    }
+    g.globalAlpha = 1;
+    if (z > .7) for (const l of net.links) if (l.phase >= 0 && this.sees(l.road.box)) {
+      const s = net.light(l), w = Math.max(.9, 3 / z); g.strokeStyle = ['#ff3b30', '#ffb300', '#35d45c'][s]; g.lineWidth = w;
+      const p = l.lanes[0].pts, q = l.lanes[l.n - 1].pts, A = p[p.length - 1], B = q[q.length - 1], e = l.end, h = 1.3 * net.side;
+      g.beginPath(); g.moveTo(A[0] - e[1] * h, A[1] + e[0] * h); g.lineTo(B[0] + e[1] * h, B[1] - e[0] * h); g.stroke();
+    }
+    this.pluses(g, extra.zone);
+    if (extra.joins) this.dots(g, extra.joins);
+    if (extra.route) this.pin(g, extra.route);
+    if (extra.areas) this.corners(g, extra.areas, extra.pen);
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.textAlign = 'center'; g.textBaseline = 'middle';
+    const plate = (p, text, fill) => { g.font = '800 14px Overpass, Arial'; const w = Math.max(26, g.measureText(text).width + 14); g.fillStyle = fill; g.beginPath(); g.roundRect(p[0] - w / 2, p[1] - 13, w, 26, 13); g.fill(); g.fillStyle = '#fff'; g.fillText(text, p[0], p[1] + 1); };
+    const out = new Map(); for (const w of sim.waiting) if (net.nodes[w.link.from].gate) out.set(w.link, (out.get(w.link) || 0) + 1);
+    for (const [l, n] of out) if (n > (this.city ? 25 : 3)) { const p = this.screen(l.lanes[0].pts[0]); plate([T.clamp(p[0], 40, this.w - 40), T.clamp(p[1], 16, this.h - 16)], n + ' waiting', '#c8201a'); }
+    const put = []; for (const t of extra.tags || []) { let p; for (const q of t.at) { p = this.screen(q); if (!put.some(o => T.dist(o, p) < 28)) break; } put.push(p); plate(p, t.text, '#00539f'); }
+  }
+  // a plus on every zone that can be added; when the zone fills the view, it stays in sight
+  pluses(g, over) {
+    const z = this.cam.z, a = this.rect; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const q of this.free) {
+      const v = [Math.max(q.v[0], a[0] + 20 / z), Math.max(q.v[1], a[1] + 20 / z), Math.min(q.v[2], a[2] - 20 / z), Math.min(q.v[3], a[3] - 20 / z)], w = (v[2] - v[0]) * z, h = (v[3] - v[1]) * z; if (w < 30 || h < 30) continue;
+      const p = this.screen([(v[0] + v[2]) / 2, (v[1] + v[3]) / 2]), on = over && over.i === q.i && over.j === q.j, text = w > 110 && h > 84, y = p[1] - (text ? 20 : 0);
+      g.beginPath(); g.arc(p[0], y, on ? 19 : 16, 0, 7); g.fillStyle = on ? '#003a70' : '#00539f'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+      g.beginPath(); g.moveTo(p[0] - 7, y); g.lineTo(p[0] + 7, y); g.moveTo(p[0], y - 7); g.lineTo(p[0], y + 7); g.lineWidth = 3; g.stroke();
+      if (text) { g.font = '700 14px Overpass, Arial, sans-serif'; g.fillStyle = this.dark ? '#f1f3f4' : '#14181c'; g.fillText('Import', p[0], y + 32); g.fillText('surrounding zone', p[0], y + 49); }
+    }
+    this.apply(g);
+  }
+  // drawn areas, and the one being drawn
+  outlines(g, areas, pen) {
+    const w = 1 / this.cam.z;
+    for (const a of areas) { const q = line(a.pts, true); g.fillStyle = (a.kind ? T.WHY[a.kind].color : '#2f8fe8') + (a.kind ? a.sel ? '80' : '66' : a.sel ? '40' : '26'); g.fill(q, 'evenodd'); g.strokeStyle = '#fff'; g.lineWidth = (a.sel ? 6 : 4) * w; g.stroke(q); g.strokeStyle = '#00539f'; g.lineWidth = (a.sel ? 3.5 : 2) * w; g.stroke(q); }
+    if (!pen || !pen.pts.length) return;
+    const P = pen.at ? [...pen.pts, pen.close ? pen.pts[0] : pen.at] : pen.pts;
+    if (P.length > 2) { g.fillStyle = '#2f8fe830'; g.fill(line(P, true), 'evenodd'); }
+    g.strokeStyle = '#fff'; g.lineWidth = 6 * w; g.stroke(line(P)); g.strokeStyle = '#00539f'; g.lineWidth = 3.5 * w; g.stroke(line(P));
+  }
+  corners(g, areas, pen) {
+    const w = 1 / this.cam.z, dot = (p, r, fill) => { g.beginPath(); g.arc(p[0], p[1], r * w, 0, 7); g.fillStyle = fill; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5 * w; g.stroke(); };
+    for (const a of areas) if (a.sel) for (const p of a.pts) dot(p, 8, '#00539f');
+    if (pen) pen.pts.forEach((p, i) => dot(p, i ? 5 : pen.close ? 13 : 9, i ? '#00539f' : '#1e9e4a'));
+  }
+  // the way ahead of the chosen vehicle, and the place at the end of it
+  route(g, R) { if (R.pts.length < 2) return; const q = line(R.pts), z = this.cam.z; g.lineCap = 'round'; g.strokeStyle = '#fff'; g.lineWidth = Math.max(2.2, 7 / z); g.stroke(q); g.strokeStyle = R.color; g.lineWidth = Math.max(1.5, 4.5 / z); g.stroke(q); g.lineCap = 'butt'; }
+  pin(g, R) {
+    const r = Math.max(2.5, 10 / this.cam.z), e = R.pts[R.pts.length - 1], p = R.at || e; if (!p) return;
+    if (R.at && e) { g.strokeStyle = R.color; g.lineWidth = r * .25; g.setLineDash([r * .5, r * .4]); g.stroke(line([e, p])); g.setLineDash([]); }
+    g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[0] - r * .8, p[1] - r * 1.5); g.arc(p[0], p[1] - r * 2, r, Math.PI * .8, Math.PI * .2); g.closePath(); g.fillStyle = R.color; g.fill(); g.lineWidth = r * .2; g.strokeStyle = '#fff'; g.stroke();
+    g.beginPath(); g.arc(p[0], p[1] - r * 2, r * .35, 0, 7); g.fillStyle = '#fff'; g.fill();
+  }
+  // where every lane may go. J = {from: [{l, i, p, color, fixed}], to: [{b, j, p}], net, active, over, at}
+  curves(g, J) {
+    const z = this.cam.z, w = Math.max(.45, 2.4 / z);
+    const arrow = (t, color, bold, dash) => {
+      const P = t.pts, n = P.length, tip = P[n - 1], d = T.unit(P[n - 2], tip), h = w * (bold ? 3 : 2.6);
+      const path = new Path2D(); P.forEach((q, i) => i ? path.lineTo(q[0], q[1]) : path.moveTo(q[0], q[1]));
+      const head = line([[tip[0] + d[0] * h, tip[1] + d[1] * h], [tip[0] - d[1] * h * .7, tip[1] + d[0] * h * .7], [tip[0] + d[1] * h * .7, tip[1] - d[0] * h * .7]], true);
+      g.strokeStyle = '#14181cb0'; g.lineWidth = w * (bold ? 1.9 : 1.4); g.setLineDash(dash ? [w * 3, w * 2.2] : []); g.stroke(path);
+      g.strokeStyle = g.fillStyle = color; g.lineWidth = w * (bold ? 1.3 : .8); g.stroke(path); g.setLineDash([]); g.fill(head);
+    };
+    const rows = J.from.slice().sort((a, b) => (a === J.active) - (b === J.active));
+    for (const f of rows) {
+      g.globalAlpha = J.active && J.active !== f ? .16 : f.fixed ? 1 : .85;
+      for (const b of f.l.out) {
+        const to = f.l.joins.get(b)[f.i]; if (!to.length) continue;
+        // a lane that chooses for itself gets one dashed arrow per street, not one per lane
+        for (const j of f.fixed ? to : [to.reduce((x, y) => Math.abs(y - f.i) < Math.abs(x - f.i) ? y : x)]) arrow(J.net.turn(f.l, f.i, b, j), f.color, f.fixed || J.active === f, !f.fixed);
+      }
+    }
+    g.globalAlpha = 1;
+    if (J.active && J.at) {
+      const p0 = J.active.p, e = J.active.l.end, over = J.over;
+      if (over) arrow(J.net.turn(J.active.l, J.active.i, over.b, over.j), '#fff', true, false);
+      else { const h = T.dist(p0, J.at) * .4; g.strokeStyle = '#fff'; g.lineWidth = w; g.beginPath(); g.moveTo(...p0); g.quadraticCurveTo(p0[0] + e[0] * h, p0[1] + e[1] * h, J.at[0], J.at[1]); g.stroke(); }
+    }
+  }
+  dots(g, J) {
+    const pull = J.pull;
+    if (pull && pull.ghost) {                                    // the lane as it would be when you let go
+      g.lineCap = 'butt'; g.strokeStyle = !pull.len ? '#8a909ab0' : pull.less ? '#e0261db8' : '#2f8fe8b0'; g.lineWidth = W; g.stroke(line(pull.ghost));
+      g.strokeStyle = '#fff'; g.lineWidth = .35; g.setLineDash([2, 1.5]); for (const s of [-1, 1]) g.stroke(line(T.offsetLine(pull.ghost, s * W / 2))); g.setLineDash([]);
+    }
+    if (!J.active) for (const q of J.pads) {
+      if (pull && pull.pad !== q) continue;
+      const p = pull && pull.tip || q.p, k = Math.max(1.3, 9 / this.cam.z) * (J.hold === q || pull ? 1.2 : 1), d = q.d, n = [-d[1], d[0]], at = (f, s) => [p[0] + d[0] * f * k + n[0] * s * k, p[1] + d[1] * f * k + n[1] * s * k];
+      g.beginPath(); g.arc(p[0], p[1], k, 0, 7); g.fillStyle = (pull ? pull.less : q.has < 0 || J.less) ? '#c8201a' : '#00539f'; g.fill(); g.lineWidth = k * .18; g.strokeStyle = '#fff'; g.stroke();
+      g.beginPath(); g.lineCap = 'round'; g.lineWidth = k * .22;
+      for (const L of q.has || pull ? [[[-.55, 0], [.55, 0]], [[-.25, -.3], [-.55, 0], [-.25, .3]], [[.25, -.3], [.55, 0], [.25, .3]]] : J.less ? [[[0, -.5], [0, .5]]] : [[[-.5, 0], [.5, 0]], [[0, -.5], [0, .5]]]) L.forEach((a, i) => i ? g.lineTo(...at(...a)) : g.moveTo(...at(...a)));
+      g.stroke(); g.lineCap = 'butt';
+    }
+    const r = Math.max(1.15, 7 / this.cam.z), dot = (p, k, fill, rim) => { g.beginPath(); g.arc(p[0], p[1], r * k, 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = r * .32; g.strokeStyle = rim; g.stroke(); };
+    for (const t of J.to) { if (J.active && (t.b.road === J.active.l.road || t.b.from !== J.active.l.to)) continue; dot(t.p, J.over === t ? 1.35 : J.active ? 1.1 : .75, J.over === t ? '#fff' : '#14181c', '#fff'); }
+    for (const f of J.from) { g.globalAlpha = J.active && J.active !== f ? .4 : 1; dot(f.p, J.active === f || J.hover === f ? 1.35 : 1, f.color, '#fff'); }
+    g.globalAlpha = 1;
+  }
+  marks(g, extra) {
+    const net = this.net, w = Math.max(1, 3 / this.cam.z);
+    for (const [s, col] of [[extra.hover, '#ffffffc0'], [extra.sel, '#fff']]) {
+      if (!s) continue;
+      g.lineWidth = w; g.strokeStyle = col;
+      if (s.node !== undefined) { const n = this.level.nodes[s.node], r = net.rings[s.node]; if (extra.joins && s === extra.sel) continue; g.beginPath(); g.arc(n.x, n.y, r ? Math.max(r.r + r.half + 3, 12 / this.cam.z) : Math.max(11, 16 / this.cam.z), 0, 7); g.stroke(); g.strokeStyle = '#00539f'; g.lineWidth = w * .5; g.stroke(); }
+      else { const X = this.roads.filter(x => x.r.id === s.road); g.globalAlpha = .5; g.strokeStyle = s === extra.sel ? '#2f8fe8' : '#fff'; if (X.length) for (const x of X) { g.lineWidth = Math.max(x.w, 4 / this.cam.z); g.stroke(x.path); } else { g.lineWidth = 3; g.setLineDash([3, 3]); g.stroke(line(this.level.roads[s.road].pts)); g.setLineDash([]); } g.globalAlpha = 1; }
+    }
+    // roads closed by the plan
+    this.level.roads.forEach((r, i) => { if (!this.closed || !this.closed.has(i)) return; g.strokeStyle = '#c8201a'; g.lineWidth = w; g.setLineDash([4, 4]); g.stroke(line(r.pts)); g.setLineDash([]); });
+  }
+}
+window.View = View; window.LOOK = LOOK; window.USES = USES;
+})();

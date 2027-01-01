@@ -1,0 +1,40 @@
+# City traffic lab
+
+Try out fixes for real traffic jams, in your browser. City traffic lab simulates traffic on real street maps. Change a junction or a street, then test your plan against today's layout to see whether the jams get better.
+
+**[Open the simulator](https://vanord.github.io/traffic-simulator/)**
+
+![Coloured arrows showing where each lane leads at 7th Avenue and West 42nd Street](docs/lane-lines.png)
+
+## What you can do
+
+- Turn a crossroads into a roundabout, mini roundabout, traffic lights or a give-way junction, or let the page try every type for you.
+- Drag coloured arrows to decide which lane leads where, including on roundabouts.
+- Add or remove a lane just before a junction, and set bus lanes, one-way streets, speed limits and lorry bans.
+- Draw an area, mark it as a school, shops and so on, and raise or lower its traffic.
+- Click a vehicle to see where it is going and why.
+- Import any place from OpenStreetMap, from 600 m to 10 km across, and grow it zone by zone. Imported maps are saved only in your own browser.
+
+London (Bank), Paris (Opéra) and New York (Midtown) are included.
+
+![Two drawn areas in Paris, a school and shops, with their own traffic](docs/marked-areas.png)
+
+## How far to trust it
+
+Streets, lights and bus lines come from OpenStreetMap. Traffic volumes, light timings and some lane counts are estimates, and there are no pedestrians, cyclists or parked cars. Read the results as better or worse, not as a forecast.
+
+## Run it yourself
+
+It is plain JavaScript with no build step and nothing to install. In this folder:
+
+```
+python3 -m http.server
+```
+
+Then open http://localhost:8000. Any static web host works too.
+
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how the code is organised, how to add a city and how to run the tests.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Overture Maps Foundation, under the Open Database License. See [DATA-LICENSE.md](DATA-LICENSE.md).

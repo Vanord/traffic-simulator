@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>City traffic lab</title>
+<meta name="description" content="A city traffic simulator on real street maps, seen from above: London, Paris, New York, or any place you import from OpenStreetMap. You click a junction or a street to turn a crossroads into a roundabout, retime traffic lights, set priority signs, draw which lane leads where by dragging coloured arrows, draw round an area to raise or lower its traffic, see where every vehicle is going (home, work, school, shops, pub, hospital), add bus lanes, speed limits and one-way streets, then test the plan against today's streets to see if the jams improve. Similar to traffic management mods for city-building games.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--sign:light-dark(#00539f,#004077);--bg:light-dark(#fff,#15191e);--ink:light-dark(#14181c,#eef1f3);--soft:light-dark(#5a636b,#a5afb8);--line:light-dark(#d9dde0,#333b43);--field:light-dark(#f1f3f4,#232a31);--pick:light-dark(#00539f,#7cbcf5);--onpick:light-dark(#fff,#07131f);--bad:light-dark(#c8201a,#ff7468)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Overpass,"Helvetica Neue",Arial,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 372px;overflow:hidden}
+header{grid-column:1/-1;background:var(--sign);color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px}
+#source{color:#fff;margin-left:auto;font-size:14px}
+h1{font-size:22px;line-height:1.05;font-weight:800;margin:0 4px 0 0}
+h2{font-size:21px;line-height:1.15;font-weight:800;margin:0 0 4px}
+h3{font-size:16px;font-weight:800;margin:22px 0 8px}
+p{margin:0 0 10px}.soft{color:var(--soft);font-size:14px}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select{min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--field);padding:4px 12px;cursor:pointer}
+select{max-width:100%}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--pick);outline-offset:2px}
+header button,header select{background:#ffffff1f;border-color:#ffffff5c;color:#fff}header option{color:#14181c;background:#fff}
+header :focus-visible{outline-color:#fff}
+.main{background:var(--pick);border-color:var(--pick);color:var(--onpick);font-weight:800;width:100%}
+.seg{display:flex}.seg button{flex:1;border-radius:0;margin-left:-1px;padding:4px 8px}.seg button:first-child{border-radius:6px 0 0 6px;margin:0}.seg button:last-child{border-radius:0 6px 6px 0}
+.seg.four{display:grid;grid-template-columns:1fr 1fr;gap:6px}.seg.four button{border-radius:6px!important;margin:0!important}
+button[aria-pressed=true]{background:var(--pick);border-color:var(--pick);color:var(--onpick);font-weight:800}
+header button[aria-pressed=true]{background:#fff;border-color:#fff;color:#00407c}
+#stage{position:relative;overflow:hidden;touch-action:none;cursor:grab;background:light-dark(#efebe2,#20252b)}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#stats{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:2px 18px;background:var(--bg);border-radius:6px;padding:8px 14px;pointer-events:none;font-size:14px;max-width:calc(100% - 24px)}
+#stats b{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;margin-right:3px}
+#zoom{position:absolute;right:12px;bottom:34px;display:grid;gap:6px}#zoom button{width:44px;font-size:22px;padding:0;background:var(--bg)}
+#credit{position:absolute;right:0;bottom:0;background:var(--bg);font-size:13px;padding:2px 8px}
+#toast{position:absolute;pointer-events:none;left:50%;top:76px;translate:-50% 0;background:#14181c;color:#fff;border-radius:6px;padding:10px 16px;max-width:min(440px,calc(100% - 32px));width:max-content}
+#load{position:absolute;inset:0;display:grid;place-content:center;font-size:20px;font-weight:800;background:light-dark(#efebe2,#20252b)}
+#panel{overflow-y:auto;border-left:1px solid var(--line);padding:18px 18px 32px}
+.list{list-style:none;margin:0;padding:0}.list li+li{margin-top:6px}
+.jam .soft{overflow-wrap:normal}.jam>b+.soft{white-space:nowrap}.jam{display:block;width:100%;text-align:left;padding:8px 12px 10px}
+.jam i{display:block;height:6px;border-radius:3px;background:var(--bad);margin-top:5px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}.row>span:first-child,.row>label{flex:1}
+.step{display:flex;align-items:center;gap:4px}.step button{width:44px;padding:0;font-size:20px}.step output{min-width:46px;text-align:center;font-weight:800}
+.way{border-top:1px solid var(--line);padding:12px 0}
+.tag{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--sign);color:#fff;font-weight:800;font-size:14px;margin-right:8px;padding-top:2px}
+.note{border-left:5px solid #00549f;background:#e8f1fa;padding:10px 12px;color:#14181c}.note.bad{border-color:#b3261e;background:#fdecea}
+.lanes{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.lane{background:#5d646f;border-radius:4px;padding:4px;display:flex;gap:2px}
+.lane button{width:44px;padding:0;background:none;border-color:transparent;color:#aeb5be;display:grid;place-items:center}.lane button[aria-pressed=true]{background:#fff;color:#14181c}
+.lane svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.row>button{flex:none}.row>.jam{flex:1}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.back{margin-bottom:14px}.full{width:100%}
+input[type=range]{width:100%;accent-color:var(--pick);min-height:32px}input[type=checkbox]{width:22px;height:22px;accent-color:var(--pick)}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.text{width:100%;min-height:44px;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:6px 10px}a{color:var(--pick)}.link{display:grid;place-items:center;min-height:44px;border-radius:6px;text-decoration:none;text-align:center;color:var(--onpick)}
+#drop{display:grid;gap:4px;place-items:center;text-align:center;border:2px dashed var(--soft);border-radius:6px;padding:16px;cursor:pointer}#file{max-width:100%;margin-top:6px}
+textarea{width:100%;height:80px;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:8px}
+.cmp{margin-bottom:14px}.cmp div{display:grid;grid-template-columns:56px 1fr 74px;gap:8px;align-items:center;font-size:14px;margin-top:4px}.cmp i{height:14px;border-radius:2px;background:var(--soft);display:block}.cmp div+div i{background:var(--pick)}.cmp b{text-align:right;font-variant-numeric:tabular-nums}
+progress{width:100%;height:12px;accent-color:var(--pick)}
+.key span{display:inline-flex;align-items:center;gap:6px;margin:0 14px 6px 0;font-size:14px}.key i{width:16px;height:16px;border-radius:3px}
+.aims div{display:grid;grid-template-columns:14px minmax(0,1.5fr) minmax(0,1fr) 48px;gap:8px;align-items:center;font-size:14px;min-height:26px}.aims i,.blob{width:14px;height:14px;border-radius:50%;display:inline-block}.blob{margin-right:7px;vertical-align:-1px}.aims u{height:8px;display:block;text-decoration:none}.aims s{display:block;height:8px;border-radius:2px}.aims b{text-align:right;font-variant-numeric:tabular-nums}.row>b{text-align:right}
+.worse{color:var(--bad)}.better{color:var(--pick)}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:800}summary::before{content:"+";width:20px}[open]>summary::before{content:"–"}
+@media(max-width:760px){body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}#panel{border:0;border-top:1px solid var(--line);padding:14px 16px 28px}h1{width:100%;font-size:20px}#stats{font-size:13px;gap:0 12px;padding:6px 10px}#stats b{font-size:16px}header{gap:6px;padding:8px 12px}#toast{top:56px}}
+</style></head><body>
+<header>
+<h1>City traffic lab</h1>
+<select id="city" aria-label="City"><option value="london">London, Bank</option><option value="paris">Paris, Opéra</option><option value="newyork">New York, Midtown</option></select>
+<button id="play">Pause</button>
+<div class="seg" id="speed" role="group" aria-label="Speed"><button data-s="1">1×</button><button data-s="4">4×</button><button data-s="12">12×</button></div>
+<button id="undo">Undo</button><button id="redo">Redo</button>
+<a id="source" href="https://github.com/Vanord/traffic-simulator">Source on GitHub</a>
+</header>
+<main id="stage" tabindex="0" aria-label="Street map with live traffic. Click a junction or a street to change it."><canvas id="ground"></canvas><canvas id="live"></canvas>
+<div id="stats"></div><div id="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button></div>
+<div id="credit">© <a href="https://www.openstreetmap.org/copyright" style="color:inherit">OpenStreetMap</a> contributors, Overture Maps</div>
+<div id="toast" role="status" hidden></div><div id="load">Loading the streets</div></main>
+<aside id="panel"></aside>
+<script>window.LAB_HOME = true</script><script src="sim.js"></script><script src="import.js"></script><script src="view.js"></script><script src="app.js"></script>
+</body></html>
