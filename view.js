@@ -63,7 +63,7 @@ class View {
     this.net = net; this.dirty = true; this.shot = null; this.slow = null;
     this.areas = net.nodes.filter(n => n.mouths.length > 1).map(n => ({n, level: n.mouths.reduce((b, m) => Math.abs(m.road.level) < Math.abs(b) ? m.road.level : b, 9), path: this.junction(n), disc: n.dome ? (q => { q.arc(n.x, n.y, n.room, 0, 7); return q; })(new Path2D()) : null}));
     this.roads = net.roads.map(r => ({r, path: line(r.mid), w: (r.lanes[0] + r.lanes[1]) * W}));
-    this.names = []; this.signs = this.posts(net);
+    this.names = []; this.signs = this.posts(net); this.bumps = this.humps(net);
     // for the view of a whole city: all main streets in one shape, all others in another
     this.far = [new Path2D(), new Path2D(), new Path2D()];
     const box = (o, P, m) => { const X = P.map(p => p[0]), Y = P.map(p => p[1]); o.box = [Math.min(...X) - m, Math.min(...Y) - m, Math.max(...X) + m, Math.max(...Y) + m]; };
@@ -85,14 +85,35 @@ class View {
       const r = l.road; if (r.ring !== undefined || r.level < 0) continue;
       const k = l.lanes[0], n = net.nodes[l.to], from = net.nodes[l.from], beside = (s, d) => { const q = T.sample(k.pts, k.cum, s), e = T.unit(q, T.sample(k.pts, k.cum, s + 1)), o = (W / 2 + d) * net.side; return [q[0] - e[1] * o, q[1] + e[0] * o]; };
       const before = l.into.filter(o => on(o.road, r)), one = !r.lanes[1 - l.dir];
-      if (!from.widen && !before.some(o => o.road.kmh === r.kmh)) out.push({kind: 'kmh', v: r.kmh, p: beside(Math.min(6, k.len / 3), 2), road: r.id, rank: before.length ? 0 : 2});
-      if (r.noLorry && !from.widen && !before.some(o => o.road.noLorry)) out.push({kind: 'lorry', p: beside(Math.min(12, k.len / 2), 2), road: r.id, rank: 0});
-      if (n.gate || n.widen || n.park) continue;
+      if ((!from.widen || from.pass) && !before.some(o => net.lastKmh(o) === r.kmh)) out.push({kind: 'kmh', v: r.kmh, p: beside(Math.min(6, k.len / 3), 2), road: r.id, rank: before.length ? 0 : 2});
+      for (const z of l.zones || []) if (z.k >= 0) out.push({kind: 'kmh', v: z.kmh, p: beside(Math.min(z.pos, k.len - 1.1), 2), road: r.id, rank: -1, post: {kind: 'limit', i: r.id, d: l.dir, k: z.k}});      // put up by hand
+      if (r.noLorry && (!from.widen || from.pass) && !before.some(o => o.road.noLorry)) out.push({kind: 'lorry', p: beside(Math.min(12, k.len / 2), 2), road: r.id, rank: 0});
+      if (n.gate || n.widen || n.end) continue;
       if (one && !l.out.some(o => on(o.road, r) && !o.road.lanes[1 - o.dir])) out.push({kind: 'entry', p: beside(k.len - 1, 2), road: r.id, rank: 3});
-      if (l.phase < 0 && !n.ringNode && !n.dome) { const set = l.sign !== 'auto', kind = set ? l.sign : n.in.some(o => o.prio > l.prio) ? 'yield' : null; if (kind) out.push({kind, p: beside(k.len - 3, 2), node: n.origin, rank: set ? 0 : 4}); }
+      if (l.phase < 0 && !n.ringNode && !n.dome) { const set = l.sign !== 'auto', kind = set ? l.sign : net.givesWay(l) ? 'yield' : null; if (kind) out.push({kind, p: beside(k.len - 3, 2), node: n.origin, rank: set ? 0 : 4}); }
       if (n.ringNode || n.dome) out.push({kind: 'yield', p: beside(k.len - 3, 2), node: n.origin, rank: 4});
     }
     return out.sort((a, b) => a.rank - b.rank);
+  }
+  // Where the speed bumps are: {p: the middle, d: the way the street runs there, w: its width, post: which one in the plan}.
+  humps(net) {
+    return net.roads.flatMap(r => r.bumps.map((m, k) => {
+      const P = this.level.roads[r.id].pts, c = T.lengths(P), L = c[c.length - 1]; if (r.span && (m < r.span[0] || m >= L - r.span[1])) return null;
+      const s = Math.min(m, L - 1), p = T.sample(P, c, s); return {p, d: T.unit(p, T.sample(P, c, s + 1)), w: (r.lanes[0] + r.lanes[1]) * W, level: r.level, post: {kind: 'bump', i: r.id, k}};
+    }).filter(Boolean));
+  }
+  bump(g, {p, d, w}, fill, mark) {
+    g.save(); g.transform(d[0], d[1], -d[1], d[0], p[0], p[1]); g.fillStyle = fill; g.fillRect(-1.3, -w / 2, 2.6, w); g.fillStyle = mark; g.beginPath();
+    for (let y = -w / 2 + .4; y < w / 2 - .5; y += 1.6) { g.moveTo(-1.1, y); g.lineTo(-1.1, y + 1); g.lineTo(-.1, y + .5); g.moveTo(1.1, y); g.lineTo(1.1, y + 1); g.lineTo(.1, y + .5); } g.fill(); g.restore();
+  }
+  // The speed sign or bump under the pointer that somebody put there, or null.
+  postAt(x, y) { const q = this.signAt(x, y); if (q) return q.post || null; if (this.cam.z < 1.5) return null; const p = this.world(x, y), b = (this.bumps || []).find(b => { const u = p[0] - b.p[0], v = p[1] - b.p[1]; return Math.abs(u * b.d[0] + v * b.d[1]) < Math.max(1.8, 9 / this.cam.z) && Math.abs(v * b.d[0] - u * b.d[1]) < b.w / 2; }); return b ? b.post : null; }
+  // A sign or bump being placed, moved or chosen, with the stretch of street that the sign counts for. G is made by ghostOf in app.js.
+  ghost(g, G) {
+    if (G.line) { g.lineCap = 'butt'; g.strokeStyle = '#1677e0'; g.globalAlpha = .45; g.lineWidth = G.wide; g.stroke(line(G.line)); g.globalAlpha = 1; }
+    if (G.bump) { this.bump(g, G.bump, '#1677e0', '#fff'); return; }
+    const R = T.clamp(this.cam.z * 2.6, 11, 17), p = this.screen(G.p), im = this.picture('kmh', G.v); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    g.beginPath(); g.arc(p[0], p[1], R * 1.35, 0, 7); g.fillStyle = '#1677e0'; g.fill(); if (im.complete && im.naturalWidth) g.drawImage(im, p[0] - R, p[1] - R, R * 2, R * 2); this.apply(g);
   }
   // Draws the signs that fit, in pixels, and remembers where they are for signAt.
   drawSigns(g) {
@@ -159,7 +180,9 @@ class View {
       if (z > .9) this.markings(g, K, lv);
     }
     if (z > 2 && this.level.targets) for (const [k, x, y] of this.level.targets) if (x > this.rect[0] && x < this.rect[2] && y > this.rect[1] && y < this.rect[3]) { g.beginPath(); g.arc(x, y, Math.max(1.1, 3.2 / z), 0, 7); g.fillStyle = T.WHY[k].color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = Math.max(.25, 1 / z); g.stroke(); }
+    if (!this.city) for (const n of this.level.ends || []) this.deadEnd(g, n, K);
     if (!this.city) for (const n of this.level.parks || []) this.carPark(g, n, K);
+    if (z > .9) for (const b of this.bumps) if (b.level >= 0) this.bump(g, b, '#2b2f38', '#f2b705');
     if (!this.city) for (const {n} of this.areas) if (n.dome && this.sees(n.box)) this.dome(g, n, K);
     if (!this.city) for (const id in net.rings) {
       const r = net.rings[id], q = r.r - r.half;
@@ -169,6 +192,12 @@ class View {
     g.restore();
     for (const q of [...this.free, ...this.gaps]) { g.fillStyle = this.dark ? '#363b41' : '#c2c5c9'; g.fillRect(q.b[0], q.b[1], q.b[2] - q.b[0], q.b[3] - q.b[1]); g.strokeStyle = this.dark ? '#555c64' : '#f3f4f5'; g.lineWidth = 2 / z; g.strokeRect(q.b[0], q.b[1], q.b[2] - q.b[0], q.b[3] - q.b[1]); }
     this.cost = performance.now() - t0;
+  }
+  // where a drawn road just ends: the kerb and the pavement run round the end
+  deadEnd(g, id, K) {
+    const r = this.net.roads.find(r => r.a === id || r.b === id); if (!r || !this.sees(r.box)) return;
+    const q = r.a === id ? r.mid.slice().reverse() : r.mid, p = q[q.length - 1], c = T.lengths(q), d = T.unit(T.sample(q, c, c[c.length - 1] - 2), p), h = (r.lanes[0] + r.lanes[1]) * W / 2;
+    g.save(); g.transform(d[0], d[1], -d[1], d[0], p[0], p[1]); g.fillStyle = K.pavement; g.fillRect(0, -h - 2.4, 2.9, 2 * h + 4.8); g.fillStyle = K.kerb; g.fillRect(-.1, -h - .5, .6, 2 * h + 1); g.restore();
   }
   // the car park at the end of a drawn road: a paved square with bays and a P
   carPark(g, id, K) {
@@ -229,7 +258,7 @@ class View {
         const a = l.lanes[0], b = l.lanes[l.n - 1], e = l.end, h = W / 2 - .2, s = net.side;
         const p = a.pts[a.pts.length - 1], q = b.pts[b.pts.length - 1];
         const seg = [[p[0] - e[1] * h * s, p[1] + e[0] * h * s], [q[0] + e[1] * h * s, q[1] - e[0] * h * s]];
-        if (l.phase >= 0 || l.sign === 'stop') add(stop, seg); else if (n.ringNode || n.dome || !n.widen && n.in.some(o => o.prio > l.prio)) add(give, seg);
+        if (l.phase >= 0 || l.sign === 'stop') add(stop, seg); else if (n.ringNode || n.dome || !n.widen && net.givesWay(l)) add(give, seg);
         if ((l.n > 1 || l.masks || l.first) && l.length > 18 && this.cam.z > 1.6 && !n.ringNode && !n.widen) l.lanes.forEach((k, i) => this.arrow(arrows, T.sample(k.pts, k.cum, k.len - 5), l.end, l.shown[i]));
       }
       if (one && r.ring === undefined && l.length > 30) l.lanes.forEach(k => { const p = T.sample(k.pts, k.cum, k.len / 2), q = T.sample(k.pts, k.cum, k.len / 2 + 1); this.arrow(arrows, p, T.unit(p, q), 2); });
@@ -309,6 +338,7 @@ class View {
       g.beginPath(); g.moveTo(A[0] - e[1] * h, A[1] + e[0] * h); g.lineTo(B[0] + e[1] * h, B[1] - e[0] * h); g.stroke();
     }
     if (extra.signs && !this.city) this.drawSigns(g); else this.seen = [];
+    if (extra.ghost && !this.city) this.ghost(g, extra.ghost);
     if (extra.pave) this.paving(g, extra.pave);
     this.pluses(g, extra.zone);
     if (extra.joins) this.dots(g, extra.joins);

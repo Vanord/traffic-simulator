@@ -87,9 +87,29 @@ A traffic simulator that runs in the browser.
 - `extend(map, plan)` returns the map with these roads in it. Streets that they meet are cut in two. The numbers of the map's own junctions and streets stay the same and new ones come after them. `road.root` says which pieces are one street, `road.at` where a piece lies in it. `Network` calls `extend` itself, so it takes either map.
 - In `app.js`, `map` is the plain map and `level` is the one with the drawn roads. Numbers in `plan.nodes` and `plan.roads` count in `level`. Change `plan.built` only through `rebuilt()`, because `reseat()` then moves all other changes to the new numbers.
 - Trips never depend on drawn roads, or a test would compare different traffic. `Network.seat` decides where a trip really ends: on the right piece of a street that was cut, on a drawn road that is closer to the place, or in a car park.
-- A drawn road that ends loose ends at a car park. Half of the cars for places within 150 m (`PARK`) use it. That share is an estimate.
+- A drawn road that ends loose is a dead end (`node.end`). With `park: true` it ends at a car park instead. Half of the cars for places within 150 m (`PARK`) use it. That share is an estimate.
 - Tests add up the time lost by `road.root`, so a street that was cut counts as one.
 - `node tests/built.js data/london.json` draws, bends and removes random roads under live traffic. `carry.js` checks that they survive a new import.
+
+## Streets in one piece, and splits
+
+- `T.whole(map)` in `import.js` joins the pieces of a street wherever no other street meets it, so that people see one street. The longest piece decides the lanes, the limit and the name. Pieces stay apart at the start of a one-way part, at a bridge and at a sharp corner. `open()` does this every time; the saved map itself is not changed.
+- Numbers in a plan count on that joined map, and such a plan has `form: 2`. Older plans have no `form`. `T.planOnWhole` takes them over, and keeps a street in parts when somebody had changed one of its pieces. Use `carry()` in `app.js` to move a plan to a fresh copy of a map.
+- People split a street by hand with an entry `{id, type: 'split', pts: [[x, y]]}` in `plan.built`. It cuts the street like a drawn road does, but adds no road. Both parts then have their own lanes, direction and limit. `near` marks splits that came from an old plan and may stand close to a junction.
+- Where just two stretches meet, `node.pass` is set. Vehicles keep their lane and drive on without stopping or giving way. `Network.givesWay` decides where a give way sign makes sense: only where the ways of two streams really meet.
+- Check: `node tests/whole.js data/london.json`.
+
+## Speed signs along a street, and bumps
+
+- In a plan: `roads[id].limits = {direction: [[metres, km/h]]}`, measured from the start of the street in that direction. A sign counts up to the next sign or junction. `roads[id].bumps = [metres]` goes along the points of the street, and a bump lies across all lanes.
+- `Network._signs` turns them into `link.zones` and `link.bumps`. Vehicles brake early and gently (`EASE`) in `Sim._move`. Everything that compares a speed with the limit has to use `limitAt(link, metres)`.
+- `reseat` and `carryPlan` keep both where they stand when streets are cut, renumbered or turned round.
+- On the page a sign or bump is a "post". `mark` is the chosen one, `haul` the one being dragged, and `ghostOf` says what the map shows before the click. Setting the limit of the whole street leaves its signs alone.
+
+## Through traffic keeps to main roads
+
+- Vehicles that only pass through (`why: 'pass'`) have a route search of their own, which adds `link.shun` to the time of every street: local streets feel twice as long, slow streets a bit longer, and each bump like 8 seconds more (`LOCAL`, `SHUN`, `CALM`, `JOLT` in `sim.js`, all estimates). Queues count as they are, so they do use small streets when the main roads are jammed or there is no other way.
+- Check both with `node tests/posts.js data/london.json`.
 
 ## The list of changes
 
