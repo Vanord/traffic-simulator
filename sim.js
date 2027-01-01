@@ -217,6 +217,24 @@ function project(p, line) {
   }
   return {d, s};
 }
+// Streets of a map that lie on top of each other (and not in a tunnel or on a bridge there), in groups of {i: street, flip: it runs against the first one, lat: metres to its right}.
+// ON_TOP: lines that are nowhere further apart than this leave no room for two streets. ISLAND: the gap that they get.
+const twins = new WeakMap(), ON_TOP = 3.6, ISLAND = .9;
+function findTwins(map) {
+  const ends = new Map(), out = [];
+  map.roads.forEach((r, i) => { const k = [Math.min(r.a, r.b), Math.max(r.a, r.b), r.level || 0].join(); if (!ends.has(k)) ends.set(k, []); ends.get(k).push(i); });
+  const apart = (p, q) => { const c = lengths(p), L = c[c.length - 1]; let d = 0; for (let k = 0; k <= 12; k++) d = Math.max(d, project(sample(p, c, L * k / 12), q).d); return d; };
+  for (const list of ends.values()) for (const todo = list.slice(); todo.length > 1;) {
+    const i = todo.shift(), P = map.roads[i].pts, c = lengths(P), m = sample(P, c, c[c.length - 1] / 2), d = unit(m, sample(P, c, c[c.length - 1] / 2 + 1)), group = [{i, flip: false, lat: 0}];
+    for (const j of todo.slice()) {
+      const Q = map.roads[j].pts; if (map.roads[i].a === map.roads[i].b || apart(P, Q) > ON_TOP || apart(Q, P) > ON_TOP) continue;
+      const k = lengths(Q), q = sample(Q, k, k[k.length - 1] / 2); todo.splice(todo.indexOf(j), 1);
+      group.push({i: j, flip: map.roads[j].a !== map.roads[i].a, lat: (q[1] - m[1]) * d[0] - (q[0] - m[0]) * d[1]});
+    }
+    if (group.length > 1) out.push(group);
+  }
+  return out;
+}
 const near = (n, p) => Math.hypot(n.x - p[0], n.y - p[1]);
 const extended = new WeakMap();                                  // the latest results of extend(), by map
 // The map with the drawn roads of a plan in it. plan.built = [{id, type, pts, over, name}]; over: it crosses other streets on a bridge. park: a loose end
@@ -400,6 +418,7 @@ class Network {
       const [x, y] = arms[i]; if (arms[i].length !== 2 || x === y || n.gate || n.signal || n.control || n.end || [x, y].some(r => { const d = r.b === i ? 0 : 1; return r.joins[d] || r.arrows[d] || r.extra?.[d]; })) return;
       if (x.lanes.some((k, d) => !k !== !y.lanes[(x.b === i) === (y.a === i) ? d : 1 - d])) return; n.widen = n.pass = true; n.even = x.lanes[0] + x.lanes[1] === y.lanes[0] + y.lanes[1];
     });
+    this._twins();
     this._widen();
     this.rings = {};
     this.badRings = [];
@@ -422,6 +441,30 @@ class Network {
     this.turns = new Map(); this.routes = new Map();
     this._buses();
   }
+  // Some streets of the map lie on top of each other: two carriageways between the same two junctions, once the importer has straightened
+  // them. They go side by side here, with a narrow gap. road.beside = {edge, dir, set}: the side of the street that faces the other one
+  // stays edge metres to the right of the line in the map, and the street grows from there in direction dir.
+  _twins() {
+    this.lines = new Map();
+    const map = this.level.map || this.level; if (!twins.has(map)) twins.set(map, findTwins(map));
+    twins.get(map).forEach((group, set) => {
+      const all = group.map(({i, flip, lat}) => {
+        const own = this.roads.filter(r => r.root === i), lanes = [0, 1].map(d => Math.max(0, ...own.map(r => r.lanes[d]))), way = Math.sign(lanes[0]) - Math.sign(lanes[1]);
+        return {own, flip, lat, n: Math.max(0, ...own.map(r => r.lanes[0] + r.lanes[1])), way: (flip ? -way : way) * this.side};       // way: 1 when its traffic belongs on the right of the line
+      }).filter(t => t.n);
+      if (all.length < 2) return;
+      all.sort((x, y) => x.way - y.way || (Math.abs(x.lat - y.lat) > 1 ? x.lat - y.lat : (y.n - x.n) * x.way));       // the narrower one is nearer to the kerb
+      let at = -(all.reduce((w, t) => w + t.n * LANE, 0) + (all.length - 1) * ISLAND) / 2;
+      for (const t of all) {
+        const h = t.n * LANE / 2, c = at + h, dir = Math.abs(c) < .1 ? 0 : Math.sign(c), k = t.flip ? -1 : 1; at += 2 * h + ISLAND;
+        for (const r of t.own) { r.beside = {edge: (c - dir * h) * k, dir: dir * k, set}; this.lines.set(r.id, offsetLine(r.pts, this._aside(r))); }
+      }
+    });
+  }
+  // How far a street lies beside its line in the map, in metres; positive is to the right along its points.
+  _aside(r) { return r.beside ? r.beside.edge + r.beside.dir * (r.lanes[0] + r.lanes[1]) * LANE / 2 : 0; }
+  // The middle of street i where it is drawn. That is its line in the map, except for streets that _twins moved.
+  lineOf(i) { return this.lines.get(i) || this.level.roads[i].pts; }
   // A street with extra lanes near its ends is cut into pieces, each with its own number of lanes. The first piece in a
   // direction keeps the street's own link key, the last one gets a +.
   _widen() {
@@ -466,7 +509,7 @@ class Network {
       const q = p[i], d0 = dist(p[i - 1], c), d1 = dist(q, c), k = d1 > d0 ? clamp((R - d0) / (d1 - d0), 0, 1) : 1;
       const at = [p[i - 1][0] + (q[0] - p[i - 1][0]) * k, p[i - 1][1] + (q[1] - p[i - 1][1]) * k];
       const rest = [at, ...p.slice(i)];
-      return {r, end, rest, len: lengths(rest).pop(), t: Math.atan2(at[1] - c[1], at[0] - c[0]), w: (r.lanes[0] + r.lanes[1]) * LANE / 2};
+      return {r, end, rest, len: lengths(rest).pop(), t: Math.atan2(at[1] - c[1], at[0] - c[0]) + this._aside(r) * (end ? -1 : 1) * .002, w: (r.lanes[0] + r.lanes[1]) * LANE / 2};
     }).sort((x, y) => x.t - y.t);
     if (arms.length < 3) { this.error = 'A roundabout needs at least three roads.'; n.control = undefined; return; }
     if (arms.some(a => a.len < 12)) { this.error = 'There is no room for that size: a neighbouring junction is too close.'; n.control = undefined; return; }
@@ -522,23 +565,29 @@ class Network {
       for (const m of at[i]) {
         if (n.ringNode) { m.r.trim[m.e] = m.r.ring !== undefined ? m.r.ends[m.e] + .8 : at[i].find(o => o.r.ring !== undefined).h + 2.2; continue; }
         let back = 0;
-        for (const o of at[i]) if (o !== m) {
+        const wide = o => o.h + Math.abs(this._aside(o.r)), twin = o => o.r.beside && m.r.beside && o.r.beside.set === m.r.beside.set;
+        for (const o of at[i]) if (o !== m && !twin(o)) {
           const t = Math.abs(angleTo(m.d, o.d));
-          if (t < 2.6) back = Math.max(back, (o.h + m.h * Math.cos(t)) / Math.max(Math.sin(t), .05));
+          if (t < 2.6) back = Math.max(back, (wide(o) + wide(m) * Math.cos(t)) / Math.max(Math.sin(t), .05));
         }
         m.r.trim[m.e] = clamp(back + (at[i].length > 2 ? CROSSING : 1), n.dome ? n.room + .8 : n.even ? 1.5 : 4, 26);
       }
+      for (const m of at[i]) if (m.r.beside && !n.ringNode) m.r.trim[m.e] = Math.max(...at[i].filter(o => o.r.beside?.set === m.r.beside.set).map(o => o.r.trim[o.e]));       // they end at one line
     });
     for (const r of this.roads) {
       const full = lengths(r.pts).pop(), room = r.ring !== undefined ? full * .66 : Math.max(full - 14, full * .3), sum = r.trim[0] + r.trim[1];
       if (sum > room) r.trim = r.trim.map(t => t * room / sum);
       r.mid = cut(r.pts, r.trim[0], full - r.trim[1]);
+      if (r.beside) {                                            // at a roundabout the two are apart already
+        const c = lengths(r.mid), L = c[c.length - 1], k = [r.a, r.b].map(n => this.nodes[n].ringNode ? 0 : 1), off = offsetLine(r.mid, this._aside(r));
+        r.mid = r.mid.map((p, i) => { const w = k[0] + (k[1] - k[0]) * c[i] / L; return [p[0] + (off[i][0] - p[0]) * w, p[1] + (off[i][1] - p[1]) * w]; });
+      }
     }
     this.nodes.forEach((n, i) => {
       n.mouths = n.gate ? [] : at[i].map(m => {
         const p = m.r.mid, L = p.length;
-        return {p: m.e ? p[L - 1] : p[0], d: m.e ? unit(p[L - 1], p[L - 2]) : unit(p[0], p[1]), h: m.h, road: m.r};
-      }).sort((x, y) => Math.atan2(x.d[1], x.d[0]) - Math.atan2(y.d[1], y.d[0]));
+        return {p: m.e ? p[L - 1] : p[0], d: m.e ? unit(p[L - 1], p[L - 2]) : unit(p[0], p[1]), h: m.h, road: m.r, t: Math.atan2(m.d[1], m.d[0]) + this._aside(m.r) * (m.e ? -1 : 1) * .002};       // streets side by side have the same angle
+      }).sort((x, y) => x.t - y.t);
     });
   }
   // Makes the link for one direction of a road. d: 0 along its points, 1 against them.

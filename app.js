@@ -934,7 +934,7 @@ const SIGN = T.signs = {
   yield: () => '<path d="M4 7h32L20 35z" fill="#fff" stroke="#d0142e" stroke-width="5" stroke-linejoin="round"/>',
   stop: () => '<path d="M13 2h14l11 11v14L27 38H13L2 27V13z" fill="#c8201a" stroke="#fff" stroke-width="2"/><text x="20" y="25" font-size="12" font-weight="800" text-anchor="middle" fill="#fff">STOP</text>',
   main: () => '<path d="M20 2l18 18-18 18L2 20z" fill="#fff" stroke="#14181c" stroke-width="1.5"/><path d="M20 9l11 11-11 11L9 20z" fill="#f2b705"/>'};
-const streetAt = (x, y) => { const p = view.world(x, y); let b = -1, d = Math.max(5, 10 / view.cam.z); level.roads.forEach((r, i) => { const k = T.project(p, r.pts).d - (r.lanes[0] + r.lanes[1]) * T.LANE / 2; if (k < d) { d = k; b = i; } }); return b; };
+const streetAt = (x, y) => { const p = view.world(x, y); let b = -1, d = Math.max(5, 10 / view.cam.z); level.roads.forEach((r, i) => { const k = T.project(p, net.lineOf(i)).d - (r.lanes[0] + r.lanes[1]) * T.LANE / 2; if (k < d) { d = k; b = i; } }); return b; };
 const roundLimits = () => (miles() ? [10, 20, 30, 40, 50, 60, 70].map(v => Math.round(v * MILE)) : [20, 30, 50, 70, 90, 100, 120]);
 // Puts the chosen sign on the street under the pointer. The same sign again takes it away.
 function putSign(x, y) {
@@ -955,7 +955,7 @@ function putSign(x, y) {
 // metres from the start of the street (for a sign, the start in its direction). ghost: what the map shows before the click.
 let mark = null, haul = null, ghost = null;
 const postOf = q => q && (q.kind === 'bump' ? plan.roads[q.i]?.bumps?.[q.k] : plan.roads[q.i]?.limits?.[q.d]?.[q.k]);
-const wayAlong = (i, d) => { const P = level.roads[i].pts; return d === 1 ? P.slice().reverse() : P; };
+const wayAlong = (i, d) => { const P = net.lineOf(i); return d === 1 ? P.slice().reverse() : P; };
 // The part of a street, in metres, that lies between its junctions. null when it is closed or too short.
 function openPart(i, d = 0) {
   const r = level.roads[i], L = T.lengths(r.pts).pop(), edge = e => { const p = net.roads.filter(x => x.id === i).sort((a, b) => (a.span?.[e] || 0) - (b.span?.[e] || 0))[0]; return p ? Math.max(3, p.trim[e] + (net.rings[e ? r.b : r.a]?.r || 0) + 1) : L; };
@@ -963,7 +963,7 @@ function openPart(i, d = 0) {
 }
 // The place on street i nearest to w. A sign goes to the side of the street where w is.
 function spotAt(i, w, kind = brush.k === 'bump' ? 'bump' : 'limit', d) {
-  const r = level.roads[i], L = plan.roads[i]?.lanes || r.lanes, c = T.lengths(r.pts), s = T.project(w, r.pts).s, p = T.sample(r.pts, c, Math.min(s, c.at(-1) - 1)), e = T.unit(p, T.sample(r.pts, c, Math.min(s, c.at(-1) - 1) + 1));
+  const r = level.roads[i], L = plan.roads[i]?.lanes || r.lanes, P = net.lineOf(i), c = T.lengths(P), s = T.project(w, P).s, p = T.sample(P, c, Math.min(s, c.at(-1) - 1)), e = T.unit(p, T.sample(P, c, Math.min(s, c.at(-1) - 1) + 1));
   if (kind === 'bump') d = undefined; else d ??= !L[0] ? 1 : !L[1] ? 0 : ((w[1] - p[1]) * e[0] - (w[0] - p[0]) * e[1]) * net.side > (L[1] - L[0]) / 2 * T.LANE ? 0 : 1;
   const o = openPart(i, d); return o && {kind, i, d, at: Math.round(T.clamp(d ? c.at(-1) - s : s, ...o))};
 }
@@ -1079,7 +1079,7 @@ function lay() {                                // the dots and lines at the cho
   joins = {node: n, net: N, from, to, pads, pull: null, hold: null, active: null, over: null, hover: null, at: null};
 }
 function stretch(w, less = pull.less) {                             // the pointer is at w: how long would the lane be?
-  const q = pull.pad, r = level.roads[q.i], P = q.dir ? r.pts.slice().reverse() : r.pts, c = T.lengths(P), L = c[c.length - 1]; let best = 1e9, s = L;
+  const q = pull.pad, P = wayAlong(q.i, q.dir), c = T.lengths(P), L = c[c.length - 1]; let best = 1e9, s = L;
   for (let i = 1; i < P.length; i++) { const x = P[i][0] - P[i - 1][0], y = P[i][1] - P[i - 1][1], k = T.clamp(((w[0] - P[i - 1][0]) * x + (w[1] - P[i - 1][1]) * y) / (x * x + y * y || 1), 0, 1), d = Math.hypot(w[0] - P[i - 1][0] - x * k, w[1] - P[i - 1][1] - y * k); if (d < best) { best = d; s = c[i - 1] + k * (c[i] - c[i - 1]); } }
   const mouth = mouthOf(q.i, q.dir), raw = L - s; pull.at = w;
   pull.len = raw < mouth + 6 ? 0 : T.clamp(raw, q.lo, q.hi);
@@ -1109,7 +1109,7 @@ function hit(px, py) {
   level.nodes.forEach((n, i) => { if (n.gate) return; const r = net.rings[i], reach = r ? r.r + r.half + 2 : Math.max(10, 14 / z), k = T.dist(p, [n.x, n.y]); if (k < reach && k < d && roadsAt(i).length > 2) { d = k; best = {node: i}; } });
   if (best) return best;
   d = Math.max(7, 10 / z);
-  level.roads.forEach((r, i) => { const w = (r.lanes[0] + r.lanes[1]) * 1.6; for (let k = 1; k < r.pts.length; k++) { const q = T.pointSeg(p, r.pts[k - 1], r.pts[k]) - w + 3; if (q < d) { d = q; best = {road: i}; } } });
+  level.roads.forEach((r, i) => { const w = (r.lanes[0] + r.lanes[1]) * 1.6, P = net.lineOf(i); for (let k = 1; k < P.length; k++) { const q = T.pointSeg(p, P[k - 1], P[k]) - w + 3; if (q < d) { d = q; best = {road: i}; } } });
   return best;
 }
 // Pointers that are down, by id. Two of them zoom. moved: pixels since the press; a few still count as a click.

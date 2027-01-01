@@ -110,6 +110,13 @@ A traffic simulator that runs in the browser.
 - Where just two stretches meet, `node.pass` is set. Vehicles keep their lane and drive on without stopping or giving way. `Network.givesWay` decides where a give way sign makes sense: only where the ways of two streams really meet.
 - Check: `node tests/whole.js data/london.json`.
 
+## Streets on top of each other
+
+- Two carriageways between the same two junctions often have the same line after an import, because the importer straightens streets. It joins opposite one-way halves into one street, but not two that run the same way or a one-way street beside a two-way one.
+- `Network._twins` puts such streets side by side with a narrow gap (`ISLAND`), so saved maps need no new import. The map and the numbers in plans stay as they are. The narrower street goes next to the kerb. Streets in a tunnel or on a bridge stay above each other.
+- `road.beside` says on which side a street grows when it gets more lanes. The shift happens in `_measure`, when `road.mid` is made. Use `net.lineOf(i)` instead of `level.roads[i].pts` for anything that has to match what people see, such as clicks.
+- Check: `node tests/twins.js data/london.json` lays copies over some streets.
+
 ## Speed signs along a street, and bumps
 
 - In a plan: `roads[id].limits = {direction: [[metres, km/h]]}`, measured from the start of the street in that direction. A sign counts up to the next sign or junction. `roads[id].bumps = [metres]` goes along the points of the street, and a bump lies across all lanes.
