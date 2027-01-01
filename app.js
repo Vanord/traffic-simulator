@@ -214,14 +214,14 @@ const lanes = n => tr('{0} {0|lane|lanes}', n);
 // ---- a whole day, hour by hour ----
 // opt.time is one of T.TIMES, or 'day:' and the key of a day. Ready-made days are in T.DAYS, the person's own in plan.days[key] = {name, hours}.
 // plan.kinds[key] = {name, peak, stay, hours} are kinds of place the person made; areas use them through their kind.
-// dayRow: the kind whose hours are open in the day panel. paint: hours being drawn. peaks: the last "Show when it jams". shownHour: the hour the panel was written for.
+// dayRow: the kind whose hours are open in the day panel. paint: hours being drawn. peaks: the last "Show when it jams". shownHour: the hour and the time the panel was written for.
 let dayRow = null, paint = null, peaks = null, shownHour = -1, clockHeld = false;
 const allDays = () => ({...T.DAYS, ...plan.days}), dayKey = () => { const k = opt.time.startsWith('day:') ? opt.time.slice(4) : null; return k && (Object.hasOwn(allDays(), k) ? k : 'weekday'); };
 const dayNow = () => { const k = dayKey(); return k && allDays()[k]; }, hourNow = () => sim ? sim.demand.hour : 6;
 const two = n => String(n).padStart(2, '0'), span = h => tr('{0}:00 to {1}:00', two(h), two(h + 1)), clock = s => `${two(Math.floor(s / 3600) % 24)}:${two(Math.floor(s / 60) % 60)}`;
 // The chosen time in words, for the texts about estimates and results.
 const WHENS = {night: later('night'), morning: later('the morning rush'), school: later('the school run'), midday: later('midday'), evening: later('the evening rush')};
-const whenText = () => dayNow() ? tr('{0} on the day “{1}”', span(hourNow()), esc(named(dayNow().name))) : tr(WHENS[opt.time]);
+const whenText = () => dayNow() ? tr('{0} on the day “{1}”', rangeNow() < 0 ? span(hourNow()) : timeSpan(dayNow().amount, rangeNow()), esc(named(dayNow().name))) : tr(WHENS[opt.time]);
 // TESTED: minutes of traffic for each hour of the day when a whole day is tested. Small maps are quick enough for more.
 const TESTED = () => level.big ? 5 : 15;
 // What a worker needs to run a test: the whole day from 3:00, when the streets are empty, or the present hour standing still.
@@ -239,12 +239,12 @@ function hourChart(series, {now = -1, max = 0, height = 44, label = '', unit = v
   return `<div class="hours${series.length > 1 ? ' two' : ''}" style="height:${height}px" ${jump ? '' : `role="img" aria-label="${esc(label)}"`}>${series[0].map((_, h) => `<${jump ? `button data-do="jump" data-v="${h}" aria-label="${tr('Go to {0}:00, {1}', two(h), esc(unit(series.at(-1)[h])))}"` : 'span'} ${h === now ? 'class="now"' : ''} title="${span(h)}: ${esc(series.length > 1 ? tr('{0} today, {1} with your plan', unit(series[0][h]), unit(series[1][h])) : unit(series[0][h]))}">${series.map(s => `<i style="height:${Math.min(100, s[h] / m * 100)}%"></i>`).join('')}</${jump ? 'button' : 'span'}>`).join('')}</div><div class="scale" aria-hidden="true">${[0, 6, 12, 18, 24].map(h => `<span>${two(h)}:00</span>`).join('')}</div>`;
 }
 const DAYPICK = () => { const o = (L, g) => `<optgroup label="${g}">${L.map(([k, l]) => `<option value="${k}" ${k === (dayKey() ? 'day:' + dayKey() : opt.time) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`, of = D => Object.entries(D || {}).map(([k, d]) => ['day:' + k, named(d.name)]);
-  return `<select id="time">${o(Object.entries(T.TIMES).map(([k, v]) => [k, tr(v.label)]), tr('One time, which stays'))}${o(of(T.DAYS), tr('A whole day'))}${plan.days ? o(of(plan.days), tr('My days')) : ''}</select>`; };
+  return `<select id="time">${o(Object.entries(T.TIMES).map(([k, v]) => [k, tr(v.label)]), tr('One time, which stays'))}${o(of(T.DAYS), tr('A whole day'))}${plan.days ? o(of(plan.days), tr('My days')) : ''}<option value="new">${tr('My own times and amounts…')}</option></select>`; };
 function timeHtml() {
   const day = dayNow(); let h = `<h3>${tr('Time of day')}</h3><div class="row"><label for="time">${tr('Simulate')}</label>${DAYPICK()}</div>`;
-  if (!day) return h + '<p class="soft">' + tr('Choose a whole day to watch the traffic change from hour to hour: a weekday with a school run, a Saturday, Christmas shopping, or a day you make yourself.') + '</p>';
+  if (!day) return h + '<p class="soft">' + tr('Choose a whole day to watch the traffic change from hour to hour: a weekday with a school run, a Saturday, Christmas shopping, or a day you make yourself.') + ' ' + tr('With “My own times and amounts” you say how much traffic there is from one time to another.') + '</p>';
   const busy = T.busyBy(day), at = sim.demand.clock;
-  h += `<div class="row"><label for="clock">${tr('Clock')}</label><b id="clockNow">${clock(at)}</b></div>${hourChart([busy], {now: hourNow(), label: tr('Amount of traffic by hour')})}
+  h += `<div class="row"><label for="clock">${tr('Clock')}</label><b id="clockNow">${clock(at)}</b></div>${day.amount ? timesChart(day.amount, 54) : hourChart([busy], {now: hourNow(), label: tr('Amount of traffic by hour')})}
   <input type="range" id="clock" min="0" max="23.75" step="0.25" value="${Math.floor(at / 900) / 4}" aria-valuetext="${clock(at)}"><p class="soft">${tr('The bars show how much traffic there is. Drag the slider to go to another hour. After midnight the same day starts again.')}</p>
   <div class="row"><label for="pace">${tr('One hour takes')}</label>${pickOne('pace', [[5, tr('5 minutes')], [10, tr('10 minutes')], [15, tr('15 minutes')]], opt.pace)}</div><p class="soft"><span id="watch">${watchText()}</span> ${tr('When an hour is shorter, queues have less time to grow.')}</p>
   <button class="full" data-do="day" style="margin-bottom:8px">${tr('See or change this day')}</button><button class="full" data-do="peaks">${tr('Show when it jams')}</button>`;
@@ -252,6 +252,76 @@ function timeHtml() {
   return h;
 }
 const watchText = () => { const m = Math.round(24 * opt.pace / opt.speed); return m < 90 ? tr('At {0}× speed the whole day lasts about {1} {1|minute|minutes}.', opt.speed, m) : tr('At {0}× speed the whole day lasts about {1} {1|hour|hours}.', opt.speed, Math.round(m / 60)); };
+// ---- a day with times of one's own, and days as files ----
+// day.amount = [[minute it starts, percent], ...] says how much traffic there is, whatever the places of the day say, see amountAt in sim.js.
+// STARTER: what such a day begins with. Streets that get much more than this for long lock up.
+const STARTER = [[0, 30], [300, 50], [420, 90], [465, 170], [510, 140], [540, 80], [960, 115], [1110, 80], [1200, 40]];
+const hhmm = m => `${Math.floor(m / 60)}:${two(m % 60)}`, until = (A, i) => i + 1 < A.length ? A[i + 1][0] : 1440, timeSpan = (A, i) => tr('{0} to {1}', hhmm(A[i][0]), hhmm(until(A, i)));
+// The time on the clock that counts now, as a place in the list. -1: this day has no times of its own.
+const rangeNow = () => { const A = dayNow()?.amount, m = sim ? sim.demand.clock / 60 : 360; return A ? A.findLastIndex(x => x[0] <= m) : -1; };
+// 7:45, 7.45, 745 or 7 as minutes since midnight; null when it is no time.
+function readTime(text) { const q = String(text).trim().match(/^(\d{1,2})(?:\s*[:.h]?\s*(\d{2}))?$/); if (!q) return null; const m = +q[1] * 60 + +(q[2] || 0); return +(q[2] || 0) < 60 && m <= 1440 ? m : null; }
+// Bars as wide as their time and as high as their percentage. A click goes to that time.
+function timesChart(A, height) {
+  const top = Math.max(100, ...A.map(x => x[1])), now = rangeNow();
+  return `<div class="times" style="height:${height}px"><u style="bottom:${100 / top * 100}%"></u>${A.map(([m, v], i) => `<button data-do="jump" data-v="${m / 60}" style="flex-grow:${until(A, i) - m}" ${i === now ? 'class="now"' : ''} title="${timeSpan(A, i)}: ${v}%" aria-label="${tr('Go to {0}, {1}%', hhmm(m), v)}"><i style="height:${v / top * 100}%"></i></button>`).join('')}</div><div class="scale" aria-hidden="true">${[0, 6, 12, 18, 24].map(h => `<span>${two(h)}:00</span>`).join('')}</div>`;
+}
+// The list of times in the day panel. Each one starts where the one before it ends, so that no minute is missing or counted twice.
+function timesHtml(day, own) {
+  const A = day.amount; if (!A) return own ? `<h3>${tr('How much traffic')}</h3><p class="soft">${tr('It follows from the places below. Or say yourself how much there is from one time to another.')}</p><button class="full" data-do="owntimes">${tr('Set the amount by time')}</button>` : '';
+  return `<h3>${tr('How much traffic')}</h3>${timesChart(A, 90)}<p class="soft">${tr('100% is the usual traffic of this map at midday. Each time starts where the one before it ends. Write a time such as 7:45.')}</p>
+  <ul class="ranges">${A.map(([m, v], i) => `<li><span>${tr('{0} to', hhmm(m))}</span><input data-times="end" data-i="${i}" value="${hhmm(until(A, i))}" maxlength="5" aria-label="${tr('End of the time that starts at {0}', hhmm(m))}"><input type="number" data-times="percent" data-i="${i}" min="0" max="${T.MOST}" step="5" value="${v}" aria-label="${tr('Percent of traffic, {0}', timeSpan(A, i))}"><span>%</span><button data-do="cuttime" data-v="${i}" ${until(A, i) - m < 2 ? 'disabled' : ''} title="${tr('Cut this time in two')}" aria-label="${tr('Cut this time in two')}, ${timeSpan(A, i)}">+</button><button data-do="droptime" data-v="${i}" ${A.length < 2 ? 'disabled' : ''} title="${tr('Remove this time')}" aria-label="${tr('Remove this time')}, ${timeSpan(A, i)}">−</button></li>`).join('')}</ul>
+  <p class="soft">${tr('+ cuts a time in two, and − removes it. Above about 150%, streets can lock up and stay jammed for hours.')}</p><button class="full" data-do="placetimes">${tr('Use the hours of the places instead')}</button>`;
+}
+const setTimes = A => edit(p => { p.days[dayKey()].amount = T.tidyAmount(A); });
+// Moves the end of time i. Times that it runs over disappear. When the last one ends before midnight, a new one fills the rest at 100%.
+function endTime(i, text) {
+  const A = dayNow().amount, m = readTime(text), from = A[i][0], next = A[i + 1];
+  if (m === null || m <= from) { render(); return toast(m === null ? tr('Write a time such as 7:45, up to 24:00.') : tr('This time has to end after {0}.', hhmm(from))); }
+  if (A.length >= T.LONGEST && !next && m < 1440) { render(); return toast(tr('A day can have {0} times. Remove one first.', T.LONGEST)); }
+  if (m === (next ? next[0] : 1440)) return render();
+  setTimes([...A.slice(0, i + 1), ...(m < 1440 ? [[m, next ? T.amountAt(A, Math.max(m, next[0])) : 100]] : []), ...A.slice(i + 1).filter(x => x[0] > Math.max(m, next[0]))]);
+}
+// Makes a day with times of its own and chooses it. d: a day from a file, otherwise an ordinary weekday with the times of STARTER.
+function addDay(d, kinds) {
+  if (Object.keys(plan.days || {}).length >= 12) { render(); return toast(tr('A map can have 12 days of your own. Delete one first.')); }
+  const key = newKey(plan.days, 'day'), names = new Set(Object.values(allDays()).map(x => x.name)), base = (d?.name || 'My traffic times').slice(0, 36); let n = 1, name = base; while (names.has(name)) name = base + ' ' + ++n;
+  dayRow = null; screen = 'day'; sel = null; panel.scrollTop = 0;
+  pickTime('day:' + key, () => edit(p => { if (kinds) p.kinds = kinds; (p.days || (p.days = {}))[key] = {...(d || {hours: clone(T.WEEKDAY), amount: clone(STARTER)}), name}; })); return true;
+}
+// A day as a file people can read and change: times as text, and the hours of each kind of place. DAYMARK tells it from other files.
+const DAYMARK = 'city-traffic-day';
+function dayFile(day) {
+  const own = Object.fromEntries(Object.entries(plan.kinds || {}).filter(([k]) => day.hours[k])), list = a => '[' + a.join(', ') + ']';
+  const row = ([k, a]) => `    ${JSON.stringify(k)}: ${list(a)}`, A = day.amount;
+  return `{\n  "${DAYMARK}": 1,\n  "name": ${JSON.stringify(day.name)}${A ? `,\n  "times": [\n${A.map(([m, v], i) => `    {"from": "${hhmm(m)}", "to": "${hhmm(until(A, i))}", "percent": ${v}}`).join(',\n')}\n  ]` : ''},\n  "hours": {\n${Object.entries(day.hours).map(row).join(',\n')}\n  }${Object.keys(own).length ? `,\n  "kinds": ${JSON.stringify(own)}` : ''}\n}\n`;
+}
+async function saveDay() {
+  const day = dayNow() || T.DAYS.weekday, name = 'traffic-day-' + (day.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[łŁ]/g, 'l').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 50) || 'mine') + '.json';
+  try { await saver.save({filename: name, data: new Blob([dayFile(day)], {type: 'application/json'})}); toast(tr('Saved this day in {0}.', name)); } catch (e) { if (e?.code !== 'declined') toast(tr('The file could not be saved here.')); }
+}
+// Reads such a file. Only from counts: a time lasts until the next one starts. Kinds of place that are here already are used again.
+function loadDay(text) {
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
+  let f; try { f = JSON.parse(text); } catch { return toast(tr('That file can’t be read. Check its commas and brackets.')); }
+  if (!f || typeof f !== 'object' || !f[DAYMARK]) return toast(tr('That file holds no day. Choose a file that was saved with “Save this day to a file”.'));
+  let amount = null;
+  if (f.times !== undefined) {
+    const L = Array.isArray(f.times) ? f.times.map(x => [readTime(x?.from), x?.percent === null || x?.percent === '' ? NaN : +x?.percent]) : [], bad = L.findIndex(x => x[0] === null || x[0] === 1440 || !isFinite(x[1]));
+    if (!L.length || bad >= 0) return toast(L.length ? tr('Time number {0} in that file is not right. It needs “from”, such as 7:45, and “percent”, such as 125.', bad + 1) : tr('That file has no times in it.'));
+    if (L.length > T.LONGEST) return toast(tr('A day can have {0} times. That file has more.', T.LONGEST));
+    amount = T.tidyAmount(L);
+  }
+  const q = cleanDays({days: {day1: {name: f.name, hours: f.hours, amount}}, kinds: f.kinds}), day = q.days.day1, kinds = clone(plan.kinds || {});
+  for (const [k, v] of Object.entries(q.kinds || {})) {
+    const H = day.hours[k]; delete day.hours[k]; if (!H) continue;
+    let key = Object.keys(kinds).find(x => JSON.stringify(kinds[x]) === JSON.stringify(v)); if (!key) { if (Object.keys(kinds).length >= 12) continue; key = newKey({...kinds, ...q.kinds}, 'own'); kinds[key] = v; }
+    day.hours[key] = H;
+  }
+  if (addDay(day, Object.keys(kinds).length ? kinds : null)) toast(tr('“{0}” is loaded and chosen.', named(day.name)));
+}
+const filesHtml = save => `<h3>${tr('Days as files')}</h3>${save && saver ? `<button class="full" data-do="saveday" style="margin-bottom:8px">${tr('Save this day to a file')}</button>` : ''}<button class="full" data-do="pickday">${tr('Load a day from a file')}</button><input type="file" id="dayFile" accept=".json,application/json" hidden>`;
+
 // The panel for one day. Ready-made days can only be looked at; a copy of them can be changed.
 function dayHtml() {
   const key = dayKey() || 'weekday', day = allDays()[key], mine = !!plan.days?.[key], own = Object.entries(plan.kinds || {});
@@ -260,11 +330,12 @@ function dayHtml() {
     return `<li><button class="jam" data-do="dayrow" data-v="${k}" aria-expanded="${open}"><b>${esc(name)}</b>${open ? '' : hourChart([H], {max: 200, height: 34, label: tr('By hour')})}</button>${open ? rowHtml(k, H, mine || !T.WEEKDAY[k], mine) : ''}</li>`;
   };
   const others = mine ? daysElsewhere() : [];
-  return `<button class="back" data-do="dayback">${tr('Back')}</button><h2>${esc(named(day.name))}</h2><p class="soft">${tr('How busy each kind of place is in every hour. 100% is its busiest hour on an ordinary weekday. These numbers are estimates.')}</p>
-  ${mine ? `<label for="dayName" class="soft">${tr('Name')}</label><input class="text" id="dayName" maxlength="40" value="${esc(named(day.name))}" style="margin-bottom:12px"><p>${tr('Click a kind of place, then draw its hours with the mouse or a finger.')}</p>` : '<p>' + tr('This is a ready-made day. Make a copy to change its hours.') + '</p><p><button class="main" data-do="copyday">' + tr('Make a copy I can change') + '</button></p>'}
+  return `<button class="back" data-do="dayback">${tr('Back')}</button><h2>${esc(named(day.name))}</h2>
+  ${mine ? `<label for="dayName" class="soft">${tr('Name')}</label><input class="text" id="dayName" maxlength="40" value="${esc(named(day.name))}" style="margin-bottom:12px">` : '<p>' + tr('This is a ready-made day. Make a copy to change its hours.') + '</p><p><button class="main" data-do="copyday">' + tr('Make a copy I can change') + '</button></p>'}
+  ${timesHtml(day, mine)}<h3>${day.amount ? tr('Where people go') : tr('How busy each place is')}</h3><p class="soft">${day.amount ? tr('These hours only decide where the traffic goes, not how much there is. Areas you marked as a school, shops and so on still follow them. 100% is the busiest hour of a place on an ordinary weekday. These numbers are estimates.') : tr('How busy each kind of place is in every hour. 100% is its busiest hour on an ordinary weekday. These numbers are estimates.')}${mine ? ' ' + tr('Click a kind of place, then draw its hours with the mouse or a finger.') : ''}</p>
   <ul class="list">${Object.entries(ROWS).map(([k, l]) => row([k, tr(l)])).join('')}</ul><p class="soft" style="margin-top:10px">${tr('Homes have no hours of their own. People leave home for these places and go back afterwards.')}</p>
   <h3>${tr('My own kinds of place')}</h3><p class="soft">${tr('Make a stadium, a market or anything else with its own hours. Then draw an area on the map and choose it under “What is here”.')}</p>${own.length ? `<ul class="list" style="margin-bottom:10px">${own.map(([k, v]) => row([k, named(v.name)])).join('')}</ul>` : ''}<button class="full" data-do="addkind">${tr('Add a kind of place')}</button>
-  ${mine ? `<h3>${tr('This day')}</h3>${others.length ? `<div class="row"><label for="bring">${tr('Take all hours from')}</label><select id="bring"><option value="">${tr('Choose a day')}</option>${others.map((o, i) => `<option value="${i}">${esc(o.label)}</option>`).join('')}</select></div>` : ''}<div class="pair"><button data-do="copyday">${tr('Make a copy')}</button><button data-do="delday">${tr('Delete this day')}</button></div>` : ''}`;
+  ${mine ? `<h3>${tr('This day')}</h3>${others.length ? `<div class="row"><label for="bring">${tr('Take all hours from')}</label><select id="bring"><option value="">${tr('Choose a day')}</option>${others.map((o, i) => `<option value="${i}">${esc(o.label)}</option>`).join('')}</select></div>` : ''}<div class="pair"><button data-do="copyday">${tr('Make a copy')}</button><button data-do="delday">${tr('Delete this day')}</button></div>` : ''}${filesHtml(true)}`;
 }
 function rowHtml(k, H, can, mine) {
   const own = plan.kinds?.[k], hour = h => Array.from({length: 24}, (_, i) => [i + h, two(i + h) + ':00']);
@@ -289,7 +360,7 @@ function copyDay() {
   if (Object.keys(plan.days || {}).length >= 12) return toast(tr('A map can have 12 days of your own. Delete one first.'));
   const key = newKey(plan.days, 'day'), d = clone(allDays()[dayKey() || 'weekday']), names = new Set(Object.values(allDays()).map(x => x.name)); let n = 1, name;
   do { name = ('Copy of ' + d.name.replace(/^Copy of | \d+$/g, '')).slice(0, 36) + (n++ > 1 ? ' ' + n : ''); } while (names.has(name));
-  pickTime('day:' + key, () => edit(p => { (p.days || (p.days = {}))[key] = {name, hours: d.hours}; }));
+  pickTime('day:' + key, () => edit(p => { (p.days || (p.days = {}))[key] = {...d, name}; }));
 }
 // A new kind of place, busy from 9:00 to 17:00 until other hours are drawn. area: the area that becomes one.
 function addKind(area) {
@@ -325,12 +396,12 @@ async function findPeaks() {
   if (R && key === opt.time) { const held = R[0][0].hours.map((_, h) => mean(R[0].map(x => x.hours[h].held))); peaks = {held, top: held.indexOf(Math.max(...held))}; }
   render();
 }
-// The days and kinds of a plan from outside, checked: 24 numbers from 0 to 200 for each row.
+// The days and kinds of a plan from outside, checked: 24 numbers from 0 to 200 for each row, and the times if the day has its own.
 function cleanDays(p) {
   const o = {}, H = a => Array.isArray(a) && a.length === 24 ? a.map(v => Math.round(T.clamp(+v || 0, 0, 200))) : null, name = (v, d) => String(v || d).slice(0, 40);
   const some = (x, re) => x && typeof x === 'object' ? Object.entries(x).filter(([k, v]) => re.test(k) && v && typeof v === 'object').slice(0, 12) : [];
   for (const [k, v] of some(p.kinds, /^own\d{1,4}$/)) (o.kinds || (o.kinds = {}))[k] = {name: name(v.name, 'My place'), peak: Math.round(T.clamp(+v.peak || 0, 0, 2000)), stay: Math.round(T.clamp(+v.stay || 0, 0, 23)), hours: H(v.hours) || T.WEEKDAY.shop.slice()};
-  for (const [k, v] of some(p.days, /^day\d{1,4}$/)) { const hours = {}; for (const r in ROWS) hours[r] = H(v.hours?.[r]) || T.WEEKDAY[r].slice(); for (const r in o.kinds) { const q = H(v.hours?.[r]); if (q) hours[r] = q; } (o.days || (o.days = {}))[k] = {name: name(v.name, 'My day'), hours}; }
+  for (const [k, v] of some(p.days, /^day\d{1,4}$/)) { const hours = {}; for (const r in ROWS) hours[r] = H(v.hours?.[r]) || T.WEEKDAY[r].slice(); for (const r in o.kinds) { const q = H(v.hours?.[r]); if (q) hours[r] = q; } const amount = T.tidyAmount(v.amount); (o.days || (o.days = {}))[k] = {name: name(v.name, 'My day'), hours, ...(amount ? {amount} : {})}; }
   return o;
 }
 // Drawing the bars: every bar the pointer passes gets its height, in steps of 5%.
@@ -350,9 +421,18 @@ const dayActs = {
   addkind: () => { addKind(); panel.querySelector('.sheet')?.scrollIntoView({block: 'center'}); },
   delkind: () => { const k = dayRow; dayRow = null; edit(p => { (p.areas || []).forEach((a, i) => { if (a.kind === k) setKind(p, i, ''); }); delete p.kinds[k]; for (const d of Object.values(p.days || {})) delete d.hours[k]; }); },
   sethours: () => { const a = +$('setA').value, b = +$('setB').value, v = +$('setV').value, H = hoursOf(allDays()[dayKey() || 'weekday'], dayRow).slice(); if (b <= a) return toast(tr('The second time has to be later than the first.')); for (let h = a; h < b; h++) H[h] = v; setHours(dayRow, H); },
+  // The times start out as what the places gave until now, in steps of 10%.
+  owntimes: () => { const A = T.busyBy(dayNow()).map((v, h) => [h * 60, Math.round(v * 10) * 10]); setTimes(A.filter((x, i) => !i || x[1] !== A[i - 1][1])); },
+  placetimes: () => edit(p => { delete p.days[dayKey()].amount; }),
+  cuttime: i => { const A = dayNow().amount, a = A[i][0], b = until(A, +i), half = (a + b) / 2, m = b - a > 10 ? Math.round(half / 5) * 5 : Math.round(half); if (A.length >= T.LONGEST) return toast(tr('A day can have {0} times. Remove one first.', T.LONGEST)); setTimes([...A, [m, A[i][1]]]); },
+  droptime: i => { const A = dayNow().amount; setTimes(+i ? A.filter((_, k) => k !== +i) : [[0, A[1][1]], ...A.slice(2)]); },
+  saveday: () => { saveDay(); }, pickday: () => $('dayFile').click(),
   peaks: () => { findPeaks(); }, jump: v => jump(+v)};
 function dayChange(t) {
-  if (t.id === 'time') pickTime(t.value);
+  if (t.id === 'time') { if (t.value === 'new') addDay(); else pickTime(t.value); }
+  if (t.dataset.times === 'end') endTime(+t.dataset.i, t.value);
+  if (t.dataset.times === 'percent') { const A = clone(dayNow().amount), v = parseFloat(t.value); if (!isFinite(v)) { render(); return toast(tr('Write a percentage from 0 to {0}.', T.MOST)); } A[t.dataset.i][1] = v; setTimes(A); }
+  if (t.id === 'dayFile' && t.files[0]) { t.files[0].text().then(loadDay, () => toast(tr('That file can’t be read. Check its commas and brackets.'))); t.value = ''; }
   if (t.id === 'clock') jump(+t.value);
   if (t.id === 'pace') { opt.pace = +t.value; saveOpt(); render(); }
   if (t.id === 'dayName') { const k = dayKey(); edit(p => { p.days[k].name = t.value.trim().slice(0, 40) || 'My day'; }); }
@@ -365,8 +445,9 @@ function dayChange(t) {
 function dayStats() {
   if (!dayNow()) return; const at = sim.demand.clock, el = $('clockNow');
   if (el && !clockHeld) { el.textContent = clock(at); $('clock').value = at / 3600; }
-  if (shownHour === hourNow()) return; shownHour = hourNow();
-  panel.querySelectorAll('.hours').forEach(box => { if (!box.closest('.sheet,.jam,.still')) [...box.children].forEach((b, h) => b.classList.toggle('now', h === shownHour)); });
+  const slot = hourNow() + '|' + rangeNow(); if (shownHour === slot) return; shownHour = slot; const r = rangeNow();
+  panel.querySelectorAll('.times').forEach(box => box.querySelectorAll('button').forEach((b, i) => b.classList.toggle('now', i === r)));
+  panel.querySelectorAll('.hours').forEach(box => { if (!box.closest('.sheet,.jam,.still')) [...box.children].forEach((b, h) => b.classList.toggle('now', h === hourNow())); });
   if (sel?.area !== undefined && screen === 'home' && !pen && !/INPUT|SELECT/.test(panel.contains(document.activeElement) ? document.activeElement.tagName : '')) render();
 }
 
@@ -389,7 +470,7 @@ function render() {
 function busyHtml() { if (busy.plain) return `<h2>${busy.title}</h2><p class="soft">${busy.plain}</p><progress max="1" ${busy.value === undefined ? '' : `value="${busy.value}"`}></progress>${busy.quits ? '<p style="margin-top:14px"><button data-do="stop">' + tr('Cancel') + '</button></p>' : ''}`; return `<h2>${busy.title}</h2><p class="soft">${tr('Running the same trips through each layout, {0}.', busy.note)}</p><progress id="bar" max="1" value="0"></progress><p style="margin-top:14px"><button data-do="stop">${tr('Cancel')}</button></p>`; }
 function homeHtml() {
   const K = LOOK[view.dark ? 'dark' : 'light'];
-  return `${tabsHtml()}<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? tr('Import a map, or manage my maps') : tr('Import my own map')}</button>${mine[opt.city] ? `<div class="${mine[opt.city].city ? '' : 'pair'}" style="margin-bottom:14px">${mine[opt.city].city ? '' : `<button data-do="again" data-v="${esc(opt.city)}">${tr('Import this map again')}</button>`}<button data-do="dropmap" data-v="${esc(opt.city)}">${tr('Remove this map')}</button></div>${view.free?.length ? `<p class="soft">${tr('Click a grey zone round the map to add it with all its streets.')}${level.zoned?.have.length > 1 ? '' : ' ' + tr('That way a map can grow to about 12 km across.')}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">${tr('Remove the zone added last')}</button>` : ''}` : ''}<h2>${tr('Where it jams now')}</h2><ul class="list" id="jams"></ul>
+  return `${tabsHtml()}<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? tr('Import a map, or manage my maps') : tr('Import my own map')}</button>${mine[opt.city] ? `<div class="${mine[opt.city].city ? '' : 'pair'}" style="margin-bottom:14px">${mine[opt.city].city ? '' : `<button data-do="again" data-v="${esc(opt.city)}">${tr('Import this map again')}</button>`}<button data-do="dropmap" data-v="${esc(opt.city)}">${tr('Remove this map')}</button></div>${view.free?.length ? `<p class="soft">${tr('Click a grey zone round the map to add it, with all its streets or only its larger roads. With fewer roads the map can grow further.')}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">${tr('Remove the zone added last')}</button>` : ''}` : ''}<h2>${tr('Where it jams now')}</h2><ul class="list" id="jams"></ul>
   <p class="soft" style="margin-top:10px">${tr('Click any junction or street on the map to change it.')}</p>
   <h3>${tr('New roads')}</h3><p class="soft">${tr('Draw a local road, a link to a car park or a highway, straight or curved.')}</p><button class="full" data-do="newroad">${tr('Draw a new road')}</button>
   ${timeHtml()}
@@ -442,7 +523,7 @@ function penHtml() {
 }
 const counts = new Map();
 function countOf(i) {                            // vehicles an hour in this area, with and without its settings
-  const all = plan.areas, key = JSON.stringify([opt.city, opt.time, dayNow() && hourNow(), plan.days, plan.kinds, opt.volume, plan.edges, all, i]); if (counts.has(key)) return counts.get(key);
+  const all = plan.areas, key = JSON.stringify([opt.city, opt.time, dayNow() && hourNow(), rangeNow(), plan.days, plan.kinds, opt.volume, plan.edges, all, i]); if (counts.has(key)) return counts.get(key);
   const flat = all.map((a, k) => k === i ? {...a, out: 1, in: 1} : a), r = {now: T.countArea(base, settings(), all[i], 24000), usual: T.countArea(base, {...settings(), areas: flat}, flat[i], 24000)};
   if (counts.size > 40) counts.clear(); counts.set(key, r); return r;
 }
@@ -462,7 +543,7 @@ function setEdge(E, way, v) {                    // way: 'in' or 'out'. v: 1 is 
 const nearStep = v => STEPS.reduce((b, x, k) => Math.abs(x - v) < Math.abs(STEPS[b] - v) ? k : b, 0);
 const anHour = v => v < 1 ? tr('none') : v < 10 ? tr('under 10') : tr('about {0}', Math.round(v / 10) * 10);
 function edgeCount(E) {                          // vehicles an hour there, with and without its settings
-  const e = edgeSet(E), key = JSON.stringify(['edge', opt.city, opt.time, dayNow() && hourNow(), plan.days, plan.kinds, opt.volume, plan.areas, plan.edges, E.at]); if (counts.has(key)) return counts.get(key);
+  const e = edgeSet(E), key = JSON.stringify(['edge', opt.city, opt.time, dayNow() && hourNow(), rangeNow(), plan.days, plan.kinds, opt.volume, plan.areas, plan.edges, E.at]); if (counts.has(key)) return counts.get(key);
   const now = T.countEdge(base, settings(), E, 16000), r = {now, usual: e.in === 1 && e.out === 1 ? now : T.countEdge(base, {...settings(), edges: (plan.edges || []).filter(x => x !== e)}, E, 16000)};
   if (counts.size > 40) counts.clear(); counts.set(key, r); return r;
 }
@@ -856,6 +937,7 @@ panel.addEventListener('change', ev => {
   if (t.id === 'dye') { opt.dye = t.checked; saveOpt(); }
   if (t.id === 'file' && t.files[0]) takeFiles(t.files);
   if (['side', 'span', 'detail'].includes(t.id)) { want[t.id] = t.value; want.link = null; render(); }
+  if (t.id === 'zoneroads') { const J = want.join; J.roads = t.value; for (const k of [...J.got.keys()]) if (!J.z.have.some(x => x.join() === k)) J.got.delete(k); render(); }      // a file with other roads does not fit any more
   if (t.id === 'accidents') { opt.accidents = t.value; saveOpt(); }
   dayChange(t);
   if (t.id === 'size') edit(p => control(p, n, 'ring', {ring: {...ringOf(p, n), r: +t.value}}));
@@ -1444,17 +1526,22 @@ async function again(key) {
   cities[key] = m; if (m.zoned?.have.length > 1) { if (key !== opt.city) await open(key); return addZones(m.zoned.have); }
   showImport();
   const s = m.size, span = m.span || Math.max(s[2] - s[0], s[3] - s[1]), near = SPANS.find(x => Math.abs(x[0] - span) < x[0] * .03);
-  want = {...want, again: key, where: m.at ? m.at.join(', ') : '', mapname: mine[key].name, side: m.drive_side, span: String(near ? near[0] : Math.round(span / 100) * 100), detail: mine[key].detail || (m.big && !m.roads.some(r => /^(residential|living_street|unclassified)$/.test(r.cls)) ? 'main' : 'all')};
+  want = {...want, again: key, where: m.at ? m.at.join(', ') : '', mapname: mine[key].name, side: m.drive_side, span: String(near ? near[0] : Math.round(span / 100) * 100), detail: T.detailOf(m)};
   if (want.where) await getMap(); else render();
 }
-const SPANS = [[600], [1000], [1400], [3000], [5000], [10000]];      // sizes of a map to import, in metres
+const SPANS = [[600], [1000], [1400], [3000], [5000], [10000], [20000], [40000]];      // sizes of a map to import, in metres
+// The choice of roads, for a new map this wide or for a zone. ROADS: what each choice means.
+const roadsPick = (id, list, now) => `<div class="row" style="display:block"><label for="${id}" style="display:block;margin-bottom:4px">${tr('Roads')}</label>${pickOne(id, list.map(k => [k, tr(T.DETAIL[k].label)]), now, 'style="width:100%;max-width:none"')}</div><p class="soft">${tr(ROADS[now])}</p>`;
+const ROADS = {all: later('Every street that cars may use.'), main: later('Leaves out residential and other local streets.'), large: later('Leaves out local streets and small through roads. What stays are highways and the roads that link districts and towns.'), top: later('Keeps only motorways, expressways and the most important main roads, for traffic between towns and round a city.')};
+const fits = span => Object.keys(T.DETAIL).filter(k => span <= T.DETAIL[k].max);
 function importHtml() {
   const L = want.link, sizes = (SPANS.some(x => x[0] === +want.span) ? SPANS : [[+want.span], ...SPANS]).map(([m]) => [m, m < 1000 ? tr('{0} m across', m) : tr('{0} km across', dec(m / 1000, m % 1000 ? 1 : 0))]);
   return `<button class="back" data-do="back">${tr('Back')}</button>${Object.keys(mine).length && !want.again ? `<h2>${tr('My maps')}</h2><ul class="list">${Object.entries(mine).map(([k, m]) => `<li><button class="full" style="text-align:left" data-do="openmap" data-v="${esc(k)}"><b>${esc(named(m.name))}</b></button><div class="${m.city ? '' : 'pair'}" style="margin:6px 0 14px">${m.city ? '' : `<button data-do="again" data-v="${esc(k)}" aria-label="${tr('Import {0} again', esc(named(m.name)))}">${tr('Import again')}</button>`}<button data-do="dropmap" data-v="${esc(k)}" aria-label="${tr('Remove {0}', esc(named(m.name)))}">${tr('Remove')}</button></div></li>`).join('')}</ul>` : ''}<h2>${want.again ? tr('Import {0} again', esc(named(mine[want.again].name))) : tr('Import my own map')}</h2>${want.again ? '<p>' + tr('The place, size and name are filled in. The fresh map takes the place of the saved one, and your changes and areas move over to it. Until then the saved map stays as it is.') + '</p>' : ''}
   <h3>${tr('1. Choose the place')}</h3><p>${tr('Find it on <a href="https://www.openstreetmap.org" target="_blank" rel="noopener">openstreetmap.org</a> or Google Maps, with the spot you want in the middle. Copy the address from the browser and paste it here. Coordinates work too.')}</p>
   <label for="where" class="soft">${tr('Map address or coordinates')}</label><input class="text" id="where" value="${esc(want.where)}" placeholder="52.2297, 21.0122" autocomplete="off">
   <div class="row" style="margin-top:10px"><label for="span">${tr('Size')}</label>${pickOne('span', sizes, want.span)}</div>
-  ${!want.again ? `<p class="soft">${+want.span > 5000 ? tr('For local streets on a map this big, start with 3 km and then add the zones around it one by one: they show in grey round the finished map.') : tr('You can add the zones around it one by one: they show in grey round the finished map.')}</p>` : ''}${+want.span > 1400 ? `<div class="row"><label for="detail">${tr('Streets')}</label>${+want.span > 5000 ? '<span>' + tr('Main streets only') + '</span>' : pickOne('detail', [['all', tr('All streets')], ['main', tr('Main streets only')]], want.detail)}</div><p class="soft">${tr('Maps from 3 km show what the land is used for instead of single buildings.')}</p>` : ''}
+  ${roadsPick('detail', fits(+want.span), T.detailFor(+want.span, want.detail))}${+want.span > 6500 ? `<p class="soft">${tr('The larger the map, the fewer kinds of road it can hold. You can draw a missing road yourself afterwards.')}</p>` : ''}
+  ${!want.again && +want.span < 40000 ? `<p class="soft">${tr('You can add the zones around the map one by one afterwards, and choose the roads for each. They show in grey round the finished map.')}</p>` : ''}${+want.span > 1400 ? `<p class="soft">${tr('Maps from 3 km show what the land is used for instead of single buildings.')}</p>` : ''}
   <div class="row"><label for="side">${tr('Drive on the')}</label>${pickOne('side', [['auto', tr('Side used there')], ['left', tr('Left')], ['right', tr('Right')]], want.side)}</div>
   <label for="mapname" class="soft">${tr('Name, if you like')}</label><input class="text" id="mapname" value="${esc(want.mapname)}" maxlength="40" autocomplete="off">
   <p style="margin-top:12px"><button class="main" data-do="fetchmap">${tr('Get this map')}</button></p>
@@ -1471,15 +1558,19 @@ function findPlace(text) {
   const lat = +m[1], lon = +m[2];
   return Math.abs(lat) < 84 && Math.abs(lon) <= 180 ? [lat, lon] : null;
 }
-// A big map asks only for streets, land use, water, parks and bus lines. The full map would be hundreds of megabytes.
-function bigMap(p, dx, dy, span = +want.span) {
-  const main = span > 5200 || want.detail === 'main', box = [p[0] - dy, p[1] - dx, p[0] + dy, p[1] + dx].map(v => v.toFixed(5)).join(',');
-  const streets = 'motorway|trunk|primary|secondary|tertiary' + (main ? '' : '|unclassified|residential|living_street');
-  return `[out:xml][timeout:90][bbox:${box}];way[highway~"^(${streets})(_link)?$"]->.r;.r out body;node(w.r);out body;(way[landuse~"^(residential|commercial|retail|industrial|cemetery|forest)$"];way[leisure=park];way[natural~"^(water|wood)$"];rel[type=multipolygon][natural=water];rel[type=multipolygon][leisure=park];way[waterway=river];way[amenity~"^(hospital|clinic|school|college|university)$"];way[shop~"^(supermarket|mall|department_store|doityourself)$"];)->.a;.a out body;way(r.a)->.b;.b out body;(node(w.a);node(w.b););out skel;node[place~"^(suburb|quarter|neighbourhood|town|village|city)$"];out body;node[amenity~"^(${'fast_food|restaurant|pub|bar|hospital|clinic|doctors|school|college|university' + (main ? '' : '|cafe|food_court|nightclub|kindergarten|marketplace|pharmacy')})$"];out body;node[shop~"^(supermarket|mall|department_store|doityourself${main ? '' : '|convenience|clothes|bakery|furniture|electronics|hardware|hairdresser|butcher|garden_centre'})$"];out body;rel[type=route][route=bus]->.l;.l out body;node(r.l);out skel;`;
+// A big map asks only for streets, land use, water, parks and bus lines. The full map would be hundreds of megabytes. Very wide ones leave
+// out small pieces of land, bus lines and small places too.
+function bigMap(p, dx, dy, span, detail) {
+  const kinds = T.DETAIL[detail].keep, local = kinds > 5, wide = span > 12000, box = [p[0] - dy, p[1] - dx, p[0] + dy, p[1] + dx].map(v => v.toFixed(5)).join(','), long = wide ? `(if:length()>${span > 25000 ? 2500 : 1200})` : '';
+  const streets = T.DRIVE.slice(0, kinds).join('|'), ground = wide ? '' : 'rel[type=multipolygon][natural=water];rel[type=multipolygon][leisure=park];';
+  return `[out:xml][timeout:90][bbox:${box}];way[highway~"^(${streets})(_link)?$"]->.r;.r out body;node(w.r);out body;(way[landuse~"^(residential|commercial|retail|industrial|cemetery|forest)$"]${long};way[leisure=park]${long};way[natural~"^(water|wood)$"]${long};${ground}way[waterway=river];way[amenity~"^(hospital|${wide ? '' : 'clinic|school|'}college|university)$"];way[shop~"^(supermarket|mall|department_store|doityourself)$"];)->.a;.a out body;way(r.a)->.b;.b out body;(node(w.a);node(w.b););out skel;node[place~"^(suburb|quarter|neighbourhood|town|village|city)$"];out body;`
+    + (wide ? 'node[amenity~"^(hospital|college|university)$"];out body;'
+      : `node[amenity~"^(${'fast_food|restaurant|pub|bar|hospital|clinic|doctors|school|college|university' + (local ? '|cafe|food_court|nightclub|kindergarten|marketplace|pharmacy' : '')})$"];out body;node[shop~"^(supermarket|mall|department_store|doityourself${local ? '|convenience|clothes|bakery|furniture|electronics|hardware|hairdresser|butcher|garden_centre' : ''})$"];out body;rel[type=route][route=bus]->.l;.l out body;node(r.l);out skel;`);
 }
-function linksFor(p, span, high = span) {       // where to get the map of a square around p, or of a part that is not as high as it is wide
-  const dy = high / 2 / 110574, dx = span / 2 / (111320 * Math.cos(p[0] * Math.PI / 180));
-  return Math.max(span, high) > 1450 ? ['overpass-api.de', 'overpass.kumi.systems'].map(s => `https://${s}/api/interpreter?data=${encodeURIComponent(bigMap(p, dx, dy, Math.max(span, high)))}`)
+// Where to get the map of a square around p, or of a part that is not as high as it is wide, with the roads that were asked for.
+function linksFor(p, span, high = span, detail = want.detail) {
+  const dy = high / 2 / 110574, dx = span / 2 / (111320 * Math.cos(p[0] * Math.PI / 180)), most = Math.max(span, high);
+  return most > 1450 ? ['overpass-api.de', 'overpass.kumi.systems'].map(s => `https://${s}/api/interpreter?data=${encodeURIComponent(bigMap(p, dx, dy, most, T.detailOr(detail)))}`)
     : [`https://api.openstreetmap.org/api/0.6/map?bbox=${[p[1] - dx, p[0] - dy, p[1] + dx, p[0] + dy].map(v => v.toFixed(5)).join(',')}`];
 }
 // Gets a map file straight from OpenStreetMap. Gives null where the page may not do that or no server answers.
@@ -1510,7 +1601,7 @@ async function download(links, title, plain) {
 async function getMap() {
   const p = findPlace(want.where);
   if (!p) return toast(want.where.trim() ? tr('No place found in that text. Zoom in on the map first, then copy the whole address.') : tr('Paste a map address or coordinates first.'));
-  const links = linksFor(p, +want.span);
+  want.detail = T.detailFor(+want.span, want.detail); const links = linksFor(p, +want.span);
   try {
     const text = await download(links, tr('Getting the map'), links[1] ? tr('Asking OpenStreetMap for the streets. This can take a minute or two.') : tr('Asking OpenStreetMap for the streets. This can take ten seconds.'));
     if (text !== null) return await takeMap(text);
@@ -1518,13 +1609,16 @@ async function getMap() {
   want.link = links; render(); $('ways').scrollIntoView({block: 'center'});     // blocked here: the person's browser downloads it
 }
 // ---- growing a map: zones of the same size, side by side ----
-const ROOM = 150e6;                              // square metres: about 16 zones of 3 km
-function growth() {                              // the zones of the open map, or null when it can't grow
+const ROOM = 150e6;                              // square metres with all streets: about 16 zones of 3 km. Zones with fewer roads take less, see DETAIL in import.js
+const filled = (size, roads) => roads.reduce((s, d) => s + size ** 2 * T.DETAIL[d].cost, 0);
+// Which roads one more zone could have without the map getting too heavy.
+const zoneChoices = z => Object.keys(T.DETAIL).filter(d => z.size <= T.DETAIL[d].max && filled(z.size, [...z.roads, d]) <= ROOM);
+// The zones of the open map, or null when it can't grow. roads: the detail of every zone. more: is there room for another?
+function growth() {
   if (!mine[opt.city] || mine[opt.city].city || !level.at) return null;
-  if (level.zoned) return {...level.zoned, ready: !!mine[opt.city].raw, more: (level.zoned.have.length + 1) * level.zoned.size ** 2 <= ROOM};
-  const s = level.size, w = s[2] - s[0], h = s[3] - s[1];
-  if (w > 5200 || Math.abs(w - h) > w * .03 || mine[opt.city].detail === 'main' || level.big && !level.roads.some(r => /^(residential|living_street|unclassified)$/.test(r.cls))) return null;
-  return {at: level.at, size: Math.round(w / 10) * 10, have: [[0, 0]], ready: false, more: true};
+  const roads = T.zoneDetails(level), s = level.size, w = s[2] - s[0], h = s[3] - s[1]; if (!level.zoned && Math.abs(w - h) > w * .03) return null;
+  const z = level.zoned ? {...level.zoned, roads, ready: !!mine[opt.city].raw} : {at: level.at, size: Math.round(w / 10) * 10, have: [[0, 0]], roads, ready: false};
+  return {...z, more: zoneChoices(z).length > 0};
 }
 // Middle of a zone as [latitude, longitude]. Zones are [column, row], counted from the first one; rows go south.
 const zoneMid = (z, [i, j]) => [z.at[0] - j * z.size / 110574, z.at[1] + i * z.size / (111320 * Math.cos(z.at[0] * Math.PI / 180))];
@@ -1538,17 +1632,21 @@ const same2 = (a, b) => a[0] === b[0] && a[1] === b[1];
 const rawKey = (key, q) => `raw:${key}:${q[0]},${q[1]}`;
 const SIDE = [[later('north-west'), later('north'), later('north-east')], [later('west'), later('the middle'), later('east')], [later('south-west'), later('south'), later('south-east')]];
 const sideOf = ([i, j]) => tr(SIDE[Math.sign(j) + 1][Math.sign(i) + 1]), stepsTo = q => Math.max(Math.abs(q[0]), Math.abs(q[1]));      // stepsTo: how many zones away
+// The roads a new zone starts with: the same as the zone added last, or the nearest to that with room left.
+function zoneRoads(z) { const can = zoneChoices(z), all = Object.keys(T.DETAIL), k = all.indexOf(z.roads.at(-1)); return can.find(d => all.indexOf(d) >= k) || can.at(-1) || 'top'; }
+// Where to get the file of zone q: a zone of the map keeps its roads, a new one gets those that were chosen.
+const zoneLinks = (J, q) => linksFor(zoneMid(J.z, q), J.z.size, J.z.size, J.z.roads[J.z.have.findIndex(x => same2(x, q))] || J.roads);
 async function addZones(list) {                  // list: which zones to fetch; without packed files of the old ones, those too
   if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
   const z = growth(), all = [...(z.ready ? [] : z.have), ...list].filter((q, k, a) => a.findIndex(x => same2(x, q)) === k);
-  want = {...want, again: null, link: null, detail: 'all', join: {key: opt.city, z, list: all, got: new Map()}}; sel = null; joins = null; hover = null; screen = 'zone'; panel.scrollTop = 0; render();
-  await getZones();
+  want = {...want, again: null, link: null, join: {key: opt.city, z, list: all, got: new Map(), roads: zoneRoads(z)}}; sel = null; joins = null; hover = null; screen = 'zone'; panel.scrollTop = 0; render();
+  if (all.every(q => z.have.some(x => same2(x, q)))) await getZones();      // for a new zone the person chooses the roads first
 }
 async function getZones() {                      // where the page may fetch by itself, nothing is left to do
   const J = want.join, todo = J.list.filter(q => !J.got.has(q.join())), many = todo.length > 1, in_ = []; J.note = '';
   for (const q of todo) {
     let text = null;
-    try { text = await download(linksFor(zoneMid(J.z, q), J.z.size), tr('Getting the zone'), many ? tr('Asking OpenStreetMap for the streets, file {0} of {1}. This can take a minute or two.', in_.length + 1, todo.length) : tr('Asking OpenStreetMap for the streets. This can take a minute or two.')); }
+    try { text = await download(zoneLinks(J, q), tr('Getting the zone'), many ? tr('Asking OpenStreetMap for the streets, file {0} of {1}. This can take a minute or two.', in_.length + 1, todo.length) : tr('Asking OpenStreetMap for the streets. This can take a minute or two.')); }
     catch (e) { J.note = e.message; J.bad = true; render(); return; }
     if (text === null) { if (HOME) { J.note = tr('The map servers are too busy right now. Wait a minute and press Try again.'); J.bad = true; } break; }
     in_.push(text); J.got.set(q.join(), text);
@@ -1560,10 +1658,11 @@ function zoneHtml() {
   const J = want.join, name = esc(mine[J.key].name), many = J.list.length > 1, km = J.z.size < 1000 ? J.z.size + ' m' : dec(J.z.size / 1000, J.z.size % 1000 ? 1 : 0) + ' km', old = q => J.z.have.some(x => same2(x, q));
   const fresh = J.list.every(old), to = J.list.find(q => !old(q)), whose = J.z.have.length > 1 ? tr('the first zone of {0}', name) : name;
   return `<button class="back" data-do="back">${tr('Back')}</button><h2>${fresh ? tr('Import {0} again', name) : tr('Import surrounding zone')}</h2>
-  <p>${fresh ? tr('This map has {0} {0|zone|zones}. Download the ones you want to refresh. Your changes stay.', J.list.length) : stepsTo(to) > 1 ? tr('This adds {0} with all its streets, {1} {1|zone|zones} to the {2} of {3}. Your changes stay.', km, stepsTo(to), sideOf(to), whose) : tr('This adds {0} with all its streets to the {1} of {2}. Your changes stay.', km, sideOf(to), whose)}</p>
+  <p>${fresh ? tr('This map has {0} {0|zone|zones}. Download the ones you want to refresh. Your changes stay.', J.list.length) : stepsTo(to) > 1 ? tr('This adds {0}, {1} {1|zone|zones} to the {2} of {3}. Your changes stay.', km, stepsTo(to), sideOf(to), whose) : tr('This adds {0} to the {1} of {2}. Your changes stay.', km, sideOf(to), whose)}</p>
   ${J.note ? `<p class="note${J.bad ? ' bad' : ''}" id="zoneNote" role="status">${esc(J.note)}</p>` : ''}
   ${!J.z.ready && !fresh ? '<p>' + tr('Your saved map is from before zones could be added, so this first time its own file is needed as well.') + '</p>' : ''}
-  ${HOME ? '<p><button class="main" data-do="getzones">' + tr('Try again') + '</button></p><p class="soft">' + tr('Or do it by hand:') + '</p>' : ''}<h3>${many ? tr('1. Download the map files') : tr('1. Download the map file')}</h3>${J.list.map(q => { const L = linksFor(zoneMid(J.z, q), J.z.size), got = J.got.has(q.join()), label = old(q) ? (same2(q, [0, 0]) ? (fresh ? tr('The first zone') : tr('The map you have')) : stepsTo(q) > 1 ? tr('Zone: {0}, {1} {1|zone|zones} away', sideOf(q), stepsTo(q)) : tr('Zone: {0}', sideOf(q))) : tr('The new zone'); return `<div style="margin-bottom:12px">${many ? `<b>${label}</b>` : ''}${got ? '<p class="better">' + tr('This file is in.') + '</p>' : `<a class="main link" href="${esc(L[0])}" target="_blank" rel="noopener">${many ? tr('Download: {0}', label) : tr('Download the map file')}</a>${L[1] ? `<p class="soft" style="margin-top:4px">${tr('Server too busy? <a href="{0}" target="_blank" rel="noopener">Use the second server</a>.', esc(L[1]))}</p>` : ''}`}</div>`; }).join('')}
+  ${fresh ? '' : roadsPick('zoneroads', zoneChoices(J.z), J.roads)}
+  ${HOME ? '<p><button class="main" data-do="getzones">' + (J.bad ? tr('Try again') : many ? tr('Get these zones') : tr('Get this zone')) + '</button></p><p class="soft">' + tr('Or do it by hand:') + '</p>' : ''}<h3>${many ? tr('1. Download the map files') : tr('1. Download the map file')}</h3>${J.list.map(q => { const L = zoneLinks(J, q), got = J.got.has(q.join()), label = old(q) ? (same2(q, [0, 0]) ? (fresh ? tr('The first zone') : tr('The map you have')) : stepsTo(q) > 1 ? tr('Zone: {0}, {1} {1|zone|zones} away', sideOf(q), stepsTo(q)) : tr('Zone: {0}', sideOf(q))) : tr('The new zone'); return `<div style="margin-bottom:12px">${many ? `<b>${label}</b>` : ''}${got ? '<p class="better">' + tr('This file is in.') + '</p>' : `<a class="main link" href="${esc(L[0])}" target="_blank" rel="noopener">${many ? tr('Download: {0}', label) : tr('Download the map file')}</a>${L[1] ? `<p class="soft" style="margin-top:4px">${tr('Server too busy? <a href="{0}" target="_blank" rel="noopener">Use the second server</a>.', esc(L[1]))}</p>` : ''}`}</div>`; }).join('')}
   ${J.z.size > 1450 ? '<p class="soft">' + tr('A new tab can stay empty for a minute or two while the server collects the streets. The file name can start with “interpreter” or “application”. That is fine.') + '</p>' : ''}
   <h3>${many ? tr('2. Add the files here') : tr('2. Add the file here')}</h3><label id="drop" for="file"><b>${many ? tr('Choose the map files') : tr('Choose the map file')}</b><span class="soft">${many ? tr('or drop them anywhere on this page') : tr('or drop it anywhere on this page')}</span><input type="file" id="file" multiple></label>
   <p class="soft" style="margin-top:8px">${tr('The page works out which zone a file belongs to, so you can add several at once.')}</p>`;
@@ -1583,20 +1682,20 @@ async function takeZones(texts) {
     }
     const own = J.got.get('0,0');                 // a map from before zones: keep its own file right away, so that it is never asked for twice
     if (own && !mine[key].raw && z.have.length === 1) {
-      const m = cities[key] || await vault('get', key); m.zoned = {at: z.at, size: z.size, have: [[0, 0]]}; if (key === opt.city) map.zoned = level.zoned = m.zoned;
+      const m = cities[key] || await vault('get', key); m.zoned = {at: z.at, size: z.size, have: [[0, 0]], roads: z.roads}; if (key === opt.city) map.zoned = level.zoned = m.zoned;
       try { await vault('put', rawKey(key, [0, 0]), await T.pack(own)); await vault('put', key, m); mine[key].raw = true; z.ready = true; store.set('ctl-maps', mine); } catch { m.zoned = undefined; if (key === opt.city) map.zoned = level.zoned = undefined; }
     }
     // keep what touches the map
-    const have = z.have.map(q => q.slice()), left = [...J.got.keys()].map(k => k.split(',').map(Number)).filter(q => !have.some(x => same2(x, q)));
+    const have = z.have.map(q => q.slice()), roads = () => have.map((q, k) => z.roads[k] || J.roads), left = [...J.got.keys()].map(k => k.split(',').map(Number)).filter(q => !have.some(x => same2(x, q)));
     for (let k = 0; k < left.length;) { const q = left[k]; if (have.some(x => Math.abs(x[0] - q[0]) < 2 && Math.abs(x[1] - q[1]) < 2)) { have.push(q); left.splice(k, 1); k = 0; } else k++; }
     for (const q of left) { J.got.delete(q.join()); wrong.push(tr('That zone does not touch your map. Add the zone in between first.')); }
-    if (have.length * z.size ** 2 > ROOM) { for (const q of have.slice(z.have.length)) J.got.delete(q.join()); throw new Error(tr('That is too much for one map.')); }
+    if (have.length > z.have.length && filled(z.size, roads()) > ROOM) { for (const q of have.slice(z.have.length)) J.got.delete(q.join()); throw new Error(tr('That is too much for one map.')); }
     if (!J.got.size) throw new Error(wrong[0]);
     const files = []; let missing = false;
     for (const q of have) { const t = J.got.get(q.join()) || (mine[key].raw ? await vault('get', rawKey(key, q)) : null); if (!t) missing = true; files.push(t); }
     if (missing) return say((wrong[0] ? wrong[0] + ' ' : '') + tr('The new zone’s file is in, but it can’t show yet. Your map’s own file is still needed: use the download button below and add that file too.'), true);
     if (have.length === z.have.length && J.list.some(q => !J.got.has(q.join()) && !have.some(x => same2(x, q)))) return say((wrong[0] ? wrong[0] + ' ' : '') + tr('That was the file of the map you have. The file of the new zone is still needed.'), true);
-    await rebuild(key, {at: z.at, size: z.size, have}, files, J.got, show);
+    await rebuild(key, {at: z.at, size: z.size, have, roads: roads()}, files, J.got, show);
     const n = have.length - z.have.length; toast((n > 1 ? tr('{0} {0|zone is|zones are} joined to your map.', n) : n ? tr('The zone is joined to your map.') : tr('Your map is up to date.')) + (rebuild.lost ? ' ' + tr('{0} of your changes no longer {0|fits and was|fit and were} left out.', rebuild.lost) : '') + (wrong.length ? ' ' + wrong[0] : ''));
   } catch (e) { say(said(e.message) || tr('That map could not be read.'), true); }
 }
@@ -1604,11 +1703,11 @@ async function takeZones(texts) {
 async function rebuild(key, zones, files, got, show) {
   await show(tr('Reading streets and junctions.'), .05);
   const old = cities[key] || await vault('get', key), was = key === opt.city ? plan : store.get('ctl-plan-' + key), cam = {...view.cam};
-  const map = await build(files, {side: old.drive_side, name: mine[key].name, detail: 'all', zones, per: old.big && old.flow / T.lanesKm(old)}, k => show(tr('Working out how much traffic these streets can take. A large map takes a minute or two.'), .2 + .8 * k));
+  const map = await build(files, {side: old.drive_side, name: mine[key].name, zones, per: old.big && old.flow / T.lanesKm(old)}, k => show(tr('Working out how much traffic these streets can take. A large map takes a minute or two.'), .2 + .8 * k));
   const moved = was ? carry(old, map, was) : null;
   try { for (const [k, t] of got) await vault('put', `raw:${key}:${k}`, await T.pack(t)); await vault('put', key, map); } catch { throw new Error(tr('This browser has no room for the bigger map, so the saved one was left as it is.')); }
   if (moved) store.set('ctl-plan-' + key, moved.plan); rebuild.lost = moved ? moved.all - moved.kept : 0;
-  cities[key] = map; mine[key] = {...mine[key], name: map.title, detail: 'all', raw: true}; store.set('ctl-maps', mine);
+  cities[key] = map; mine[key] = {...mine[key], name: map.title, detail: map.detail, raw: true}; store.set('ctl-maps', mine);
   busy = null; want = {...want, join: null}; await open(key); if (got.size) { view.cam = cam; view.cam.z = 0; view.clampCam(); }
 }
 async function dropZone() {                      // take the zone added last off again
@@ -1617,7 +1716,7 @@ async function dropZone() {                      // take the zone added last off
   const show = (t, v) => { busy = {title: tr('Removing the zone'), plain: t, value: v}; render(); return new Promise(r => setTimeout(r, 30)); };
   try {
     const files = []; for (const q of have) files.push(await vault('get', rawKey(key, q))); if (files.some(f => !f)) throw new Error(tr('The files of this map are missing. Import it again first.'));
-    await rebuild(key, {at: z.at, size: z.size, have}, files, new Map(), show); await vault('delete', rawKey(key, last)); toast(tr('The zone is removed.') + (rebuild.lost ? ' ' + tr('{0} of your changes {0|was|were} on it.', rebuild.lost) : ''));
+    await rebuild(key, {at: z.at, size: z.size, have, roads: T.zoneDetails(level).slice(0, -1)}, files, new Map(), show); await vault('delete', rawKey(key, last)); toast(tr('The zone is removed.') + (rebuild.lost ? ' ' + tr('{0} of your changes {0|was|were} on it.', rebuild.lost) : ''));
   } catch (e) { busy = null; want.join = null; render(); toast(e.message); }
 }
 // ---- taking maps and changes to another browser ----
@@ -1663,7 +1762,7 @@ async function loadMaps(text) {
       }
       const files = m.files && typeof m.files === 'object' ? m.files : {}, have = l.zoned?.have || []; let raw = have.length > 0;
       for (const q of have) { const f = files[q.join()]; if (Array.isArray(f)) await vault('put', rawKey(key, q), await blob(f)); else raw = false; }
-      await vault('put', key, l); cities[key] = l; mine[key] = {name, detail: m.detail === 'main' ? 'main' : 'all', raw, ...(FILES.includes(m.city) ? {city: m.city} : {})}; store.set('ctl-maps', mine); if (m.plan) store.set('ctl-plan-' + key, m.plan); n++; last = key;
+      await vault('put', key, l); cities[key] = l; mine[key] = {name, detail: T.detailOr(m.detail), raw, ...(FILES.includes(m.city) ? {city: m.city} : {})}; store.set('ctl-maps', mine); if (m.plan) store.set('ctl-plan-' + key, m.plan); n++; last = key;
     }
     let held = 0; for (const c of FILES) if (changed(d.plans?.[c])) { if (changed(store.get('ctl-plan-' + c))) { held++; continue; } store.set('ctl-plan-' + c, d.plans[c]); plans++; last = last || c; }      // never over changes that are here
     busy = null; listMaps(); if (last) await open(last); else render();
@@ -1674,10 +1773,11 @@ async function loadMaps(text) {
 async function takeFiles(list) {
   const F = [...list];
   for (const f of F) if ((await f.slice(0, MARK.length).text()) === MARK) return loadMaps(await f.text());
+  for (const f of F) if (/^\s*\{\s*"city-traffic-day"/.test(await f.slice(0, 200).text())) return loadDay(await f.text());
   if (!want.join || screen !== 'zone') {          // a zone next to the open map joins it, wherever the file is added
     want.join = null; const z = !busy && !want.again && growth(), L = z && F.every(f => f.size < 2.5e8) ? await Promise.all(F.map(async f => zoneOf(z, T.boxOf(await f.slice(0, 5000).text())))) : [];
     if (!L.length || !L.every(q => q && !z.have.some(x => same2(x, q)))) return takeFile(F[0]);
-    want = {...want, join: {key: opt.city, z, list: [...(z.ready ? [] : z.have), ...L], got: new Map()}}; screen = 'zone';
+    want = {...want, join: {key: opt.city, z, list: [...(z.ready ? [] : z.have), ...L], got: new Map(), roads: zoneRoads(z)}}; screen = 'zone';
   }
   if (F.some(f => f.size > 2.5e8 || /\.(pbf|zip|gz|bz2)$/i.test(f.name))) return toast(tr('Use the plain .osm files from the download buttons.'));
   await takeZones(await Promise.all(F.map(f => f.text())));
@@ -1705,7 +1805,7 @@ async function takeMap(text) {
   const show = (t, v) => { busy = {title: tr('Building your map'), plain: t, value: v}; screen = want.join ? 'zone' : 'import'; render(); return new Promise(r => setTimeout(r, 30)); };
   try {
     await show(tr('Reading streets, junctions and buildings.'), .05);
-    const old = want.again, before = old && cities[old], key = old || 'my-' + Date.now().toString(36), map = await build(text, {side: want.side, name: want.mapname.trim()}, k => show(tr('Working out how much traffic these streets can take.'), .2 + .8 * k));
+    const old = want.again, before = old && cities[old], key = old || 'my-' + Date.now().toString(36), map = await build(text, {side: want.side, name: want.mapname.trim(), detail: want.detail}, k => show(tr('Working out how much traffic these streets can take.'), .2 + .8 * k));
     if (before?.at && Math.hypot((map.at[0] - before.at[0]) * 110.574, (map.at[1] - before.at[1]) * 111.32 * Math.cos(map.at[0] * Math.PI / 180)) > (before.span || 1000) / 2000) throw new Error(tr('That file shows a different place, so the saved map was left as it is.'));
     let kept = true, moved = null;
     try { await vault('put', key, map); } catch { kept = false; }
@@ -1713,11 +1813,11 @@ async function takeMap(text) {
     if (old) { const was = key === opt.city ? plan : store.get('ctl-plan-' + key); if (was) { moved = carry(before, map, was); store.set('ctl-plan-' + key, moved.plan); } }
     cities[key] = map; let raw = false;
     const wide = map.size[2] - map.size[0], b = T.boxOf(text);
-    if (kept && b && wide < 5200 && Math.abs(wide - map.size[3] + map.size[1]) < wide * .03 && want.detail !== 'main') {        // it can grow later
-      map.zoned = {at: [(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], size: Math.round(wide / 10) * 10, have: [[0, 0]]};
+    if (kept && b && Math.abs(wide - map.size[3] + map.size[1]) < wide * .03) {        // it can grow later
+      map.zoned = {at: [(b[1] + b[3]) / 2, (b[0] + b[2]) / 2], size: Math.round(wide / 10) * 10, have: [[0, 0]], roads: [map.detail]};
       try { await vault('put', rawKey(key, [0, 0]), await T.pack(text)); await vault('put', key, map); raw = true; } catch { delete map.zoned; }
     }
-    mine[key] = {name: map.title, detail: want.detail, raw}; if (!kept) mine[key].lost = true; saveList();
+    mine[key] = {name: map.title, detail: map.detail, raw}; if (!kept) mine[key].lost = true; saveList();
     busy = null; want = {...want, where: '', mapname: '', side: 'auto', link: null, again: null}; listMaps(); await open(key);
     const lost = moved ? moved.all - moved.kept : 0;
     toast(old ? tr('{0} is up to date.', map.title) + (lost ? ' ' + tr('{0} of your {1} street changes no longer {0|fits and was|fit and were} left out.', lost, moved.all) : moved && (moved.all || moved.plan.areas) ? ' ' + tr('Your changes are still there.') : '') : kept ? tr('{0} is ready. It is saved under My maps.', map.title) : tr('{0} is ready, but this browser would not save it. It is gone when you close the page.', map.title));
@@ -1748,7 +1848,7 @@ async function share() {
   if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
   const m = mine[opt.city], home = m ? m.city : opt.city, name = (m ? m.name : $('city').selectedOptions[0].dataset.en).replace(/ \(shared\)$/, ''), s = level.size, r = Math.round;
   if (!home && !level.at) return toast(tr('This map is too old for a link. Import it again first, then share it.'));
-  const where = home ? {city: home} : {map: {at: level.at, size: [r(s[2] - s[0]), r(s[3] - s[1])], side: level.drive_side, flow: level.flow, detail: m.detail === 'main' ? 'main' : 'all', ...(level.zoned?.have.length > 1 ? {zones: level.zoned} : {})}};
+  const where = home ? {city: home} : {map: {at: level.at, size: [r(s[2] - s[0]), r(s[3] - s[1])], side: level.drive_side, flow: level.flow, detail: T.detailOf(level), ...(level.zoned?.have.length > 1 ? {zones: level.zoned} : {})}};
   const turn = opt.city, text = await T.toLink({v: 1, name, ...where, plan, marks: T.marksOf(level, plan), set: {time: opt.time, volume: opt.volume, accidents: opt.accidents, pace: opt.pace}});
   if (busy || turn !== opt.city) return;
   shared = {name, own: !home, url: (HOME && location.protocol === 'https:' ? location.origin + location.pathname : SITE) + HASH + text};
@@ -1769,9 +1869,9 @@ function giftHtml() { return `<h2>${tr('A city was shared with you')}</h2><p cla
 // Checks what a link says about its map: numbers only, and no larger than the page can build itself.
 function giftMap(m) {
   const num = (v, a, b) => { if (!Number.isFinite(v) || v < a || v > b) throw new Error('bad map'); return v; }, at = q => [num(q?.[0], -84, 84), num(q?.[1], -180, 180)];
-  const z = m.zones, o = {at: at(m.at), size: [num(m.size?.[0], 100, 30000), num(m.size?.[1], 100, 30000)], side: m.side === 'left' ? 'left' : 'right', flow: num(m.flow, 50, 200000), detail: m.detail === 'main' ? 'main' : 'all'};
-  if (z) { o.zones = {at: at(z.at), size: num(z.size, 100, 5300), have: z.have.slice(0, 400).map(q => [num(q[0], -99, 99), num(q[1], -99, 99)].map(Math.round))}; if (!o.zones.have.length || (o.zones.have.length - 1) * o.zones.size ** 2 > ROOM) throw new Error('bad map'); }
-  else if (Math.max(...o.size) > 10600) throw new Error('bad map');
+  const z = m.zones, o = {at: at(m.at), size: [num(m.size?.[0], 100, 200000), num(m.size?.[1], 100, 200000)], side: m.side === 'left' ? 'left' : 'right', flow: num(m.flow, 50, 200000)}; o.detail = T.detailFor(Math.max(...o.size), m.detail);
+  if (z) { o.zones = {at: at(z.at), size: num(z.size, 100, T.DETAIL.top.max), have: z.have.slice(0, 400).map(q => [num(q[0], -99, 99), num(q[1], -99, 99)].map(Math.round))}; o.zones.roads = o.zones.have.map((q, k) => T.detailFor(o.zones.size, z.roads?.[k])); if (!o.zones.have.length || filled(o.zones.size, o.zones.roads.slice(1)) > ROOM) throw new Error('bad map'); }
+  else if (Math.max(...o.size) > T.DETAIL.top.max) throw new Error('bad map');
   return o;
 }
 // Opens a shared city as a map of its own, so that nothing the person has here is overwritten.
@@ -1788,17 +1888,17 @@ async function openShared(text) {
     if (M) {
       const Z = M.zones; want = {...want, again: null, join: null, link: null, detail: M.detail, span: String(Math.max(...M.size))};      // bigMap() reads the detail from there
       for (const q of Z ? Z.have : [[0, 0]]) {
-        const t = await download(Z ? linksFor(zoneMid(Z, q), Z.size) : linksFor(M.at, ...M.size), tr('Opening the shared city'), Z ? tr('Asking OpenStreetMap for the streets, file {0} of {1}. This can take a minute or two.', files.length + 1, Z.have.length) : Math.max(...M.size) > 1450 ? tr('Asking OpenStreetMap for the streets. This can take a minute or two.') : tr('Asking OpenStreetMap for the streets. This can take ten seconds.'));
+        const t = await download(Z ? linksFor(zoneMid(Z, q), Z.size, Z.size, Z.roads[files.length]) : linksFor(M.at, ...M.size), tr('Opening the shared city'), Z ? tr('Asking OpenStreetMap for the streets, file {0} of {1}. This can take a minute or two.', files.length + 1, Z.have.length) : Math.max(...M.size) > 1450 ? tr('Asking OpenStreetMap for the streets. This can take a minute or two.') : tr('Asking OpenStreetMap for the streets. This can take ten seconds.'));
         if (t === null) throw new Error(tr('The map servers do not answer right now. Wait a minute and try again.')); files.push(t);
       }
       await show(tr('Reading streets, junctions and buildings.'), .3);
-      map = await build(Z ? files : files[0], {side: M.side, name, flow: M.flow, ...(Z ? {detail: 'all', zones: Z} : M.detail === 'main' ? {detail: 'main'} : {})}, () => {});
+      map = await build(Z ? files : files[0], {side: M.side, name, flow: M.flow, detail: M.detail, ...(Z ? {zones: Z} : {})}, () => {});
     } else map = JSON.parse(await own(`data/${s.city}.json`));
     await show(tr('Putting the changes on the map.'), .8);
-    const Z = map.zoned || M && M.detail !== 'main' && M.size[0] < 5200 && Math.abs(M.size[0] - M.size[1]) < M.size[0] * .03 && {at: M.at, size: Math.round(M.size[0] / 10) * 10, have: [[0, 0]]};      // it can grow later
+    const Z = map.zoned || M && Math.abs(M.size[0] - M.size[1]) < M.size[0] * .03 && {at: M.at, size: Math.round(M.size[0] / 10) * 10, have: [[0, 0]], roads: [map.detail]};      // it can grow later
     if (Z) map.zoned = Z;                         // before whole(), which takes a copy
     const moved = T.carryPlan(T.mapOfMarks(s.marks || {}, M ? M.at : undefined), T.whole(map), s.plan); moved.plan.form = 2;
-    const key = 'my-' + Date.now().toString(36), info = {name: name + ' (shared)', detail: M ? M.detail : 'all', raw: false, from, ...(M ? {} : {city: s.city})};
+    const key = 'my-' + Date.now().toString(36), info = {name: name + ' (shared)', detail: M ? map.detail : 'all', raw: false, from, ...(M ? {} : {city: s.city})};
     try { if (Z) { for (let k = 0; k < files.length; k++) await vault('put', rawKey(key, Z.have[k]), await T.pack(files[k])); } await vault('put', key, map); info.raw = !!Z; } catch { info.lost = true; }
     cities[key] = map; mine[key] = info; saveList(); store.set('ctl-plan-' + key, moved.plan);
     const q = s.set || {}; if (Object.hasOwn(T.TIMES, q.time) || /^day:\w+$/.test(q.time)) opt.time = q.time; if (q.volume >= .4 && q.volume <= 2) opt.volume = q.volume; if (['off', 'rare', 'often'].includes(q.accidents)) opt.accidents = q.accidents; if ([5, 10, 15].includes(q.pace)) opt.pace = q.pace;

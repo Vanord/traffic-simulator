@@ -119,6 +119,19 @@ function hourOf(day, h) {
 // How busy the whole map is at each hour, compared with midday.
 const busyBy = day => Array.from({length: 24}, (_, h) => hourOf(day, h).busy);
 
+// A day may say itself how much traffic there is: amount: [[minute it starts, percent], ...], the first one at 0. Each lasts until the next one,
+// the last one until midnight. 100 is the map's traffic at midday. hours then only decides where people go, not how many there are.
+const MOST = 500, LONGEST = 96;                                 // the highest percentage and the most times of a day
+const amountAt = (A, minute) => { let v = A[0][1]; for (const [m, x] of A) if (m <= minute) v = x; return v; };
+// Puts a list of times in order: whole minutes, each once, from 0:00 on. Before the first time the last one still counts, as it runs on past midnight.
+// null when there is nothing usable in it.
+function tidyAmount(list) {
+  const by = new Map(); if (!Array.isArray(list)) return null;
+  for (const x of list) { if (!Array.isArray(x) || x[0] === null || x[1] === null) continue; const m = Math.round(+x[0]), v = +x[1]; if (m >= 0 && m < 1440 && isFinite(v)) by.set(m, Math.round(clamp(v, 0, MOST))); }
+  const A = [...by].sort((a, b) => a[0] - b[0]).slice(0, LONGEST); if (!A.length) return null;
+  if (A[0][0]) A.unshift([0, A.at(-1)[1]]); return A;
+}
+
 // Chance per second that something breaks down somewhere on the map.
 const ACCIDENTS = {off: 0, rare: 1 / 600, often: 1 / 150};
 
@@ -724,7 +737,8 @@ class Network {
     }
     this._into();
     // the same network lane by lane, for finding the way
-    this.states = 0; for (const l of this.links) { l.base = this.states; this.states += l.n; }
+    this.states = 0; this.owner = [];            // owner: the link that a state, which is one lane of one link, belongs to
+    for (const l of this.links) { l.base = this.states; this.states += l.n; for (let i = 0; i < l.n; i++) this.owner.push(l); }
     this.back = Array.from({length: this.states}, () => []);
     for (const l of this.links) for (const b of l.out) l.joins.get(b).forEach((to, i) => {
       if (!l.first?.[i]) { for (const j of to) this.back[b.base + j].push([l, i]); return; }
@@ -915,21 +929,23 @@ class Network {
   route(dest, now, lorry, pass, bus) {
     bus = bus || !this.anyOnly; const key = dest + (lorry ? 'L' : '') + (pass ? 'P' : '') + (bus ? '' : 'C'), old = this.routes.get(key);
     if (old && now - old.at < old.keep) return old;
-    const N = this.states, next = new Array(N).fill(undefined), cost = new Float64Array(N).fill(Infinity), heap = [];
-    const push = x => { heap.push(x); let i = heap.length - 1; while (i) { const p = i - 1 >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-    const pop = () => { const top = heap[0], x = heap.pop(); if (heap.length) { heap[0] = x; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= heap[i][0]) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c; } } return top; };
+    const N = this.states, next = new Array(N).fill(undefined), cost = new Float64Array(N).fill(Infinity);
+    // The heap is two plain lists, costs and states, because this search is where a large map spends most of its time.
+    const H = [], Q = []; let n = 0;
+    const push = (c, s) => { let i = n++; while (i) { const p = i - 1 >> 1; if (H[p] <= c) break; H[i] = H[p]; Q[i] = Q[p]; i = p; } H[i] = c; Q[i] = s; };
+    const drop = () => { const c = H[--n], s = Q[n]; let i = 0; for (;;) { let k = 2 * i + 1; if (k >= n) break; if (k + 1 < n && H[k + 1] < H[k]) k++; if (H[k] >= c) break; H[i] = H[k]; Q[i] = Q[k]; i = k; } if (n) { H[i] = c; Q[i] = s; } };
     const time = this.links.map(l => {
       let t = l.travel;
       for (const k of l.lanes) if (k.cars.length) t = Math.max(t, Math.min(now - k.cars[0].entered, 400));
       return t + (this.nodes[l.to].widen ? 0 : 2) + (lorry && l.noLorry ? 1e5 : 0) + (pass ? l.shun : 0);
     });
-    for (const e of this.ends(dest, bus)) for (let i = 0; i < e.n; i++) { const s = e.base + i; cost[s] = time[e.id]; next[s] = null; push([cost[s], s, e]); }
-    while (heap.length) {
-      const [c, s, l] = pop();
-      if (c > cost[s] || l.only && !bus) continue;
-      for (const [p, i, via] of this.back[s]) { let k = c + time[p.id]; if (via) for (const o of via) k += time[o.id]; const q = p.base + i; if (k < cost[q]) { cost[q] = k; next[q] = via ? via[0] : l; push([k, q, p]); } }
+    for (const e of this.ends(dest, bus)) for (let i = 0; i < e.n; i++) { const s = e.base + i; cost[s] = time[e.id]; next[s] = null; push(cost[s], s); }
+    while (n) {
+      const c = H[0], s = Q[0]; drop();
+      const l = this.owner[s]; if (c > cost[s] || l.only && !bus) continue;
+      for (const [p, i, via] of this.back[s]) { let k = c + time[p.id]; if (via) for (const o of via) k += time[o.id]; const q = p.base + i; if (k < cost[q]) { cost[q] = k; next[q] = via ? via[0] : l; push(k, q); } }
     }
-    const r = {at: now, next, cost, bus, keep: this.level.big ? 110 + this.routes.size * 37 % 90 : 30};   // big maps take turns, so that nothing hitches
+    const r = {at: now, next, cost, bus, keep: this.level.big ? (110 + this.routes.size * 37 % 90) * (this.level.span > 10500 ? 2.5 : 1) : 30};   // big maps take turns, so that nothing hitches. On huge ones trips are long and a jam matters later
     this.routes.set(key, r);
     return r;
   }
@@ -1082,7 +1098,9 @@ class Demand {
     if (this._day !== day || this._hour !== this.hour) { this._day = day; this._hour = this.hour; this._now = hourOf(day, this.hour); }
     return this._now;
   }
-  get rate() { return (this.base.level.flow || 3000) * this.now.busy * this.settings.volume; }    // vehicles per hour, before any area
+  // How much traffic there is now, compared with midday.
+  get busy() { const A = this.settings.day?.amount; return A ? amountAt(A, this.clock / 60) / 100 : this.now.busy; }
+  get rate() { return (this.base.level.flow || 3000) * this.busy * this.settings.volume; }    // vehicles per hour, before any area
   // The trips that start in the next dt seconds. most is the highest factor of any area or street at the edge: that many more trips are drawn, and one()
   // throws away the surplus elsewhere. That way areas raise traffic without changing the other trips.
   *trips(dt) {
@@ -1688,5 +1706,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {BUILD, extend, reseat, shape, project, WHY, KINDS, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {BUILD, extend, reseat, shape, project, WHY, KINDS, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);
