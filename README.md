@@ -43,6 +43,10 @@ Then open http://localhost:8000. Any static web host works too.
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) explains how the features work, how to add a city and how to run the tests.
 [CLAUDE.md](CLAUDE.md) is a short guide to the code for AI coding assistants, and a good start for people too.
 
+## Support
+
+The simulator is free. If you like it, you can [buy me a coffee](https://buymeacoffee.com/vanord).
+
 ## Licence
 
 The code is under the [MIT licence](LICENSE). The map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Overture Maps Foundation, under the Open Database License. See [DATA-LICENSE.md](DATA-LICENSE.md).
