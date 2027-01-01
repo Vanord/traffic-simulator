@@ -385,13 +385,15 @@ function addKind(area) {
   if (Object.keys(plan.kinds || {}).length >= 12) { render(); return toast(tr('A map can have 12 kinds of your own. Delete one first.')); }
   const key = newKey(plan.kinds, 'own'); const names = Object.values(plan.kinds || {}).map(k => k.name); let n = 1; while (names.includes('My place' + (n > 1 ? ' ' + n : ''))) n++;
   const H = Array.from({length: 24}, (_, h) => h > 8 && h < 17 ? 100 : 0);
-  dayRow = key; edit(p => { (p.kinds || (p.kinds = {}))[key] = {name: 'My place' + (n > 1 ? ' ' + n : ''), peak: 100, stay: 0, hours: H}; if (area !== undefined) setKind(p, area, key); });
+  dayRow = key; return edit(p => { (p.kinds || (p.kinds = {}))[key] = {name: 'My place' + (n > 1 ? ' ' + n : ''), peak: 100, stay: 0, hours: H}; if (area !== undefined) setKind(p, area, key); });
 }
 // Marks an area as a kind, and renames it unless the person gave it a name.
 function setKind(p, i, kind) {
   const a = p.areas[i], auto = ['Area', ...Object.values(T.KINDS).map(k => k.name), ...Object.values(p.kinds || {}).map(k => k.name)].includes(a.name.replace(/ \d+$/, '')) || p.kinds?.[a.kind]?.name === a.name;
   if (kind) a.kind = kind; else delete a.kind; a.out = a.in = 1; if (auto) callArea(p, i);
 }
+// What the person chose for an area, in the panel or on the map. 'new' makes a kind of their own and opens its hours.
+function markArea(i, v) { if (v !== 'new') edit(p => setKind(p, i, v)); else if (addKind(i)) dayActs.areaday(dayRow); }
 // Names an area after what it is, with a number. The first area of a kind of one's own needs no number.
 function callArea(p, i) {
   const a = p.areas[i], own = p.kinds?.[a.kind], b = own?.name || T.KINDS[a.kind]?.name || 'Area', taken = x => p.areas.some((y, k) => k !== i && y.name === x);
@@ -543,7 +545,7 @@ function aims() {
 }
 function penHtml() {
   const n = pen.pts.length;
-  return `<h2>${tr('Draw an area')}</h2><p>${!n ? tr('Click the map where the outline should start.') : n < 3 ? tr('Click the next corner. Straight lines join the corners.') : tr('Click more corners, or click the green dot to close the outline.')}</p><p class="soft">${tr('Drag to move the map and scroll to zoom while you draw.')}</p>
+  return `<h2>${tr('Draw an area')}</h2><p>${!n ? tr('Choose what is here in the menu on the map, or leave it as it is.') + ' ' + tr('Click the map where the outline should start.') : n < 3 ? tr('Click the next corner. Straight lines join the corners.') : tr('Click more corners, or click the green dot to close the outline.')}</p><p class="soft">${tr('Drag to move the map and scroll to zoom while you draw.')}</p>
   <p><button class="main" data-do="shut" ${n < 3 ? 'disabled' : ''}>${tr('Close the outline')}</button></p><div class="row"><button data-do="unpen" ${n ? '' : 'disabled'}>${tr('Remove the last corner')}</button><button data-do="nopen">${tr('Cancel')}</button></div>`;
 }
 const counts = new Map();
@@ -940,8 +942,9 @@ const press = ev => {                             // also used by the menu on th
   const act = {
     go: () => { if (b.dataset.k !== 'built') return choose({[b.dataset.k]: +v}, true); const k = splitSides(+v)[0] ?? pieceOf(+v); if (k >= 0) choose({road: k}, true); },
     back: () => { want.join = null; joins = null; armed = null; draft = null; sub = null; screen = 'home'; result = null; sel = null; panel.scrollTop = 0; render(); },
-    draw: () => { pave = null; brush = null; pen = {pts: [], at: null}; sel = null; joins = null; hover = null; panel.scrollTop = 0; stage.style.cursor = 'crosshair'; render(); },
+    draw: () => { pave = null; brush = null; pen = {pts: [], at: null, kind: ''}; sel = null; joins = null; hover = null; panel.scrollTop = 0; stage.style.cursor = 'crosshair'; render(); },
     shut: shutPen, unpen: () => { pen.pts.pop(); render(); }, nopen: () => { pen = null; render(); },
+    areakind: () => { if (pen) { pen.kind = v; render(); } else markArea(sel.area, v); },
     noarea: () => edit(p => { p.areas.splice(sel.area, 1); }),
     edge: () => goEdge(edges[v]), edgestep: () => { const E = edges[b.dataset.edge], way = b.dataset.way; setEdge(E, way, STEPS[T.clamp(nearStep(edgeSet(E)[way]) + +v, 0, STEPS.length - 1)]); },
     fold: () => { if (!folded.delete(v)) folded.add(v); render(); },
@@ -1008,7 +1011,7 @@ panel.addEventListener('change', ev => {
   const t = ev.target, n = sel?.node, i = sel?.road;
   if (t.id === 'areaOut' || t.id === 'areaIn') { const k = sel.area; edit(p => { p.areas[k][t.id === 'areaOut' ? 'out' : 'in'] = STEPS[t.value]; }); }
   if (t.dataset.edge) setEdge(edges[t.dataset.edge], t.dataset.way, STEPS[t.value]);
-  if (t.id === 'areaKind') { const k = sel.area; if (t.value === 'new') { addKind(k); dayActs.areaday(dayRow); } else edit(p => setKind(p, k, t.value)); }
+  if (t.id === 'areaKind') markArea(sel.area, t.value);
   if (t.id === 'areaName') { const k = sel.area; edit(p => { p.areas[k].name = t.value.trim().slice(0, 40) || 'Area ' + (k + 1); }); }
   if (t.id === 'dye') { opt.dye = t.checked; saveOpt(); }
   if (t.id === 'file' && t.files[0]) takeFiles(t.files);
@@ -1091,10 +1094,10 @@ async function loadPlan(text) {
 // ---- the map ----
 function shutPen() {
   if (!pen || pen.pts.length < 3) return;
-  const pts = pen.pts.map(p => p.map(Math.round)); pen = null;
+  const pts = pen.pts.map(p => p.map(Math.round)), kind = pen.kind; pen = null;
   const n = 1 + Math.max(0, ...(plan.areas || []).map(a => +(a.name.match(/^Area (\d+)$/) || [0, 0])[1]));
   sel = {area: (plan.areas || []).length}; screen = 'home'; panel.scrollTop = 0;
-  if (!edit(p => { (p.areas || (p.areas = [])).push({name: 'Area ' + n, pts, out: 1, in: 1}); })) sel = null;
+  if (!edit(p => { (p.areas || (p.areas = [])).push({name: 'Area ' + n, pts, out: 1, in: 1}); if (kind) setKind(p, p.areas.length - 1, kind); })) sel = null;
 }
 const px = (p, q) => T.dist(view.screen(p), q);  // how far apart on the screen
 function carAt(x, y) {                           // the vehicle right under the pointer
@@ -1354,12 +1357,19 @@ const ICON = {
   priority: 'M4 6h16L12 20z', lights: 'M8 2h8v20H8zM12 6v.1M12 12v.1M12 18v.1', mini: 'M12 10a2 2 0 100 4 2 2 0 000-4zM5 9a8 8 0 0113-2M19 15a8 8 0 01-13 2', ring: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 9a3 3 0 100 6 3 3 0 000-6z', reset: 'M5 5v5h5M5 10a8 8 0 112 8', straight: 'M5 19L19 5', curve: 'M4 19C4 9 11 5 20 5',
   park: 'M8 21V4h5a4.5 4.5 0 010 9H8', bridge: 'M2 9h20M5 9v9M19 9v9M5 16c2-5 12-5 14 0', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', bends: 'M4 19l6-11 5 6 5-9M4 19h.1M10 8h.1M15 14h.1M20 5h.1', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', lanes: 'M5 3v18M19 3v18M12 4v3M12 10v4M12 17v3', both: 'M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4', arrow: 'M12 21V4M6 10l6-6 6 6', closed: 'M12 3a9 9 0 100 18 9 9 0 000-18zM6 6l12 12', flip: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4', back: 'M15 5l-7 7 7 7',
   split: 'M8 3v18M16 3v18M3 12h4M17 12h4M10 12h4', joined: 'M8 3v18M16 3v18M12 20V6M9.5 8.5L12 6l2.5 2.5', one: 'M12 21V4M6 10l6-6 6 6', two: 'M8 20V5M5 8l3-3 3 3M16 4v15M13 16l3 3 3-3', dual1: 'M8 20V5M5 8l3-3 3 3M16 20V5M13 8l3-3 3 3', dual2: 'M12 3v18M5 20V5M8 20V5M16 4v15M19 4v15', highway: 'M3 21L8 3M21 21L16 3M11 21V3M13 21V3'};
+// Pictures for what a drawn area can be. asis: no kind, own: a kind the person made.
+const PLACE = {
+  asis: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', home: 'M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6', work: 'M5 21V4h9v17M14 10h5v11M3 21h18M8 8h3M8 12h3M8 16h3', school: 'M2 9l10-5 10 5-10 5zM6 11v5c2 3 10 3 12 0v-5M22 9v6',
+  shop: 'M2 4h3l3 11h10l3-8H6M9 19.5v.1M17 19.5v.1', fast: 'M4 10c0-7 16-7 16 0zM3 14h18M5 18h14c0 2-1 3-3 3H8c-2 0-3-1-3-3z', eat: 'M7 3v18M4 3v5c0 4 6 4 6 0V3M17 21V3c-4 2-4 9 0 11', pub: 'M5 6h11v15H5zM16 9h4v8h-4M9 10v7M12 10v7',
+  hospital: 'M12 4v16M4 12h16', own: 'M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3-5.6-3.1-5.6 3.1 1.2-6.3L3 9.6l6.3-.8z'};
 let menuWas = '';
 function menu() {
-  const box = $('menu'), svg = (k, turn) => `<svg viewBox="0 0 24 24"${turn === undefined ? '' : ` style="rotate:${Math.round(turn)}deg"`}><path d="${ICON[k]}"/></svg>`;
+  const box = $('menu'), svg = (k, turn) => `<svg viewBox="0 0 24 24"${turn === undefined ? '' : ` style="rotate:${Math.round(turn)}deg"`}><path d="${ICON[k] || PLACE[k]}"/></svg>`;
   const dot = (act, icon, label, o = {}) => `<button data-do="${act}" ${o.v === undefined ? '' : `data-v="${o.v}"`} ${o.more || ''} ${o.on === undefined ? '' : `aria-pressed="${!!o.on}"`} ${o.off ? 'disabled' : ''} class="${o.cls || ''}"><i>${o.sign ? `<svg viewBox="0 0 40 40">${icon}</svg>` : svg(icon, o.turn)}</i>${label}</button>`;
   const speed = (act, now) => roundLimits().map(v => dot(act, SIGN.kmh(v), unit(), {v, sign: true, cls: 'sign', on: now !== undefined && Math.abs(shown(now) - shown(v)) < 1, more: `aria-label="${tr('Speed limit {0}', `${shown(v)} ${unit()}`)}"`}));
-  let title = '', L = [];
+  // One dot for everything an area can be, in the colour it gets on the map.
+  const kindDots = now => [['', tr('As on the map'), 'asis'], ...Object.entries(T.KINDS).map(([k, x]) => [k, tr(x.name), k]), ...Object.entries(plan.kinds || {}).map(([k, x]) => [k, esc(named(x.name)), 'own'])].map(([v, label, k]) => dot('areakind', k, `<span>${label}</span>`, {v, on: v === (now || ''), cls: 'place', more: T.WHY[k] ? `style="--place:${T.WHY[k].color}"` : ''}));
+  let title = '', L = [], long = false;              // long: many buttons. A phone scrolls them sideways and keeps the last one in sight
   if (!sim || busy || screen !== 'home') L = [];
   else if (pave && !pave.type) { title = tr('What kind of road?'); L = [...Object.keys(T.BUILD).map(k => dot('type', k, {one: tr('One-way'), two: tr('Two-way'), dual1: tr('Dual, one way'), dual2: tr('Dual, both ways'), highway: tr('Highway')}[k], {v: k})), dot('nopave', 'done', tr('Cancel'))]; }
   else if (pave) {
@@ -1368,8 +1378,9 @@ function menu() {
   } else if (brush?.k === 'split') { title = tr('Click where the street should be split'); L = [dot('nobrush', 'done', tr('Cancel'))]; }
   else if (brush?.k === 'walk') { title = tr('Click where people should cross'); L = [dot('nobrush', 'done', tr('Cancel'))]; }
   else if (brush) { title = brush.k ? tr('Click a street to put up this sign') : tr('Choose a sign'); L = [...speed('sign', brush.k === 'kmh' ? brush.v : undefined), ...(brush.k === 'kmh' ? [dot('whole', 'lanes', tr('Whole street'), {on: !!brush.whole})] : []), ...Object.keys(NAMES).map(k => dot('sign', SIGN[k](), tr(NAMES[k]), {v: k, sign: true, cls: 'sign', on: brush.k === k})), dot('nobrush', 'done', tr('Done'))]; }
-  else if (pen) { title = tr('Draw an area'); L = [...(pen.pts.length ? [dot('unpen', 'undo', tr('Last corner back'))] : []), dot('nopen', 'done', tr('Cancel')), ...(pen.pts.length > 2 ? [dot('shut', 'check', tr('Close outline'), {cls: 'ok'})] : [])]; }
-  else if (sel?.area !== undefined) { title = named(plan.areas[sel.area].name); L = [dot('noarea', 'bin', tr('Delete')), dot('back', 'done', tr('Done'))]; }
+  else if (pen && !pen.pts.length) { long = true; title = tr('Draw an area'); L = [...kindDots(pen.kind), dot('nopen', 'done', tr('Cancel'))]; }
+  else if (pen) { title = T.KINDS[pen.kind] ? tr(T.KINDS[pen.kind].name) : named(plan.kinds?.[pen.kind]?.name) || tr('Draw an area'); L = [...(pen.pts.length ? [dot('unpen', 'undo', tr('Last corner back'))] : []), dot('nopen', 'done', tr('Cancel')), ...(pen.pts.length > 2 ? [dot('shut', 'check', tr('Close outline'), {cls: 'ok'})] : [])]; }
+  else if (sel?.area !== undefined) { const a = plan.areas[sel.area]; long = true; title = named(a.name); L = [...kindDots(a.kind), dot('areakind', 'plus', tr('New kind'), {v: 'new'}), dot('noarea', 'bin', tr('Delete')), dot('back', 'done', tr('Done'))]; }
   else if (sel?.car) { title = tr(T.TYPES[sel.car.type].name); L = [dot('back', 'done', tr('Done'))]; }
   else if (sel?.node !== undefined) {
     const n = sel.node, few = roadsAt(n).length < 3, now = kindOf(n); title = nodeName(n);
@@ -1389,9 +1400,9 @@ function menu() {
     else if (sub === 'lanes') L = [...[0, 1].filter(d => W[d]).flatMap(d => [dot('lanes', 'minus', tr('{0}, one fewer', bound(i, d)), {v: -1, more: `data-d="${d}"`, off: W[d] < 2}), dot('lanes', 'plus', tr('{0}, one more', bound(i, d)), {v: 1, more: `data-d="${d}"`, off: W[d] > 4})]), back];
     else L = [dot('sub', SIGN.kmh(e.kmh || r.kmh), tr('Speed limit'), {v: 'kmh', sign: true, cls: 'sign'}), ...(edge ? [] : [dot('sub', 'both', tr('Direction'), {v: 'way', turn: turn(0)})]), ...(W[0] + W[1] ? [dot('sub', 'lanes', tr('Lanes'), {v: 'lanes'})] : []), dot('nolorry', SIGN.lorry(), tr('No lorries'), {sign: true, cls: 'sign', on: !!e.noLorry}), ...(edgesAt(i).length ? [dot('sub', 'edge', tr('Traffic from outside'), {v: 'edge'})] : []), ...(W[0] + W[1] ? [dot('newwalk', SIGN.walk(), tr('Crossing with lights'), {sign: true, cls: 'sign'})] : []), dot('split', 'split', tr('Split street')), ...splitsOf(i).map(([id, way]) => dot('unsplit', 'joined', tr(WAYS[way].short), {v: id})), ...(r.built ? [dot('bends', 'bends', tr('Move bends')), dot('noroad', 'bin', tr('Remove road'))] : []), ...(r.built && !partOf(i) ? [] : [dot('wipe', 'bin', partOf(i) ? tr('Delete part') : tr('Delete street'))]), ...(plan.roads[i] ? [dot('reset', 'reset', r.built ? tr('As drawn') : tr('As today'))] : []), dot('back', 'done', tr('Done'))];
   } else { if (broken) title = tr('There is a gap in the streets.'); L = [dot('newroad', 'road', tr('New road')), dot('signs', 'sign', tr('Put up signs')), dot('newwalk', SIGN.walk(), tr('Crossing with lights'), {sign: true, cls: 'sign'}), dot('draw', 'area', tr('Draw an area')), dot('eye', 'eye', opt.signs === false ? tr('Show signs') : tr('Hide signs'))]; }
-  const html = L.length ? `${title ? `<p>${esc(title)}</p>` : ''}<div>${L.join('')}</div>` : '';
+  const html = L.length ? `${title ? `<p>${esc(title)}</p>` : ''}<div${long ? ' class="long"' : ''}>${L.join('')}</div>` : '';
   if (html === menuWas) return; menuWas = html;
-  const at = [...box.querySelectorAll('button')].indexOf(document.activeElement); box.innerHTML = html; box.hidden = !html; if (at >= 0) box.querySelectorAll('button')[at]?.focus({preventScroll: true});
+  const at = [...box.querySelectorAll('button')].indexOf(document.activeElement), along = long && box.querySelector('.long')?.scrollLeft; box.innerHTML = html; if (along) box.querySelector('.long').scrollLeft = along; box.hidden = !html; if (at >= 0) box.querySelectorAll('button')[at]?.focus({preventScroll: true});
 }
 // What the buttons for roads, signs and the menu do. They join the list in press().
 const paving = (b, v, i) => ({
@@ -1639,6 +1650,7 @@ function frame(t) {
   if (screen === 'home' && !pen && !pave) for (const [E, e] of T.matchEdges(edges, plan.edges)) plates.push({text: !E.goes ? tr('In {0}', percent(e.in)) : !E.comes ? tr('Out {0}', percent(e.out)) : e.in === e.out ? percent(e.in) : tr('{0} out, {1} in', percent(e.out), percent(e.in)), inside: true, at: [26, 60, 94].map(k => [E.at[0] - E.out[0] * k / view.cam.z, E.at[1] - E.out[1] * k / view.cam.z])});
   if (sel?.car && sel.way && alive(sel.car)) { const c = sel.car; sel.way.pts[0] = sim.pose(c, running && !busy ? c.v * acc : 0).slice(0, 2); if (sel.last !== c.link || (tick === 0)) { sel.last = c.link; sel.way = wayOf(c); } }
   const ways = seenWays();
+  if (pen) pen.color = T.WHY[plan.kinds?.[pen.kind] ? 'own' : pen.kind]?.color;
   view.frame(sim, acc, {zone: overZone, areas, pen, pave: busy ? null : pave, ghost: ghostNow(), signs: opt.signs !== false && screen !== 'result', dye: opt.dye, car: sel?.car, route: sel?.car ? sel.way : null, sel: sel?.area !== undefined || sel?.car ? null : sel, hover: pen ? null : hover, tags: plates, joins: ways ? null : joins, ways, place: spot && planOpen() ? places.find(x => x.key === spot) : null, delta: screen === 'result' && result ? result.delta : null});
 }
 

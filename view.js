@@ -427,7 +427,7 @@ class View {
     for (const a of areas) { const q = line(a.pts, true); g.fillStyle = (a.kind ? T.WHY[a.kind].color : '#2f8fe8') + (a.kind ? a.sel ? '80' : '66' : a.sel ? '40' : '26'); g.fill(q, 'evenodd'); g.strokeStyle = '#fff'; g.lineWidth = (a.sel ? 6 : 4) * w; g.stroke(q); g.strokeStyle = '#00539f'; g.lineWidth = (a.sel ? 3.5 : 2) * w; g.stroke(q); }
     if (!pen || !pen.pts.length) return;
     const P = pen.at ? [...pen.pts, pen.close ? pen.pts[0] : pen.at] : pen.pts;
-    if (P.length > 2) { g.fillStyle = '#2f8fe830'; g.fill(line(P, true), 'evenodd'); }
+    if (P.length > 2) { g.fillStyle = pen.color ? pen.color + '66' : '#2f8fe830'; g.fill(line(P, true), 'evenodd'); }
     g.strokeStyle = '#fff'; g.lineWidth = 6 * w; g.stroke(line(P)); g.strokeStyle = '#00539f'; g.lineWidth = 3.5 * w; g.stroke(line(P));
   }
   // Handles for the corners of the chosen area and of the one being drawn. The first corner is green: clicking it closes the outline.

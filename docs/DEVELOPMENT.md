@@ -226,5 +226,6 @@ A traffic simulator that runs in the browser.
 ## The menu on the map, and signs
 
 - `menu()` in `app.js` fills `#menu`, the round buttons at the bottom of the map, on every `render()`. It offers only what is possible with what is chosen now. The buttons use the same `data-do` actions as the panel (`press`), and `sub` is the part that is open.
+- `kindDots` in `menu()` lists what an area can be, in the colours of `WHY`. It shows before the first corner of a new area (`pen.kind` keeps the choice) and for a chosen area. While the corners are drawn it is hidden, to keep the map clear. `markArea` serves these dots and the list in the panel.
 - `View.posts` decides where signs stand: speed limits where they change, no entry, no lorries, give way and stop. `View.drawSigns` leaves out signs that would overlap. The pictures are in `SIGN` in `app.js`.
 - `brush` is the sign that the next click on a street puts up. Signs are ordinary changes to the plan (`kmh`, `noLorry`, `signs`).
