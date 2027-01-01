@@ -6,9 +6,10 @@ A traffic simulator that runs in the browser on real OpenStreetMap streets. Peop
 
 - `sim.js`: the traffic model. `Network` builds the streets from a map plus a plan, `Demand` makes the trips, `Sim` moves the vehicles, `check` refuses plans that break the traffic, `measure` runs a test. It must not touch the page, because it also runs in workers and in Node.
 - `import.js`: turns an OpenStreetMap file into a map, chooses the amount of traffic (`findFlow`), and moves a plan to a fresh copy of a map (`carryPlan`). It must not touch the page either.
+- `lang.js` and `lang/*.json`: the page in other languages. English stands in the code, the files hold the translations.
 - `view.js`: draws on two canvases. It reads the simulation and never changes it.
 - `app.js`: the panel, editing, tests, map downloads and saved maps.
-- `index.html`: the page and all its styles. The scripts load in the order sim, import, view, app, and share the global `Traffic`.
+- `index.html`: the page and all its styles. The scripts load in the order sim, import, lang, view, app, and share the global `Traffic`.
 - `data/`: the three built-in cities, made with the scripts in `tools/`. Don't edit them by hand.
 - `docs/DEVELOPMENT.md`: how each feature works, and the format of maps and plans. Read the section on a feature before changing it, and update it afterwards.
 
@@ -29,6 +30,7 @@ node tests/built.js data/london.json
 node tests/posts.js data/london.json
 node tests/whole.js data/london.json
 node tests/share.js data/london.json
+node tests/lang.js
 node tests/lights.js data/london.json
 node tests/twins.js data/london.json
 node tests/edges.js data/london.json
@@ -49,6 +51,7 @@ There is no test runner. Each script prints its counts: overlaps, `bad` and `nan
 - The page works on `T.whole(map)`, where a street that nothing joins is one piece. Plans without `form: 2` count on the map before that, see `T.planOnWhole`.
 - Links that people shared (`#city=…`) have to keep opening. Don't change the meaning of a field in them; for another format raise `v` and still read the old one.
 - Plans and maps are saved in visitors' browsers (`ctl-*` in localStorage, `city-traffic-lab` in IndexedDB). Keep old ones readable.
+- Every text that people see goes through `tr()`, or `later()` in a list, and gets a translation in every file in `lang/`. Messages of `sim.js` and `import.js` stay in English and are listed in `SAID` in `lang.js`. Names that the page makes up are kept in English in plans and shown with `named()`. `node tests/lang.js` finds what is missing.
 - Text from maps, plans or people goes through `esc()` before it becomes HTML.
 - Keep vehicles and streets simple to draw. Large maps have thousands of vehicles.
 - The credit to OpenStreetMap and Overture Maps has to stay on the page. See `DATA-LICENSE.md`.

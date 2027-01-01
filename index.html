@@ -12,7 +12,8 @@
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Overpass,"Helvetica Neue",Arial,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 372px;overflow:hidden}
 header{grid-column:1/-1;background:var(--sign);color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px}
-#links{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:14px}#links a{color:#fff}
+#lang{margin-left:auto}#share .brief{display:none}
+#links{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:14px}#links a{color:#fff}
 /* The colours and font of the button that buymeacoffee.com makes. Theirs is a script from their server; a plain link also works offline. */
 #coffee{display:flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid #000;border-radius:6px;background:#FF5F5F;font:22px/1.2 Cookie,cursive;text-decoration:none;white-space:nowrap}#coffee:hover{background:#f04e4e}#coffee svg{height:20px}
 h1{font-size:22px;line-height:1.05;font-weight:800;margin:0 4px 0 0}
@@ -79,22 +80,24 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 .times{position:relative;display:flex;align-items:flex-end}.times button{flex:1 1 0;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:none;display:flex;align-items:flex-end}.times button:hover{background:var(--line)}.times i{flex:1;margin-right:1px;min-height:1px;border-radius:2px 2px 0 0;background:var(--soft)}.times .now i{background:var(--pick)}.times u{position:absolute;left:0;right:0;border-top:1px dashed var(--line);pointer-events:none}
 .ranges{list-style:none;margin:0 0 8px;padding:0}.ranges li{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-variant-numeric:tabular-nums}.ranges span:first-child{width:70px;text-align:right}.ranges input{width:64px;min-height:44px;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:4px 8px}.ranges button{width:44px;padding:0;font-size:20px}.ranges span+button,.ranges span:nth-of-type(2){margin-right:auto}
 .set{display:flex;flex-wrap:wrap;gap:6px;align-items:end;margin-bottom:10px}.set label{flex:1;font-size:14px;color:var(--soft)}.set select{display:block;width:100%;padding:4px 4px;color:var(--ink);font-size:15px}
-@media(max-width:760px){body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}#panel{border:0;border-top:1px solid var(--line);padding:14px 16px 28px}h1{order:-2;flex:1 0 calc(100% - 170px);font-size:20px}#links{order:-1;flex-direction:column;align-items:flex-end}#share span{display:none}#stats{font-size:13px;gap:0 12px;padding:6px 10px}#stats b{font-size:16px}header{gap:6px;padding:8px 12px}#menu{max-width:calc(100% - 16px);padding:6px;bottom:30px}#menu div{flex-wrap:nowrap;justify-content:safe center;overflow-x:auto}#menu button{flex:none;width:56px;min-height:54px;font-size:12px}#menu i{width:36px;height:36px}#menu .sign svg{width:34px;height:34px}#menu p{font-size:13px;margin-bottom:3px}#zoom{top:52px;bottom:auto}#toast{top:56px}}
+@media(max-width:1440px){#city{max-width:190px}#links{flex-direction:column;align-items:flex-end}html:not([lang=en]) #share .long{display:none}html:not([lang=en]) #share .brief{display:inline}}
+@media(max-width:760px){#city{max-width:none}body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}#panel{border:0;border-top:1px solid var(--line);padding:14px 16px 28px}h1{order:-2;flex:1 0 calc(100% - 170px);font-size:20px}#links{order:-1}#share .long{display:none}#share .brief{display:inline}#stats{font-size:13px;gap:0 12px;padding:6px 10px}#stats b{font-size:16px}header{gap:6px;padding:8px 12px}#menu{max-width:calc(100% - 16px);padding:6px;bottom:30px}#menu div{flex-wrap:nowrap;justify-content:safe center;overflow-x:auto}#menu button{flex:none;width:56px;min-height:54px;font-size:12px}#menu i{width:36px;height:36px}#menu .sign svg{width:34px;height:34px}#menu p{font-size:13px;margin-bottom:3px}#zoom{top:52px;bottom:auto}#toast{top:56px}}
 </style></head><body>
 <header>
 <h1>City traffic lab</h1>
-<select id="city" aria-label="City"><option value="london">London, Bank</option><option value="paris">Paris, Opéra</option><option value="newyork">New York, Midtown</option></select>
+<select id="city" aria-label="City" data-tr-label><option value="london" data-tr>London, Bank</option><option value="paris" data-tr>Paris, Opéra</option><option value="newyork" data-tr>New York, Midtown</option></select>
 <button id="play">Pause</button>
-<div class="seg" id="speed" role="group" aria-label="Speed"><button data-s="1">1×</button><button data-s="4">4×</button><button data-s="12">12×</button></div>
-<button id="undo">Undo</button><button id="redo">Redo</button>
-<button id="share" aria-label="Share my city">Share<span> my city</span></button>
-<div id="links"><a id="source" href="https://github.com/Vanord/traffic-simulator">Source on GitHub</a>
+<div class="seg" id="speed" role="group" aria-label="Speed" data-tr-label><button data-s="1">1×</button><button data-s="4">4×</button><button data-s="12">12×</button></div>
+<button id="undo" data-tr>Undo</button><button id="redo" data-tr>Redo</button>
+<button id="share" aria-label="Share my city" data-tr-label><span class="long" data-tr>Share my city</span><span class="brief" data-tr>Share</span></button>
+<select id="lang" aria-label="Language" data-tr-label></select>
+<div id="links"><a id="source" href="https://github.com/Vanord/traffic-simulator" data-tr>Source on GitHub</a>
 <a id="coffee" href="https://buymeacoffee.com/vanord" target="_blank" rel="noopener" translate="no"><svg viewBox="0 0 16 20" aria-hidden="true" stroke="#000" stroke-linejoin="round"><path d="M3 6l1.5 13h7L13 6z" fill="#fff"/><path d="M3.5 10l.7 5.5h7.6l.7-5.5z" fill="#FFDD00"/><path d="M1.5 3.5h13V6h-13zM3.5 1h9l1 2.5h-11z" fill="#fff"/></svg>Buy me a coffee</a></div>
 </header>
-<main id="stage" tabindex="0" aria-label="Street map with live traffic. Click a junction or a street to change it."><canvas id="ground"></canvas><canvas id="live"></canvas>
-<div id="stats"></div><div id="menu" role="toolbar" aria-label="What you can do here" hidden></div><div id="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button></div>
-<div id="credit">© <a href="https://www.openstreetmap.org/copyright" style="color:inherit">OpenStreetMap</a> contributors, Overture Maps</div>
+<main id="stage" tabindex="0" aria-label="Street map with live traffic. Click a junction or a street to change it." data-tr-label><canvas id="ground"></canvas><canvas id="live"></canvas>
+<div id="stats"></div><div id="menu" role="toolbar" aria-label="What you can do here" data-tr-label hidden></div><div id="zoom"><button id="in" aria-label="Zoom in" data-tr-label>+</button><button id="out" aria-label="Zoom out" data-tr-label>−</button></div>
+<div id="credit">© <a href="https://www.openstreetmap.org/copyright" style="color:inherit">OpenStreetMap</a> <span data-tr>contributors</span>, Overture Maps</div>
 <div id="toast" role="status" hidden></div><div id="load">Loading the streets</div></main>
 <aside id="panel"></aside>
-<script>window.LAB_HOME = true</script><script src="sim.js"></script><script src="import.js"></script><script src="view.js"></script><script src="app.js"></script>
+<script>window.LAB_HOME = true</script><script src="sim.js"></script><script src="import.js"></script><script src="lang.js"></script><script src="view.js"></script><script src="app.js"></script>
 </body></html>

@@ -9,6 +9,10 @@ const store = {get(k) { try { return JSON.parse(localStorage.getItem(k)); } catc
 const HOME = window.LAB_HOME ?? /\.github\.io$/.test(location.hostname);      // on the person's own computer or a website of our own, where the page may download maps; elsewhere set LAB_HOME before this script
 // A file of this site as text. The one-file copy made by tools/pack_home.py carries its files inside the page.
 const own = async f => { const e = document.getElementById('own:' + f); if (e) return e.textContent; const r = await fetch(f); if (!r.ok) throw new Error('map file ' + r.status); return r.text(); };
+const {tr, later, dec, said, named} = T;           // texts in the chosen language, see lang.js
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1), choices = L => L.map(([v, l]) => [v, tr(l)]);      // choices: a list for pickOne, kept in English
+// What check() in sim.js and faulty() in import.js find wrong, in the chosen language.
+const check = (...a) => said(T.check(...a)), faulty = text => said(T.faulty(text));
 const view = new View(stage, $('ground'), $('live'));
 const opt = {city: 'london', time: 'morning', volume: 1, accidents: 'off', speed: 4, pace: 5, ...store.get('ctl-options')};
 if (![5, 10, 15].includes(opt.pace)) opt.pace = 5;
@@ -21,7 +25,7 @@ let map, level, base, plan = blank(), net, sim, undo = [], redo = [], sel = null
 let draft = null, joins = null, grip = null, armed = null, fly = null, pull = null;   // lane connections being drawn
 // result: the last test. tried: the last "Try every type". busy: a long job, which blocks edits. load: number of the latest open().
 let result = null, tried = null, busy = null, load = 0;
-const cities = {}, SIZES = [[12, 'Small, 24 m'], [16, 'Medium, 32 m'], [22, 'Large, 44 m'], [30, 'Very large, 60 m']];
+const cities = {}, SIZES = [[12, later('Small, 24 m')], [16, later('Medium, 32 m')], [22, later('Large, 44 m')], [30, later('Very large, 60 m')]];
 const settings = () => ({time: T.TIMES[opt.time] ? opt.time : 'midday', volume: opt.volume, accidents: opt.accidents, areas: plan.areas || NONE, edges: plan.edges, day: dayNow(), kinds: plan.kinds || null, from: sim ? sim.demand.clock / 3600 : 6, pace: 60 / opt.pace}), NONE = [];
 let pave = null, brush = null, sub = null;                         // a road being drawn, a sign to put up, the open part of the menu on the map
 // tab: which half of the home panel is open, 'city' or 'plan'. places: what changes() gave when the panel was written. spot: the key of the place the pointer is on in that list.
@@ -35,18 +39,26 @@ const STEPS = [0, .25, .5, .75, 1, 1.5, 2, 3, 4, 6, 10];
 const roadsAt = n => level.roads.map((r, i) => ({r, i})).filter(x => x.r.a === n || x.r.b === n);
 // speeds are kept in km/h; people see the unit on the signs of that country
 const MILE = 1.609344, miles = () => level.units === 'mph', unit = () => miles() ? 'mph' : 'km/h', shown = kmh => Math.round(miles() ? kmh / MILE : kmh);
+const perWhat = () => miles() ? tr('mile') : 'km';
 // Speed limits to choose from, in the country's own unit, with the present one among them.
 const limits = now => { const near = v => Math.abs(shown(v) - shown(now)) < 1, L = miles() ? [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70].map(v => Math.round(v * MILE)) : [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120]; return [...L.filter(v => !near(v)), now].sort((a, b) => a - b).map(v => [v, `${shown(v)} ${unit()}`]); };
-const roadName = i => level.roads[i].name || 'Unnamed street';
+const roadName = i => named(level.roads[i].name) || tr('Unnamed street');
 function nodeName(n) {
-  const names = [...new Set(roadsAt(n).sort((a, b) => b.r.lanes[0] + b.r.lanes[1] - a.r.lanes[0] - a.r.lanes[1]).map(x => x.r.name).filter(Boolean))];
-  return names.length > 1 ? names[0] + ' and ' + names[1] : names[0] ? names[0] + ' junction' : 'Unnamed junction';
+  const names = [...new Set(roadsAt(n).sort((a, b) => b.r.lanes[0] + b.r.lanes[1] - a.r.lanes[0] - a.r.lanes[1]).map(x => named(x.r.name)).filter(Boolean))];
+  return names.length > 1 ? tr('{0} and {1}', names[0], names[1]) : names[0] ? tr('{0} junction', names[0]) : tr('Unnamed junction');
 }
-// The direction of travel in words.
-function bound(i, dir) {
+// The directions in words: on: by itself, low: inside a sentence, end: that end of a street, join and short: the part of a split street there.
+const WAYS = {
+  east: {on: later('Eastbound'), low: later('eastbound'), end: later('the east end'), join: later('Join the east part'), short: later('Join east part'), edge: later('To the east')},
+  west: {on: later('Westbound'), low: later('westbound'), end: later('the west end'), join: later('Join the west part'), short: later('Join west part'), edge: later('To the west')},
+  south: {on: later('Southbound'), low: later('southbound'), end: later('the south end'), join: later('Join the south part'), short: later('Join south part'), edge: later('To the south')},
+  north: {on: later('Northbound'), low: later('northbound'), end: later('the north end'), join: later('Join the north part'), short: later('Join north part'), edge: later('To the north')}};
+const bound = (i, dir) => tr(WAYS[wayTo(i, dir)].on), boundLow = (i, dir) => tr(WAYS[wayTo(i, dir)].low), endOf = i => tr(WAYS[wayTo(i, 1)].end);
+// Where direction dir of street i leads: a key of WAYS.
+function wayTo(i, dir) {
   const p = level.roads[i].pts, a = dir ? p[p.length - 1] : p[0], b = dir ? p[0] : p[p.length - 1];
   const x = b[0] - a[0], y = b[1] - a[1];
-  return Math.abs(x) > Math.abs(y) ? x > 0 ? 'Eastbound' : 'Westbound' : y > 0 ? 'Southbound' : 'Northbound';
+  return Math.abs(x) > Math.abs(y) ? x > 0 ? 'east' : 'west' : y > 0 ? 'south' : 'north';
 }
 // The streets at a junction, going round it, each with its letter and the link that leads in.
 const approaches = n => {
@@ -91,7 +103,7 @@ function tidy(p, on = map) {
 // Every change to the plan goes through here. change gets a copy to work on; the copy is used only if check() finds no fault with it.
 function edit(change) {
   const p = clone(plan); change(p); tidy(p);
-  const why = T.check(level, p, base);
+  const why = check(level, p, base);
   if (why) { toast(why); render(); return false; }
   undo.push(plan); redo = []; const a = armed && [armed.l.key, armed.i]; use(p); if (a) { lay(); armed = joins?.from.find(f => f.l.key === a[0] && f.i === a[1]) || null; } return true;
 }
@@ -116,7 +128,7 @@ function control(p, n, kind, extra) { const e = node(p, n);
 
 // ---- one lane more or fewer for the last stretch before a junction ----
 // Which side of the street is the kerb depends on the side people drive on. roomFor: shortest and longest such lane that fits.
-const SIDES = () => net.side < 0 ? [['kerb', 'left'], ['mid', 'right']] : [['mid', 'left'], ['kerb', 'right']];
+const SIDES = () => net.side < 0 ? [['kerb', tr('on the left')], ['mid', tr('on the right')]] : [['mid', tr('on the left')], ['kerb', tr('on the right')]];
 const extraOf = (i, d, side) => plan.roads[i]?.extra?.[d]?.[side] || 0;
 const mouthOf = (i, d) => { const l = net.along(i, d).at(-1); return l ? l.road.trim[1 - d] + (net.rings[level.roads[i][d ? 'a' : 'b']]?.r || 0) : 8; };
 const setExtra = (i, d, side, len) => edit(p => putExtra(p, i, d, side, len));
@@ -134,10 +146,12 @@ function putExtra(p, i, d, side, len) {           // len: metres from the middle
 }
 const roomFor = (i, d) => { const r = level.roads[i], ring = n => ringOf(plan, n) && kindOf(n) === 'ring' ? ringOf(plan, n).r + 6 : 8, L = T.lengths(r.pts).pop(); return level.nodes[r[d ? 'a' : 'b']].gate ? [1, 0] : [ring(d ? r.a : r.b) + 14, Math.min(L - (level.nodes[r[d ? 'b' : 'a']].gate ? 8 : ring(d ? r.b : r.a)) - 16, 200)]; };
 function extraHtml(i, d) {
-  const [lo, hi] = roomFor(i, d); if (hi < lo) return '<p class="soft">This street is too short to change lanes just before the junction.</p>';
-  return SIDES().map(([side, name]) => { const v = extraOf(i, d, side); return `<div class="row"><span>On the ${name}: ${v > 0 ? 'lane added' : v ? 'lane removed' : 'no change'}</span>${step('extra', v ? (v > 0 ? '+' : '−') + Math.round(Math.abs(v) - mouthOf(i, d)) : '0', ' m', `data-r="${i}" data-d="${d}" data-side="${side}"`, `lane on the ${name} before the junction`)}</div>`; }).join('');
+  const [lo, hi] = roomFor(i, d); if (hi < lo) return '<p class="soft">' + tr('This street is too short to change lanes just before the junction.') + '</p>';
+  return SIDES().map(([side, name]) => { const v = extraOf(i, d, side); return `<div class="row"><span>${cap(name)}: ${v > 0 ? tr('lane added') : v ? tr('lane removed') : tr('no change')}</span>${step('extra', v ? (v > 0 ? '+' : '−') + Math.round(Math.abs(v) - mouthOf(i, d)) : '0', ' m', `data-r="${i}" data-d="${d}" data-side="${side}"`, tr('lane {0} before the junction', name))}</div>`; }).join('');
 }
 
+const NEWROAD = {one: later('New one-way street'), two: later('New two-way street'), dual1: later('New dual carriageway, one way'), dual2: later('New dual carriageway, both ways'), highway: later('New highway')};
+const SIGNON = {main: later('Main road sign on {0}'), yield: later('Give way sign on {0}'), stop: later('Stop sign on {0}')};
 // The plan in words, place by place: a junction, a street or a drawn road. Lanes just before a junction belong to that junction.
 // box: the part of the map it covers, in metres. roads: the pieces of a street or drawn road, all of them. items: the changes there, one by one. drop takes a change out of a copy of the plan.
 // Taking a drawn road away shifts numbers, so that one is marked with gone and goes through rebuilt().
@@ -152,37 +166,37 @@ function changes() {
     return place('road' + k, () => { const L = level.roads.map((_, j) => j).filter(j => (level.roads[j].root ?? j) === k); return {kind: own ? 'built' : 'road', id: own ? r.built : i, name: roadName(i), roads: L, box: around(L)}; });
   };
   const add = (to, text, drop) => { const same = to.kind !== 'node' && to.items.find(x => x.text === text && x.drop); if (same) { const first = same.drop; same.drop = p => { first(p); drop(p); }; } else to.items.push({text, drop}); };
-  for (const b of plan.built || []) { const i = pieceOf(b.id); if (i >= 0) atRoad(i).items.push({text: `New ${T.BUILD[b.type].label.toLowerCase()}${b.over ? ' on a bridge' : ''}${b.park ? ' with a car park' : ''}, ${far(T.lengths(T.shape(b.pts)).pop())}`, gone: b.id}); }
-  for (const b of plan.built || []) if (b.type === 'split') { const i = splitSides(b.id)[0]; if (i !== undefined) atRoad(i).items.push({text: 'Split in two parts', join: b.id}); }
+  for (const b of plan.built || []) { const i = pieceOf(b.id); if (i >= 0) atRoad(i).items.push({text: [tr(NEWROAD[b.type]), b.over && tr('on a bridge'), b.park && tr('with a car park'), far(T.lengths(T.shape(b.pts)).pop())].filter(Boolean).join(', '), gone: b.id}); }
+  for (const b of plan.built || []) if (b.type === 'split') { const i = splitSides(b.id)[0]; if (i !== undefined) atRoad(i).items.push({text: tr('Split in two parts'), join: b.id}); }
   for (const key in plan.nodes) {
     const n = +key, e = plan.nodes[n], to = atNode(n), today = todayKind(n);
     // Green times need control to be 'lights', also where lights are there today. Then the lights are no change of their own, and go with the last thing that needs them.
     const spare = p => { const q = node(p, n); if (q.control === today && !q.ring && !q.greens && !q.split && !q.stages) delete q.control; };
-    const type = {ring: () => `Roundabout, ${e.ring.r * 2} m wide${e.ring.lanes > 1 ? ', two lanes' : ''}`, lights: () => 'Traffic lights', mini: () => 'Mini roundabout', priority: () => 'No lights'}[e.control];
+    const type = {ring: () => tr(e.ring.lanes > 1 ? later('Roundabout, {0} m wide, two lanes') : later('Roundabout, {0} m wide'), e.ring.r * 2), lights: () => tr('Traffic lights'), mini: () => tr('Mini roundabout'), priority: () => tr('No lights')}[e.control];
     if (type && (e.control !== today || e.ring || !e.split && !e.greens && !e.stages && !e.signs && !e.joins)) add(to, type(), p => { control(p, n, today); delete node(p, n).joins; });
-    if (e.split) add(to, 'Lights for one approach at a time', p => { const q = node(p, n); delete q.split; delete q.greens; spare(p); });
-    if (e.stages) { const on = [...new Set(e.stages.flatMap(s => Object.keys(s)))]; add(to, kindOf(n) === 'ring' ? `Lights on the roundabout at ${[...new Set(on.map(i => roadName(i)))].join(', ')}` : `Own steps for the lights (${e.stages.length})`, p => { const q = node(p, n); delete q.stages; delete q.greens; spare(p); }); }
-    else if (e.greens) add(to, `Green times ${e.greens.join(', ')} s`, p => { delete node(p, n).greens; spare(p); });
-    for (const i in e.signs) add(to, `${{main: 'Main road', yield: 'Give way', stop: 'Stop'}[e.signs[i]]} sign on ${roadName(i)}`, p => { const q = node(p, n); if (q.signs) { delete q.signs[i]; if (!Object.keys(q.signs).length) { delete q.signs; spare(p); } } });
-    if (e.joins) add(to, 'Lanes inside the roundabout', p => { delete node(p, n).joins; });
+    if (e.split) add(to, tr('Lights for one approach at a time'), p => { const q = node(p, n); delete q.split; delete q.greens; spare(p); });
+    if (e.stages) { const on = [...new Set(e.stages.flatMap(s => Object.keys(s)))]; add(to, kindOf(n) === 'ring' ? tr('Lights on the roundabout at {0}', [...new Set(on.map(i => roadName(i)))].join(', ')) : tr('Own steps for the lights ({0})', e.stages.length), p => { const q = node(p, n); delete q.stages; delete q.greens; spare(p); }); }
+    else if (e.greens) add(to, tr('Green times {0} s', e.greens.join(', ')), p => { delete node(p, n).greens; spare(p); });
+    for (const i in e.signs) add(to, tr(SIGNON[e.signs[i]], roadName(i)), p => { const q = node(p, n); if (q.signs) { delete q.signs[i]; if (!Object.keys(q.signs).length) { delete q.signs; spare(p); } } });
+    if (e.joins) add(to, tr('Lanes inside the roundabout'), p => { delete node(p, n).joins; });
   }
   for (const key in plan.roads) {
     const i = +key, e = plan.roads[i], r = level.roads[i], to = (text, drop) => add(atRoad(i), text, drop);
-    if (e.lanes) to(!e.lanes[0] && !e.lanes[1] ? 'Closed' : !e.lanes[1] ? `One-way ${bound(i, 0).toLowerCase()}, ${lanes(e.lanes[0])}` : !e.lanes[0] ? `One-way ${bound(i, 1).toLowerCase()}, ${lanes(e.lanes[1])}` : `${e.lanes[0]} + ${e.lanes[1]} lanes`, p => {
+    if (e.lanes) to(!e.lanes[0] && !e.lanes[1] ? tr('Closed') : !e.lanes[1] ? tr('One-way {0}, {1}', boundLow(i, 0), lanes(e.lanes[0])) : !e.lanes[0] ? tr('One-way {0}, {1}', boundLow(i, 1), lanes(e.lanes[1])) : tr('{0} + {1} lanes', e.lanes[0], e.lanes[1]), p => {
       const q = road(p, i); delete q.lanes;
       for (const d of [0, 1]) if (r.lanes[d] !== e.lanes[d]) { for (const k of ['arrows', 'joins', 'first']) if (q[k]) delete q[k][d]; if (q.bus && r.lanes[d] < 2) q.bus[d] = false; }      // they were made for another number of lanes
     });
-    if (e.kmh) to(`Speed limit ${shown(e.kmh)} ${unit()}`, p => { delete road(p, i).kmh; });
+    if (e.kmh) to(tr('Speed limit {0}', `${shown(e.kmh)} ${unit()}`), p => { delete road(p, i).kmh; });
     const own = (text, drop) => atRoad(i).items.push({text, drop}), out = (list, same) => { const k = (list || []).findIndex(same); if (k >= 0) list.splice(k, 1); };      // each sign and bump is a change of its own
-    for (const d in e.limits) for (const [m, v] of e.limits[d]) own(`${shown(v)} ${unit()} sign, ${bound(i, +d).toLowerCase()}, after ${far(m)}`, p => out(road(p, i).limits?.[d], q => q[0] === m && q[1] === v));
-    for (const m of e.bumps || []) own(`Speed bump, ${far(m)} from the ${bound(i, 1).replace('bound', '').toLowerCase()} end`, p => out(road(p, i).bumps, q => q === m));
-    if (e.bus) to('Bus lane', p => { delete road(p, i).bus; });
-    if (e.noLorry) to('No lorries', p => { delete road(p, i).noLorry; });
+    for (const d in e.limits) for (const [m, v] of e.limits[d]) own(tr('{0} sign, {1}, after {2}', `${shown(v)} ${unit()}`, boundLow(i, +d), far(m)), p => out(road(p, i).limits?.[d], q => q[0] === m && q[1] === v));
+    for (const m of e.bumps || []) own(tr('Speed bump, {0} from {1}', far(m), endOf(i)), p => out(road(p, i).bumps, q => q === m));
+    if (e.bus) to(tr('Bus lane'), p => { delete road(p, i).bus; });
+    if (e.noLorry) to(tr('No lorries'), p => { delete road(p, i).noLorry; });
     for (const d of [0, 1]) {
-      const n = d ? r.a : r.b, end = (text, drop) => add(atNode(n), `${text} on ${roadName(i)}, ${bound(i, d).toLowerCase()}`, drop);
-      for (const [side, name] of SIDES()) { const v = e.extra?.[d]?.[side]; if (v) end(v > 0 ? `Extra lane on the ${name}` : `One lane fewer on the ${name}`, p => putExtra(p, i, d, side, 0)); }
-      if (e.arrows?.[d] || e.joins?.[d]) end('Lane directions', p => { const q = road(p, i); for (const k of ['arrows', 'joins']) if (q[k]) delete q[k][d]; });
-      if (e.first?.[d]) end('Lane for the first exit only', p => { const q = road(p, i); if (q.first) delete q.first[d]; });
+      const n = d ? r.a : r.b, end = (text, drop) => add(atNode(n), tr('{0} on {1}, {2}', text, roadName(i), boundLow(i, d)), drop);
+      for (const [side, name] of SIDES()) { const v = e.extra?.[d]?.[side]; if (v) end(v > 0 ? tr('Extra lane {0}', name) : tr('One lane fewer {0}', name), p => putExtra(p, i, d, side, 0)); }
+      if (e.arrows?.[d] || e.joins?.[d]) end(tr('Lane directions'), p => { const q = road(p, i); for (const k of ['arrows', 'joins']) if (q[k]) delete q[k][d]; });
+      if (e.first?.[d]) end(tr('Lane for the first exit only'), p => { const q = road(p, i); if (q.first) delete q.first[d]; });
     }
   }
   return [...all.values()].filter(x => x.items.length);
@@ -194,7 +208,7 @@ function dropItems(items) {
   const drop = p => items.forEach(x => x.drop?.(p)), cuts = items.filter(x => x.join).map(x => x.join);      // joining the parts of a street shifts numbers too
   return cuts.length ? rebuilt(L => L.filter(x => !cuts.includes(x.id)), drop) : edit(drop);
 }
-const lanes = n => n + (n === 1 ? ' lane' : ' lanes');
+const lanes = n => tr('{0} {0|lane|lanes}', n);
 
 // ---- a whole day, hour by hour ----
 // opt.time is one of T.TIMES, or 'day:' and the key of a day. Ready-made days are in T.DAYS, the person's own in plan.days[key] = {name, hours}.
@@ -203,16 +217,17 @@ const lanes = n => n + (n === 1 ? ' lane' : ' lanes');
 let dayRow = null, paint = null, peaks = null, shownHour = -1, clockHeld = false;
 const allDays = () => ({...T.DAYS, ...plan.days}), dayKey = () => { const k = opt.time.startsWith('day:') ? opt.time.slice(4) : null; return k && (Object.hasOwn(allDays(), k) ? k : 'weekday'); };
 const dayNow = () => { const k = dayKey(); return k && allDays()[k]; }, hourNow = () => sim ? sim.demand.hour : 6;
-const two = n => String(n).padStart(2, '0'), span = h => `${two(h)}:00 to ${two(h + 1)}:00`, clock = s => `${two(Math.floor(s / 3600) % 24)}:${two(Math.floor(s / 60) % 60)}`;
+const two = n => String(n).padStart(2, '0'), span = h => tr('{0}:00 to {1}:00', two(h), two(h + 1)), clock = s => `${two(Math.floor(s / 3600) % 24)}:${two(Math.floor(s / 60) % 60)}`;
 // The chosen time in words, for the texts about estimates and results.
-const whenText = () => dayNow() ? `${rangeNow() < 0 ? span(hourNow()) : timeSpan(dayNow().amount, rangeNow())} on the day “${esc(dayNow().name)}”` : T.TIMES[opt.time].label.toLowerCase();
+const WHENS = {night: later('night'), morning: later('the morning rush'), school: later('the school run'), midday: later('midday'), evening: later('the evening rush')};
+const whenText = () => dayNow() ? tr('{0} on the day “{1}”', rangeNow() < 0 ? span(hourNow()) : timeSpan(dayNow().amount, rangeNow()), esc(named(dayNow().name))) : tr(WHENS[opt.time]);
 // TESTED: minutes of traffic for each hour of the day when a whole day is tested. Small maps are quick enough for more.
 const TESTED = () => level.big ? 5 : 15;
 // What a worker needs to run a test: the whole day from 3:00, when the streets are empty, or the present hour standing still.
 const testSettings = whole => dayNow() && whole ? {settings: {...settings(), from: 3, pace: 60 / TESTED()}, minutes: 0} : {settings: settings(), minutes: level.big ? 10 : 20};
-const ROWS = {work: 'Offices and factories', school: 'Schools', shop: 'Shops', fast: 'Fast food', eat: 'Restaurants and cafés', pub: 'Pubs and bars', hospital: 'Hospitals and doctors', pass: 'Traffic passing through'};
+const ROWS = {work: later('Offices and factories'), school: later('Schools'), shop: later('Shops'), fast: later('Fast food'), eat: later('Restaurants and cafés'), pub: later('Pubs and bars'), hospital: later('Hospitals and doctors'), pass: later('Traffic passing through')};
 // PEAKS and STAYS: what can be chosen for a kind of one's own.
-const PEAKS = [10, 20, 50, 100, 150, 200, 300, 400, 600, 800, 1000], STAYS = [[0, 'Right away, like a school run'], [1, 'After 1 hour'], [2, 'After 2 hours'], [3, 'After 3 hours'], [4, 'After 4 hours'], [8, 'After 8 hours']];
+const PEAKS = [10, 20, 50, 100, 150, 200, 300, 400, 600, 800, 1000], STAYS = [[0, later('Right away, like a school run')], [1, later('After 1 hour')], [2, later('After 2 hours')], [3, later('After 3 hours')], [4, later('After 4 hours')], [8, later('After 8 hours')]];
 const newKey = (o, base) => { let n = 1; while (o && Object.hasOwn(o, base + n)) n++; return base + n; };
 // The hours of one row on a day. A kind of one's own has usual hours, which a day may replace.
 const hoursOf = (day, k) => day.hours[k] || plan.kinds?.[k]?.hours || T.WEEKDAY[k];
@@ -220,27 +235,27 @@ const hoursOf = (day, k) => day.hours[k] || plan.kinds?.[k]?.hours || T.WEEKDAY[
 // 24 small bars. series: lists of 24 numbers, the first one grey when there are two. now: the hour to mark.
 function hourChart(series, {now = -1, max = 0, height = 44, label = '', unit = v => Math.round(v), jump = false} = {}) {
   const m = max || Math.max(1e-6, ...series.flat());
-  return `<div class="hours${series.length > 1 ? ' two' : ''}" style="height:${height}px" ${jump ? '' : `role="img" aria-label="${esc(label)}"`}>${series[0].map((_, h) => `<${jump ? `button data-do="jump" data-v="${h}" aria-label="Go to ${two(h)}:00, ${esc(unit(series.at(-1)[h]))}"` : 'span'} ${h === now ? 'class="now"' : ''} title="${span(h)}: ${esc(series.map(s => unit(s[h])).join(' today, ') + (series.length > 1 ? ' with your plan' : ''))}">${series.map(s => `<i style="height:${Math.min(100, s[h] / m * 100)}%"></i>`).join('')}</${jump ? 'button' : 'span'}>`).join('')}</div><div class="scale" aria-hidden="true">${[0, 6, 12, 18, 24].map(h => `<span>${two(h)}:00</span>`).join('')}</div>`;
+  return `<div class="hours${series.length > 1 ? ' two' : ''}" style="height:${height}px" ${jump ? '' : `role="img" aria-label="${esc(label)}"`}>${series[0].map((_, h) => `<${jump ? `button data-do="jump" data-v="${h}" aria-label="${tr('Go to {0}:00, {1}', two(h), esc(unit(series.at(-1)[h])))}"` : 'span'} ${h === now ? 'class="now"' : ''} title="${span(h)}: ${esc(series.length > 1 ? tr('{0} today, {1} with your plan', unit(series[0][h]), unit(series[1][h])) : unit(series[0][h]))}">${series.map(s => `<i style="height:${Math.min(100, s[h] / m * 100)}%"></i>`).join('')}</${jump ? 'button' : 'span'}>`).join('')}</div><div class="scale" aria-hidden="true">${[0, 6, 12, 18, 24].map(h => `<span>${two(h)}:00</span>`).join('')}</div>`;
 }
-const DAYPICK = () => { const o = (L, g) => `<optgroup label="${g}">${L.map(([k, l]) => `<option value="${k}" ${k === (dayKey() ? 'day:' + dayKey() : opt.time) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`, of = D => Object.entries(D || {}).map(([k, d]) => ['day:' + k, d.name]);
-  return `<select id="time">${o(Object.entries(T.TIMES).map(([k, v]) => [k, v.label]), 'One time, which stays')}${o(of(T.DAYS), 'A whole day')}${plan.days ? o(of(plan.days), 'My days') : ''}<option value="new">My own times and amounts…</option></select>`; };
+const DAYPICK = () => { const o = (L, g) => `<optgroup label="${g}">${L.map(([k, l]) => `<option value="${k}" ${k === (dayKey() ? 'day:' + dayKey() : opt.time) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`, of = D => Object.entries(D || {}).map(([k, d]) => ['day:' + k, named(d.name)]);
+  return `<select id="time">${o(Object.entries(T.TIMES).map(([k, v]) => [k, tr(v.label)]), tr('One time, which stays'))}${o(of(T.DAYS), tr('A whole day'))}${plan.days ? o(of(plan.days), tr('My days')) : ''}<option value="new">${tr('My own times and amounts…')}</option></select>`; };
 function timeHtml() {
-  const day = dayNow(); let h = `<h3>Time of day</h3><div class="row"><label for="time">Simulate</label>${DAYPICK()}</div>`;
-  if (!day) return h + '<p class="soft">Choose a whole day to watch the traffic change from hour to hour: a weekday with a school run, a Saturday, Christmas shopping, or a day you make yourself. With “My own times and amounts” you say how much traffic there is from one time to another.</p>';
+  const day = dayNow(); let h = `<h3>${tr('Time of day')}</h3><div class="row"><label for="time">${tr('Simulate')}</label>${DAYPICK()}</div>`;
+  if (!day) return h + '<p class="soft">' + tr('Choose a whole day to watch the traffic change from hour to hour: a weekday with a school run, a Saturday, Christmas shopping, or a day you make yourself.') + ' ' + tr('With “My own times and amounts” you say how much traffic there is from one time to another.') + '</p>';
   const busy = T.busyBy(day), at = sim.demand.clock;
-  h += `<div class="row"><label for="clock">Clock</label><b id="clockNow">${clock(at)}</b></div>${day.amount ? timesChart(day.amount, 54) : hourChart([busy], {now: hourNow(), label: 'Amount of traffic by hour'})}
-  <input type="range" id="clock" min="0" max="23.75" step="0.25" value="${Math.floor(at / 900) / 4}" aria-valuetext="${clock(at)}"><p class="soft">The bars show how much traffic there is. Drag the slider to go to another hour. After midnight the same day starts again.</p>
-  <div class="row"><label for="pace">One hour takes</label>${pickOne('pace', [[5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes']], opt.pace)}</div><p class="soft"><span id="watch">${watchText()}</span> When an hour is shorter, queues have less time to grow.</p>
-  <button class="full" data-do="day" style="margin-bottom:8px">See or change this day</button><button class="full" data-do="peaks">Show when it jams</button>`;
-  if (peaks) h += `<p style="margin:12px 0 6px"><b>Most vehicles are held up from ${span(peaks.top)}.</b> Click an hour to go there.</p>${hourChart([peaks.held], {now: hourNow(), jump: true, unit: v => Math.round(v) + ' held up'})}`;
+  h += `<div class="row"><label for="clock">${tr('Clock')}</label><b id="clockNow">${clock(at)}</b></div>${day.amount ? timesChart(day.amount, 54) : hourChart([busy], {now: hourNow(), label: tr('Amount of traffic by hour')})}
+  <input type="range" id="clock" min="0" max="23.75" step="0.25" value="${Math.floor(at / 900) / 4}" aria-valuetext="${clock(at)}"><p class="soft">${tr('The bars show how much traffic there is. Drag the slider to go to another hour. After midnight the same day starts again.')}</p>
+  <div class="row"><label for="pace">${tr('One hour takes')}</label>${pickOne('pace', [[5, tr('5 minutes')], [10, tr('10 minutes')], [15, tr('15 minutes')]], opt.pace)}</div><p class="soft"><span id="watch">${watchText()}</span> ${tr('When an hour is shorter, queues have less time to grow.')}</p>
+  <button class="full" data-do="day" style="margin-bottom:8px">${tr('See or change this day')}</button><button class="full" data-do="peaks">${tr('Show when it jams')}</button>`;
+  if (peaks) h += `<p style="margin:12px 0 6px"><b>${tr('Most vehicles are held up from {0}.', span(peaks.top))}</b> ${tr('Click an hour to go there.')}</p>${hourChart([peaks.held], {now: hourNow(), jump: true, unit: v => tr('{0} held up', Math.round(v))})}`;
   return h;
 }
-const watchText = () => { const m = Math.round(24 * opt.pace / opt.speed); return `At ${opt.speed}× speed the whole day lasts ${m < 90 ? `about ${m} minutes` : `about ${Math.round(m / 60)} hours`}.`; };
+const watchText = () => { const m = Math.round(24 * opt.pace / opt.speed); return m < 90 ? tr('At {0}× speed the whole day lasts about {1} {1|minute|minutes}.', opt.speed, m) : tr('At {0}× speed the whole day lasts about {1} {1|hour|hours}.', opt.speed, Math.round(m / 60)); };
 // ---- a day with times of one's own, and days as files ----
 // day.amount = [[minute it starts, percent], ...] says how much traffic there is, whatever the places of the day say, see amountAt in sim.js.
 // STARTER: what such a day begins with. Streets that get much more than this for long lock up.
 const STARTER = [[0, 30], [300, 50], [420, 90], [465, 170], [510, 140], [540, 80], [960, 115], [1110, 80], [1200, 40]];
-const hhmm = m => `${Math.floor(m / 60)}:${two(m % 60)}`, until = (A, i) => i + 1 < A.length ? A[i + 1][0] : 1440, timeSpan = (A, i) => `${hhmm(A[i][0])} to ${hhmm(until(A, i))}`;
+const hhmm = m => `${Math.floor(m / 60)}:${two(m % 60)}`, until = (A, i) => i + 1 < A.length ? A[i + 1][0] : 1440, timeSpan = (A, i) => tr('{0} to {1}', hhmm(A[i][0]), hhmm(until(A, i)));
 // The time on the clock that counts now, as a place in the list. -1: this day has no times of its own.
 const rangeNow = () => { const A = dayNow()?.amount, m = sim ? sim.demand.clock / 60 : 360; return A ? A.findLastIndex(x => x[0] <= m) : -1; };
 // 7:45, 7.45, 745 or 7 as minutes since midnight; null when it is no time.
@@ -248,27 +263,27 @@ function readTime(text) { const q = String(text).trim().match(/^(\d{1,2})(?:\s*[
 // Bars as wide as their time and as high as their percentage. A click goes to that time.
 function timesChart(A, height) {
   const top = Math.max(100, ...A.map(x => x[1])), now = rangeNow();
-  return `<div class="times" style="height:${height}px"><u style="bottom:${100 / top * 100}%"></u>${A.map(([m, v], i) => `<button data-do="jump" data-v="${m / 60}" style="flex-grow:${until(A, i) - m}" ${i === now ? 'class="now"' : ''} title="${timeSpan(A, i)}: ${v}%" aria-label="Go to ${hhmm(m)}, ${v}%"><i style="height:${v / top * 100}%"></i></button>`).join('')}</div><div class="scale" aria-hidden="true">${[0, 6, 12, 18, 24].map(h => `<span>${two(h)}:00</span>`).join('')}</div>`;
+  return `<div class="times" style="height:${height}px"><u style="bottom:${100 / top * 100}%"></u>${A.map(([m, v], i) => `<button data-do="jump" data-v="${m / 60}" style="flex-grow:${until(A, i) - m}" ${i === now ? 'class="now"' : ''} title="${timeSpan(A, i)}: ${v}%" aria-label="${tr('Go to {0}, {1}%', hhmm(m), v)}"><i style="height:${v / top * 100}%"></i></button>`).join('')}</div><div class="scale" aria-hidden="true">${[0, 6, 12, 18, 24].map(h => `<span>${two(h)}:00</span>`).join('')}</div>`;
 }
 // The list of times in the day panel. Each one starts where the one before it ends, so that no minute is missing or counted twice.
 function timesHtml(day, own) {
-  const A = day.amount; if (!A) return own ? '<h3>How much traffic</h3><p class="soft">It follows from the places below. Or say yourself how much there is from one time to another.</p><button class="full" data-do="owntimes">Set the amount by time</button>' : '';
-  return `<h3>How much traffic</h3>${timesChart(A, 90)}<p class="soft">100% is the usual traffic of this map at midday. Each time starts where the one before it ends. Write a time such as 7:45.</p>
-  <ul class="ranges">${A.map(([m, v], i) => `<li><span>${hhmm(m)} to</span><input data-times="end" data-i="${i}" value="${hhmm(until(A, i))}" maxlength="5" aria-label="End of the time that starts at ${hhmm(m)}"><input type="number" data-times="percent" data-i="${i}" min="0" max="${T.MOST}" step="5" value="${v}" aria-label="Percent of traffic from ${timeSpan(A, i)}"><span>%</span><button data-do="cuttime" data-v="${i}" ${until(A, i) - m < 2 ? 'disabled' : ''} title="Cut this time in two" aria-label="Cut ${timeSpan(A, i)} in two">+</button><button data-do="droptime" data-v="${i}" ${A.length < 2 ? 'disabled' : ''} title="Remove this time" aria-label="Remove ${timeSpan(A, i)}">−</button></li>`).join('')}</ul>
-  <p class="soft">+ cuts a time in two, and − removes it. Above about 150%, streets can lock up and stay jammed for hours.</p><button class="full" data-do="placetimes">Use the hours of the places instead</button>`;
+  const A = day.amount; if (!A) return own ? `<h3>${tr('How much traffic')}</h3><p class="soft">${tr('It follows from the places below. Or say yourself how much there is from one time to another.')}</p><button class="full" data-do="owntimes">${tr('Set the amount by time')}</button>` : '';
+  return `<h3>${tr('How much traffic')}</h3>${timesChart(A, 90)}<p class="soft">${tr('100% is the usual traffic of this map at midday. Each time starts where the one before it ends. Write a time such as 7:45.')}</p>
+  <ul class="ranges">${A.map(([m, v], i) => `<li><span>${tr('{0} to', hhmm(m))}</span><input data-times="end" data-i="${i}" value="${hhmm(until(A, i))}" maxlength="5" aria-label="${tr('End of the time that starts at {0}', hhmm(m))}"><input type="number" data-times="percent" data-i="${i}" min="0" max="${T.MOST}" step="5" value="${v}" aria-label="${tr('Percent of traffic, {0}', timeSpan(A, i))}"><span>%</span><button data-do="cuttime" data-v="${i}" ${until(A, i) - m < 2 ? 'disabled' : ''} title="${tr('Cut this time in two')}" aria-label="${tr('Cut this time in two')}, ${timeSpan(A, i)}">+</button><button data-do="droptime" data-v="${i}" ${A.length < 2 ? 'disabled' : ''} title="${tr('Remove this time')}" aria-label="${tr('Remove this time')}, ${timeSpan(A, i)}">−</button></li>`).join('')}</ul>
+  <p class="soft">${tr('+ cuts a time in two, and − removes it. Above about 150%, streets can lock up and stay jammed for hours.')}</p><button class="full" data-do="placetimes">${tr('Use the hours of the places instead')}</button>`;
 }
 const setTimes = A => edit(p => { p.days[dayKey()].amount = T.tidyAmount(A); });
 // Moves the end of time i. Times that it runs over disappear. When the last one ends before midnight, a new one fills the rest at 100%.
 function endTime(i, text) {
   const A = dayNow().amount, m = readTime(text), from = A[i][0], next = A[i + 1];
-  if (m === null || m <= from) { render(); return toast(m === null ? 'Write a time such as 7:45, up to 24:00.' : `This time has to end after ${hhmm(from)}.`); }
-  if (A.length >= T.LONGEST && !next && m < 1440) { render(); return toast('A day can have ' + T.LONGEST + ' times. Remove one first.'); }
+  if (m === null || m <= from) { render(); return toast(m === null ? tr('Write a time such as 7:45, up to 24:00.') : tr('This time has to end after {0}.', hhmm(from))); }
+  if (A.length >= T.LONGEST && !next && m < 1440) { render(); return toast(tr('A day can have {0} times. Remove one first.', T.LONGEST)); }
   if (m === (next ? next[0] : 1440)) return render();
   setTimes([...A.slice(0, i + 1), ...(m < 1440 ? [[m, next ? T.amountAt(A, Math.max(m, next[0])) : 100]] : []), ...A.slice(i + 1).filter(x => x[0] > Math.max(m, next[0]))]);
 }
 // Makes a day with times of its own and chooses it. d: a day from a file, otherwise an ordinary weekday with the times of STARTER.
 function addDay(d, kinds) {
-  if (Object.keys(plan.days || {}).length >= 12) { render(); return toast('A map can have 12 days of your own. Delete one first.'); }
+  if (Object.keys(plan.days || {}).length >= 12) { render(); return toast(tr('A map can have 12 days of your own. Delete one first.')); }
   const key = newKey(plan.days, 'day'), names = new Set(Object.values(allDays()).map(x => x.name)), base = (d?.name || 'My traffic times').slice(0, 36); let n = 1, name = base; while (names.has(name)) name = base + ' ' + ++n;
   dayRow = null; screen = 'day'; sel = null; panel.scrollTop = 0;
   pickTime('day:' + key, () => edit(p => { if (kinds) p.kinds = kinds; (p.days || (p.days = {}))[key] = {...(d || {hours: clone(T.WEEKDAY), amount: clone(STARTER)}), name}; })); return true;
@@ -282,18 +297,18 @@ function dayFile(day) {
 }
 async function saveDay() {
   const day = dayNow() || T.DAYS.weekday, name = 'traffic-day-' + (day.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[łŁ]/g, 'l').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 50) || 'mine') + '.json';
-  try { await saver.save({filename: name, data: new Blob([dayFile(day)], {type: 'application/json'})}); toast(`Saved this day in ${name}.`); } catch (e) { if (e?.code !== 'declined') toast('The file could not be saved here.'); }
+  try { await saver.save({filename: name, data: new Blob([dayFile(day)], {type: 'application/json'})}); toast(tr('Saved this day in {0}.', name)); } catch (e) { if (e?.code !== 'declined') toast(tr('The file could not be saved here.')); }
 }
 // Reads such a file. Only from counts: a time lasts until the next one starts. Kinds of place that are here already are used again.
 function loadDay(text) {
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
-  let f; try { f = JSON.parse(text); } catch { return toast('That file can’t be read. Check its commas and brackets.'); }
-  if (!f || typeof f !== 'object' || !f[DAYMARK]) return toast('That file holds no day. Choose a file that was saved with “Save this day to a file”.');
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
+  let f; try { f = JSON.parse(text); } catch { return toast(tr('That file can’t be read. Check its commas and brackets.')); }
+  if (!f || typeof f !== 'object' || !f[DAYMARK]) return toast(tr('That file holds no day. Choose a file that was saved with “Save this day to a file”.'));
   let amount = null;
   if (f.times !== undefined) {
     const L = Array.isArray(f.times) ? f.times.map(x => [readTime(x?.from), x?.percent === null || x?.percent === '' ? NaN : +x?.percent]) : [], bad = L.findIndex(x => x[0] === null || x[0] === 1440 || !isFinite(x[1]));
-    if (!L.length || bad >= 0) return toast(L.length ? `Time number ${bad + 1} in that file is not right. It needs "from", such as "7:45", and "percent", such as 125.` : 'That file has no times in it.');
-    if (L.length > T.LONGEST) return toast('A day can have ' + T.LONGEST + ' times. That file has more.');
+    if (!L.length || bad >= 0) return toast(L.length ? tr('Time number {0} in that file is not right. It needs “from”, such as 7:45, and “percent”, such as 125.', bad + 1) : tr('That file has no times in it.'));
+    if (L.length > T.LONGEST) return toast(tr('A day can have {0} times. That file has more.', T.LONGEST));
     amount = T.tidyAmount(L);
   }
   const q = cleanDays({days: {day1: {name: f.name, hours: f.hours, amount}}, kinds: f.kinds}), day = q.days.day1, kinds = clone(plan.kinds || {});
@@ -302,53 +317,53 @@ function loadDay(text) {
     let key = Object.keys(kinds).find(x => JSON.stringify(kinds[x]) === JSON.stringify(v)); if (!key) { if (Object.keys(kinds).length >= 12) continue; key = newKey({...kinds, ...q.kinds}, 'own'); kinds[key] = v; }
     day.hours[key] = H;
   }
-  if (addDay(day, Object.keys(kinds).length ? kinds : null)) toast(`“${day.name}” is loaded and chosen.`);
+  if (addDay(day, Object.keys(kinds).length ? kinds : null)) toast(tr('“{0}” is loaded and chosen.', named(day.name)));
 }
-const filesHtml = save => `<h3>Days as files</h3>${save && saver ? '<button class="full" data-do="saveday" style="margin-bottom:8px">Save this day to a file</button>' : ''}<button class="full" data-do="pickday">Load a day from a file</button><input type="file" id="dayFile" accept=".json,application/json" hidden>`;
+const filesHtml = save => `<h3>${tr('Days as files')}</h3>${save && saver ? `<button class="full" data-do="saveday" style="margin-bottom:8px">${tr('Save this day to a file')}</button>` : ''}<button class="full" data-do="pickday">${tr('Load a day from a file')}</button><input type="file" id="dayFile" accept=".json,application/json" hidden>`;
 
 // The panel for one day. Ready-made days can only be looked at; a copy of them can be changed.
 function dayHtml() {
   const key = dayKey() || 'weekday', day = allDays()[key], mine = !!plan.days?.[key], own = Object.entries(plan.kinds || {});
   const row = ([k, name]) => {
     const H = paint?.key === k ? paint.hours : hoursOf(day, k), open = dayRow === k;
-    return `<li><button class="jam" data-do="dayrow" data-v="${k}" aria-expanded="${open}"><b>${esc(name)}</b>${open ? '' : hourChart([H], {max: 200, height: 34, label: 'By hour'})}</button>${open ? rowHtml(k, H, mine || !T.WEEKDAY[k], mine) : ''}</li>`;
+    return `<li><button class="jam" data-do="dayrow" data-v="${k}" aria-expanded="${open}"><b>${esc(name)}</b>${open ? '' : hourChart([H], {max: 200, height: 34, label: tr('By hour')})}</button>${open ? rowHtml(k, H, mine || !T.WEEKDAY[k], mine) : ''}</li>`;
   };
   const others = mine ? daysElsewhere() : [];
-  return `<button class="back" data-do="dayback">Back</button><h2>${esc(day.name)}</h2>
-  ${mine ? `<label for="dayName" class="soft">Name</label><input class="text" id="dayName" maxlength="40" value="${esc(day.name)}" style="margin-bottom:12px">` : '<p>This is a ready-made day. Make a copy to change its hours.</p><p><button class="main" data-do="copyday">Make a copy I can change</button></p>'}
-  ${timesHtml(day, mine)}<h3>${day.amount ? 'Where people go' : 'How busy each place is'}</h3><p class="soft">${day.amount ? 'These hours only decide where the traffic goes, not how much there is. Areas you marked as a school, shops and so on still follow them.' : 'How busy each kind of place is in every hour.'} 100% is its busiest hour on an ordinary weekday. These numbers are estimates.${mine ? ' Click a kind of place, then draw its hours with the mouse or a finger.' : ''}</p>
-  <ul class="list">${Object.entries(ROWS).map(row).join('')}</ul><p class="soft" style="margin-top:10px">Homes have no hours of their own. People leave home for these places and go back afterwards.</p>
-  <h3>My own kinds of place</h3><p class="soft">Make a stadium, a market or anything else with its own hours. Then draw an area on the map and choose it under “What is here”.</p>${own.length ? `<ul class="list" style="margin-bottom:10px">${own.map(([k, v]) => row([k, v.name])).join('')}</ul>` : ''}<button class="full" data-do="addkind">Add a kind of place</button>
-  ${mine ? `<h3>This day</h3>${others.length ? `<div class="row"><label for="bring">Take all hours from</label><select id="bring"><option value="">Choose a day</option>${others.map((o, i) => `<option value="${i}">${esc(o.label)}</option>`).join('')}</select></div>` : ''}<div class="pair"><button data-do="copyday">Make a copy</button><button data-do="delday">Delete this day</button></div>` : ''}${filesHtml(true)}`;
+  return `<button class="back" data-do="dayback">${tr('Back')}</button><h2>${esc(named(day.name))}</h2>
+  ${mine ? `<label for="dayName" class="soft">${tr('Name')}</label><input class="text" id="dayName" maxlength="40" value="${esc(named(day.name))}" style="margin-bottom:12px">` : '<p>' + tr('This is a ready-made day. Make a copy to change its hours.') + '</p><p><button class="main" data-do="copyday">' + tr('Make a copy I can change') + '</button></p>'}
+  ${timesHtml(day, mine)}<h3>${day.amount ? tr('Where people go') : tr('How busy each place is')}</h3><p class="soft">${day.amount ? tr('These hours only decide where the traffic goes, not how much there is. Areas you marked as a school, shops and so on still follow them. 100% is the busiest hour of a place on an ordinary weekday. These numbers are estimates.') : tr('How busy each kind of place is in every hour. 100% is its busiest hour on an ordinary weekday. These numbers are estimates.')}${mine ? ' ' + tr('Click a kind of place, then draw its hours with the mouse or a finger.') : ''}</p>
+  <ul class="list">${Object.entries(ROWS).map(([k, l]) => row([k, tr(l)])).join('')}</ul><p class="soft" style="margin-top:10px">${tr('Homes have no hours of their own. People leave home for these places and go back afterwards.')}</p>
+  <h3>${tr('My own kinds of place')}</h3><p class="soft">${tr('Make a stadium, a market or anything else with its own hours. Then draw an area on the map and choose it under “What is here”.')}</p>${own.length ? `<ul class="list" style="margin-bottom:10px">${own.map(([k, v]) => row([k, named(v.name)])).join('')}</ul>` : ''}<button class="full" data-do="addkind">${tr('Add a kind of place')}</button>
+  ${mine ? `<h3>${tr('This day')}</h3>${others.length ? `<div class="row"><label for="bring">${tr('Take all hours from')}</label><select id="bring"><option value="">${tr('Choose a day')}</option>${others.map((o, i) => `<option value="${i}">${esc(o.label)}</option>`).join('')}</select></div>` : ''}<div class="pair"><button data-do="copyday">${tr('Make a copy')}</button><button data-do="delday">${tr('Delete this day')}</button></div>` : ''}${filesHtml(true)}`;
 }
 function rowHtml(k, H, can, mine) {
   const own = plan.kinds?.[k], hour = h => Array.from({length: 24}, (_, i) => [i + h, two(i + h) + ':00']);
   const used = own ? (plan.areas || []).filter(a => a.kind === k).length : 0;
-  let h = `<div class="sheet"><div class="paint${can ? ' can' : ''}" ${can ? `data-key="${k}"` : ''}><em>200%</em><em style="top:50%">100%</em>${hourChart([H], {max: 200, height: 150, label: 'By hour'})}</div><p class="soft" id="paintNow">${can ? 'Draw across the bars to change them.' : 'The busiest hour is ' + span(H.indexOf(Math.max(...H))) + '.'}</p>`;
+  let h = `<div class="sheet"><div class="paint${can ? ' can' : ''}" ${can ? `data-key="${k}"` : ''}><em>200%</em><em style="top:50%">100%</em>${hourChart([H], {max: 200, height: 150, label: tr('By hour')})}</div><p class="soft" id="paintNow">${can ? tr('Draw across the bars to change them.') : tr('The busiest hour is {0}.', span(H.indexOf(Math.max(...H))))}</p>`;
   if (!can) return h + '</div>';
-  h += `<div class="set"><label>From ${pickOne('setA', hour(0), 8)}</label><label>to ${pickOne('setB', hour(1), 9)}</label><label>at ${pickOne('setV', Array.from({length: 21}, (_, i) => [i * 10, i * 10 + '%']), 100)}</label><button data-do="sethours">Set</button></div>
-  <div class="row"><label for="rowFrom">Or use the hours of</label><select id="rowFrom"><option value="">Choose</option><option value="closed">Closed all day</option>${own ? mine && plan.days[dayKey()].hours[k] ? '<option value="usual">Its usual hours</option>' : '' : Object.entries(T.DAYS).map(([d, v]) => `<option value="${d}">${v.name}</option>`).join('')}</select></div>`;
-  if (own) h += `<label for="kindName" class="soft">Name</label><input class="text" id="kindName" maxlength="40" value="${esc(own.name)}" style="margin-bottom:8px"><div class="row"><label for="kindPeak">Vehicles arriving in an hour at 100%</label>${pickOne('kindPeak', [...new Set([...PEAKS, own.peak])].sort((a, b) => a - b).map(v => [v, v]), own.peak)}</div>
-  <div class="row"><label for="kindStay">They leave</label>${pickOne('kindStay', STAYS, own.stay)}</div><p class="soft">${mine ? 'The hours you draw here count on this day only.' : 'The hours you draw here count on every day that has no other hours for it.'} ${used ? `${used} ${used === 1 ? 'area on this map uses' : 'areas on this map use'} it.` : 'No area on this map uses it yet.'}</p><button class="full" data-do="delkind">Delete this kind of place</button>`;
+  h += `<div class="set"><label>${tr('From')} ${pickOne('setA', hour(0), 8)}</label><label>${tr('to')} ${pickOne('setB', hour(1), 9)}</label><label>${tr('at')} ${pickOne('setV', Array.from({length: 21}, (_, i) => [i * 10, i * 10 + '%']), 100)}</label><button data-do="sethours">${tr('Set')}</button></div>
+  <div class="row"><label for="rowFrom">${tr('Or use the hours of')}</label><select id="rowFrom"><option value="">${tr('Choose')}</option><option value="closed">${tr('Closed all day')}</option>${own ? mine && plan.days[dayKey()].hours[k] ? '<option value="usual">' + tr('Its usual hours') + '</option>' : '' : Object.entries(T.DAYS).map(([d, v]) => `<option value="${d}">${named(v.name)}</option>`).join('')}</select></div>`;
+  if (own) h += `<label for="kindName" class="soft">${tr('Name')}</label><input class="text" id="kindName" maxlength="40" value="${esc(named(own.name))}" style="margin-bottom:8px"><div class="row"><label for="kindPeak">${tr('Vehicles arriving in an hour at 100%')}</label>${pickOne('kindPeak', [...new Set([...PEAKS, own.peak])].sort((a, b) => a - b).map(v => [v, v]), own.peak)}</div>
+  <div class="row"><label for="kindStay">${tr('They leave')}</label>${pickOne('kindStay', choices(STAYS), own.stay)}</div><p class="soft">${mine ? tr('The hours you draw here count on this day only.') : tr('The hours you draw here count on every day that has no other hours for it.')} ${used ? tr('{0} {0|area on this map uses|areas on this map use} it.', used) : tr('No area on this map uses it yet.')}</p><button class="full" data-do="delkind">${tr('Delete this kind of place')}</button>`;
   return h + '</div>';
 }
 // Days the person made on other maps of this browser, and the ready-made ones, to copy the hours from.
 function daysElsewhere() {
-  const out = Object.entries(T.DAYS).map(([, d]) => ({label: d.name, hours: d.hours}));
-  for (const c of [...FILES, ...Object.keys(mine)]) if (c !== opt.city) for (const d of Object.values(cleanDays(store.get('ctl-plan-' + c) || {}).days || {})) out.push({label: `${d.name} (${mine[c]?.name || $('city').querySelector(`[value="${c}"]`)?.text || c})`, hours: d.hours});
+  const out = Object.entries(T.DAYS).map(([, d]) => ({label: named(d.name), hours: d.hours}));
+  for (const c of [...FILES, ...Object.keys(mine)]) if (c !== opt.city) for (const d of Object.values(cleanDays(store.get('ctl-plan-' + c) || {}).days || {})) out.push({label: `${named(d.name)} (${mine[c]?.name || $('city').querySelector(`[value="${c}"]`)?.text || c})`, hours: d.hours});
   return out;
 }
 // Changes the hours of a row: on the person's own day, or the usual hours of a kind of their own.
 const setHours = (k, H) => edit(p => { const d = p.days?.[dayKey()]; if (d) { if (H) d.hours[k] = H; else delete d.hours[k]; } else if (p.kinds?.[k] && H) p.kinds[k].hours = H; });
 function copyDay() {
-  if (Object.keys(plan.days || {}).length >= 12) return toast('A map can have 12 days of your own. Delete one first.');
+  if (Object.keys(plan.days || {}).length >= 12) return toast(tr('A map can have 12 days of your own. Delete one first.'));
   const key = newKey(plan.days, 'day'), d = clone(allDays()[dayKey() || 'weekday']), names = new Set(Object.values(allDays()).map(x => x.name)); let n = 1, name;
   do { name = ('Copy of ' + d.name.replace(/^Copy of | \d+$/g, '')).slice(0, 36) + (n++ > 1 ? ' ' + n : ''); } while (names.has(name));
   pickTime('day:' + key, () => edit(p => { (p.days || (p.days = {}))[key] = {...d, name}; }));
 }
 // A new kind of place, busy from 9:00 to 17:00 until other hours are drawn. area: the area that becomes one.
 function addKind(area) {
-  if (Object.keys(plan.kinds || {}).length >= 12) { render(); return toast('A map can have 12 kinds of your own. Delete one first.'); }
+  if (Object.keys(plan.kinds || {}).length >= 12) { render(); return toast(tr('A map can have 12 kinds of your own. Delete one first.')); }
   const key = newKey(plan.kinds, 'own'); const names = Object.values(plan.kinds || {}).map(k => k.name); let n = 1; while (names.includes('My place' + (n > 1 ? ' ' + n : ''))) n++;
   const H = Array.from({length: 24}, (_, h) => h > 8 && h < 17 ? 100 : 0);
   dayRow = key; edit(p => { (p.kinds || (p.kinds = {}))[key] = {name: 'My place' + (n > 1 ? ' ' + n : ''), peak: 100, stay: 0, hours: H}; if (area !== undefined) setKind(p, area, key); });
@@ -376,7 +391,7 @@ function jump(h) {
 }
 // Runs the plan through the whole day and keeps how many vehicles are held up in each hour.
 async function findPeaks() {
-  const key = opt.time, R = await simulate([plan], 3, 'Looking for the busiest hours', 'for 3 simulated days', true);
+  const key = opt.time, R = await simulate([plan], 3, tr('Looking for the busiest hours'), tr('for 3 simulated days'), true);
   if (R && key === opt.time) { const held = R[0][0].hours.map((_, h) => mean(R[0].map(x => x.hours[h].held))); peaks = {held, top: held.indexOf(Math.max(...held))}; }
   render();
 }
@@ -404,19 +419,19 @@ const dayActs = {
   copyday: copyDay, delday: () => { const k = dayKey(); pickTime('day:weekday', () => edit(p => { delete p.days[k]; })); },
   addkind: () => { addKind(); panel.querySelector('.sheet')?.scrollIntoView({block: 'center'}); },
   delkind: () => { const k = dayRow; dayRow = null; edit(p => { (p.areas || []).forEach((a, i) => { if (a.kind === k) setKind(p, i, ''); }); delete p.kinds[k]; for (const d of Object.values(p.days || {})) delete d.hours[k]; }); },
-  sethours: () => { const a = +$('setA').value, b = +$('setB').value, v = +$('setV').value, H = hoursOf(allDays()[dayKey() || 'weekday'], dayRow).slice(); if (b <= a) return toast('The second time has to be later than the first.'); for (let h = a; h < b; h++) H[h] = v; setHours(dayRow, H); },
+  sethours: () => { const a = +$('setA').value, b = +$('setB').value, v = +$('setV').value, H = hoursOf(allDays()[dayKey() || 'weekday'], dayRow).slice(); if (b <= a) return toast(tr('The second time has to be later than the first.')); for (let h = a; h < b; h++) H[h] = v; setHours(dayRow, H); },
   // The times start out as what the places gave until now, in steps of 10%.
   owntimes: () => { const A = T.busyBy(dayNow()).map((v, h) => [h * 60, Math.round(v * 10) * 10]); setTimes(A.filter((x, i) => !i || x[1] !== A[i - 1][1])); },
   placetimes: () => edit(p => { delete p.days[dayKey()].amount; }),
-  cuttime: i => { const A = dayNow().amount, a = A[i][0], b = until(A, +i), half = (a + b) / 2, m = b - a > 10 ? Math.round(half / 5) * 5 : Math.round(half); if (A.length >= T.LONGEST) return toast('A day can have ' + T.LONGEST + ' times. Remove one first.'); setTimes([...A, [m, A[i][1]]]); },
+  cuttime: i => { const A = dayNow().amount, a = A[i][0], b = until(A, +i), half = (a + b) / 2, m = b - a > 10 ? Math.round(half / 5) * 5 : Math.round(half); if (A.length >= T.LONGEST) return toast(tr('A day can have {0} times. Remove one first.', T.LONGEST)); setTimes([...A, [m, A[i][1]]]); },
   droptime: i => { const A = dayNow().amount; setTimes(+i ? A.filter((_, k) => k !== +i) : [[0, A[1][1]], ...A.slice(2)]); },
   saveday: () => { saveDay(); }, pickday: () => $('dayFile').click(),
   peaks: () => { findPeaks(); }, jump: v => jump(+v)};
 function dayChange(t) {
   if (t.id === 'time') { if (t.value === 'new') addDay(); else pickTime(t.value); }
   if (t.dataset.times === 'end') endTime(+t.dataset.i, t.value);
-  if (t.dataset.times === 'percent') { const A = clone(dayNow().amount), v = parseFloat(t.value); if (!isFinite(v)) { render(); return toast('Write a percentage from 0 to ' + T.MOST + '.'); } A[t.dataset.i][1] = v; setTimes(A); }
-  if (t.id === 'dayFile' && t.files[0]) { t.files[0].text().then(loadDay, () => toast('That file can’t be read.')); t.value = ''; }
+  if (t.dataset.times === 'percent') { const A = clone(dayNow().amount), v = parseFloat(t.value); if (!isFinite(v)) { render(); return toast(tr('Write a percentage from 0 to {0}.', T.MOST)); } A[t.dataset.i][1] = v; setTimes(A); }
+  if (t.id === 'dayFile' && t.files[0]) { t.files[0].text().then(loadDay, () => toast(tr('That file can’t be read. Check its commas and brackets.'))); t.value = ''; }
   if (t.id === 'clock') jump(+t.value);
   if (t.id === 'pace') { opt.pace = +t.value; saveOpt(); render(); }
   if (t.id === 'dayName') { const k = dayKey(); edit(p => { p.days[k].name = t.value.trim().slice(0, 40) || 'My day'; }); }
@@ -438,7 +453,7 @@ function dayStats() {
 // ---- the panel ----
 // Building blocks of the panel: a row of buttons, a minus/plus stepper and a list. data-do names the action in the click handler below.
 const seg = (act, items, now, cls = '') => `<div class="seg ${cls}" role="group">${items.map(([v, l, off]) => `<button data-do="${act}" data-v="${v}" aria-pressed="${String(v) === String(now)}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
-const step = (act, v, unit, more = '', label = '') => `<span class="step"><button data-do="${act}" data-v="-1" ${more} aria-label="Less, ${esc(label)}">−</button><output>${v}${unit}</output><button data-do="${act}" data-v="1" ${more} aria-label="More, ${esc(label)}">+</button></span>`;
+const step = (act, v, unit, more = '', label = '') => `<span class="step"><button data-do="${act}" data-v="-1" ${more} aria-label="${tr('Less, {0}', esc(label))}">−</button><output>${v}${unit}</output><button data-do="${act}" data-v="1" ${more} aria-label="${tr('More, {0}', esc(label))}">+</button></span>`;
 const pickOne = (id, items, now, more = '') => `<select id="${id}" ${more}>${items.map(([v, l]) => `<option value="${v}" ${String(v) === String(now) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
 // The panel is written anew on every change. Scroll position and keyboard focus are put back afterwards.
 function render() {
@@ -451,34 +466,34 @@ function render() {
   if (!sel && !pen && !pave && !brush && !busy && screen === 'home') { jams(); aims(); }
   menu();
 }
-function busyHtml() { if (busy.plain) return `<h2>${busy.title}</h2><p class="soft">${busy.plain}</p><progress max="1" ${busy.value === undefined ? '' : `value="${busy.value}"`}></progress>${busy.quits ? '<p style="margin-top:14px"><button data-do="stop">Cancel</button></p>' : ''}`; return `<h2>${busy.title}</h2><p class="soft">Running the same trips through each layout, ${busy.note}.</p><progress id="bar" max="1" value="0"></progress><p style="margin-top:14px"><button data-do="stop">Cancel</button></p>`; }
+function busyHtml() { if (busy.plain) return `<h2>${busy.title}</h2><p class="soft">${busy.plain}</p><progress max="1" ${busy.value === undefined ? '' : `value="${busy.value}"`}></progress>${busy.quits ? '<p style="margin-top:14px"><button data-do="stop">' + tr('Cancel') + '</button></p>' : ''}`; return `<h2>${busy.title}</h2><p class="soft">${tr('Running the same trips through each layout, {0}.', busy.note)}</p><progress id="bar" max="1" value="0"></progress><p style="margin-top:14px"><button data-do="stop">${tr('Cancel')}</button></p>`; }
 function homeHtml() {
   const K = LOOK[view.dark ? 'dark' : 'light'];
-  return `${tabsHtml()}<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? 'Import a map, or manage my maps' : 'Import my own map'}</button>${mine[opt.city] ? `<div class="${mine[opt.city].city ? '' : 'pair'}" style="margin-bottom:14px">${mine[opt.city].city ? '' : `<button data-do="again" data-v="${esc(opt.city)}">Import this map again</button>`}<button data-do="dropmap" data-v="${esc(opt.city)}">Remove this map</button></div>${view.free?.length ? `<p class="soft">Click a grey zone round the map to add it with all its streets.${level.zoned?.have.length > 1 ? '' : ' That way a map can grow to about 12 km across.'}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">Remove the zone added last</button>` : ''}` : ''}<h2>Where it jams now</h2><ul class="list" id="jams"></ul>
-  <p class="soft" style="margin-top:10px">Click any junction or street on the map to change it.</p>
-  <h3>New roads</h3><p class="soft">Draw a local road, a link to a car park or a highway, straight or curved.</p><button class="full" data-do="newroad">Draw a new road</button>
+  return `${tabsHtml()}<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? tr('Import a map, or manage my maps') : tr('Import my own map')}</button>${mine[opt.city] ? `<div class="${mine[opt.city].city ? '' : 'pair'}" style="margin-bottom:14px">${mine[opt.city].city ? '' : `<button data-do="again" data-v="${esc(opt.city)}">${tr('Import this map again')}</button>`}<button data-do="dropmap" data-v="${esc(opt.city)}">${tr('Remove this map')}</button></div>${view.free?.length ? `<p class="soft">${tr('Click a grey zone round the map to add it with all its streets.')}${level.zoned?.have.length > 1 ? '' : ' ' + tr('That way a map can grow to about 12 km across.')}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">${tr('Remove the zone added last')}</button>` : ''}` : ''}<h2>${tr('Where it jams now')}</h2><ul class="list" id="jams"></ul>
+  <p class="soft" style="margin-top:10px">${tr('Click any junction or street on the map to change it.')}</p>
+  <h3>${tr('New roads')}</h3><p class="soft">${tr('Draw a local road, a link to a car park or a highway, straight or curved.')}</p><button class="full" data-do="newroad">${tr('Draw a new road')}</button>
   ${timeHtml()}
-  <h3>Traffic from one area</h3><p class="soft">Draw round a housing estate, a shopping street or any other part of the map, then raise or lower its traffic. You can also mark it as a school, shops, homes and so on.</p>
-  ${plan.areas ? `<ul class="list" style="margin-bottom:10px">${plan.areas.map((a, i) => `<li><button class="jam" data-do="go" data-k="area" data-v="${i}"><b>${esc(a.name)}</b><br><span class="soft">${percent(a.out)} setting out, ${percent(a.in)} arriving</span></button></li>`).join('')}</ul>` : ''}<button class="full" data-do="draw">Draw an area</button>
+  <h3>${tr('Traffic from one area')}</h3><p class="soft">${tr('Draw round a housing estate, a shopping street or any other part of the map, then raise or lower its traffic. You can also mark it as a school, shops, homes and so on.')}</p>
+  ${plan.areas ? `<ul class="list" style="margin-bottom:10px">${plan.areas.map((a, i) => `<li><button class="jam" data-do="go" data-k="area" data-v="${i}"><b>${esc(named(a.name))}</b><br><span class="soft">${tr('{0} setting out, {1} arriving', percent(a.out), percent(a.in))}</span></button></li>`).join('')}</ul>` : ''}<button class="full" data-do="draw">${tr('Draw an area')}</button>
   ${edgesHtml()}
-  <h3>Where they are going</h3><div id="aims"></div><label class="check"><input type="checkbox" id="dye" ${opt.dye ? 'checked' : ''}>Colour vehicles by where they are going</label><p class="soft">Click a vehicle to see its destination and the way there.</p>
-  <h3>Traffic</h3>
-  <label for="volume" class="row"><span>Amount of traffic</span><b id="vol">${Math.round(opt.volume * 100)}%</b></label><input type="range" id="volume" min="0.4" max="2" step="0.1" value="${opt.volume}">
-  <div class="row"><label for="accidents">Breakdowns and crashes</label>${pickOne('accidents', [['off', 'Off'], ['rare', 'Rare'], ['often', 'Often']], opt.accidents)}</div>
-  <p class="soft">${level.notes?.length ? esc(level.notes.join(' ')) + ' ' : ''}Streets, lights and bus lines come from OpenStreetMap. The amount of traffic, light timings and some lane counts are estimates, and there are no pedestrians, cyclists or parked cars. So read results as better or worse, not as a forecast.</p>
-  <details><summary>Map colours</summary><div class="key">${Object.entries(USES).map(([k, l]) => `<span><i style="background:${K[k]}"></i>${l}</span>`).join('')}</div></details>`;
+  <h3>${tr('Where they are going')}</h3><div id="aims"></div><label class="check"><input type="checkbox" id="dye" ${opt.dye ? 'checked' : ''}>${tr('Colour vehicles by where they are going')}</label><p class="soft">${tr('Click a vehicle to see its destination and the way there.')}</p>
+  <h3>${tr('Traffic')}</h3>
+  <label for="volume" class="row"><span>${tr('Amount of traffic')}</span><b id="vol">${Math.round(opt.volume * 100)}%</b></label><input type="range" id="volume" min="0.4" max="2" step="0.1" value="${opt.volume}">
+  <div class="row"><label for="accidents">${tr('Breakdowns and crashes')}</label>${pickOne('accidents', [['off', tr('Off')], ['rare', tr('Rare')], ['often', tr('Often')]], opt.accidents)}</div>
+  <p class="soft">${level.notes?.length ? esc(level.notes.map(said).join(' ')) + ' ' : ''}${tr('Streets, lights and bus lines come from OpenStreetMap. The amount of traffic, light timings and some lane counts are estimates, and there are no pedestrians, cyclists or parked cars. So read results as better or worse, not as a forecast.')}</p>
+  <details><summary>${tr('Map colours')}</summary><div class="key">${Object.entries(USES).map(([k, l]) => `<span><i style="background:${K[k]}"></i>${tr(l)}</span>`).join('')}</div></details>`;
 }
 // The two halves of the home panel. The number of changes shows on the tab, so that nobody has to look for them.
-function tabsHtml() { const n = places.reduce((s, x) => s + x.items.length, 0); return seg('tab', [['city', 'City'], ['plan', `My plan${n ? ` (${n})` : ''}`]], tab, 'tabs'); }
+function tabsHtml() { const n = places.reduce((s, x) => s + x.items.length, 0); return seg('tab', [['city', tr('City')], ['plan', tr('My plan') + (n ? ` (${n})` : '')]], tab, 'tabs'); }
 const planOpen = () => tab === 'plan' && screen === 'home' && !sel && !pen && !pave && !brush && !busy;
 // Every change on its own line. A place with more than one gets a title that folds its changes away. data-at ties a place to its outline on the map.
 function planHtml() {
   const go = (x, inner) => `<button class="plain" data-do="go" data-k="${x.kind}" data-v="${x.id}">${inner}</button>`;
-  const group = x => { const open = !folded.has(x.key); return `<li data-at="${x.key}"><div class="row"><button class="plain fold" data-do="fold" data-v="${x.key}" aria-expanded="${open}"><b>${esc(x.name)}</b>&nbsp;(${x.items.length})</button><button data-do="drop" data-v="${x.key}" aria-label="Remove all changes at ${esc(x.name)}">Remove all</button></div>${open ? `<ul class="list">${x.items.map((c, i) => `<li class="row">${go(x, esc(c.text))}<button data-do="drop" data-v="${x.key}" data-i="${i}" aria-label="Remove: ${esc(c.text)}, at ${esc(x.name)}">Remove</button></li>`).join('')}</ul>` : ''}</li>`; };
-  const single = x => `<li class="row" data-at="${x.key}">${go(x, `<b>${esc(x.name)}</b><br>${esc(x.items[0].text)}`)}<button data-do="drop" data-v="${x.key}" aria-label="Remove the change at ${esc(x.name)}">Remove</button></li>`;
-  return `${tabsHtml()}<h2>My plan</h2>${places.length ? `<p class="soft">Point at a place to see it outlined in green on the map. Click a change to go there.</p><ul class="list plan">${places.map(x => x.items.length > 1 ? group(x) : single(x)).join('')}</ul>` : '<p class="soft">No changes yet. This is the street layout on the map today. Click any junction or street on the map to change it.</p>'}
-  <p style="margin-top:14px"><button class="main" data-do="test" ${places.length ? '' : 'disabled'}>Test my plan against today</button></p>${places.length ? '<button data-do="clear" class="full">Remove all changes</button>' : ''}
-  <details><summary>Save or load a plan</summary><p class="soft">Your plan is kept in this browser. Copy the text to keep it elsewhere or send it to someone.</p><textarea id="code" aria-label="Plan as text">${esc(JSON.stringify({city: opt.city, ...plan}))}</textarea><div class="row"><button data-do="copy">Copy</button><button data-do="paste">Load this text</button></div></details>`;
+  const group = x => { const open = !folded.has(x.key); return `<li data-at="${x.key}"><div class="row"><button class="plain fold" data-do="fold" data-v="${x.key}" aria-expanded="${open}"><b>${esc(x.name)}</b>&nbsp;(${x.items.length})</button><button data-do="drop" data-v="${x.key}" aria-label="${tr('Remove all changes at {0}', esc(x.name))}">${tr('Remove all')}</button></div>${open ? `<ul class="list">${x.items.map((c, i) => `<li class="row">${go(x, esc(c.text))}<button data-do="drop" data-v="${x.key}" data-i="${i}" aria-label="${tr('Remove: {0}, at {1}', esc(c.text), esc(x.name))}">${tr('Remove')}</button></li>`).join('')}</ul>` : ''}</li>`; };
+  const single = x => `<li class="row" data-at="${x.key}">${go(x, `<b>${esc(x.name)}</b><br>${esc(x.items[0].text)}`)}<button data-do="drop" data-v="${x.key}" aria-label="${tr('Remove the change at {0}', esc(x.name))}">${tr('Remove')}</button></li>`;
+  return `${tabsHtml()}<h2>${tr('My plan')}</h2>${places.length ? `<p class="soft">${tr('Point at a place to see it outlined in green on the map. Click a change to go there.')}</p><ul class="list plan">${places.map(x => x.items.length > 1 ? group(x) : single(x)).join('')}</ul>` : '<p class="soft">' + tr('No changes yet. This is the street layout on the map today. Click any junction or street on the map to change it.') + '</p>'}
+  <p style="margin-top:14px"><button class="main" data-do="test" ${places.length ? '' : 'disabled'}>${tr('Test my plan against today')}</button></p>${places.length ? '<button data-do="clear" class="full">' + tr('Remove all changes') + '</button>' : ''}
+  <details><summary>${tr('Save or load a plan')}</summary><p class="soft">${tr('Your plan is kept in this browser. Copy the text to keep it elsewhere or send it to someone.')}</p><textarea id="code" aria-label="${tr('Plan as text')}">${esc(JSON.stringify({city: opt.city, ...plan}))}</textarea><div class="row"><button data-do="copy">${tr('Copy')}</button><button data-do="paste">${tr('Load this text')}</button></div></details>`;
 }
 // Marks the place under the pointer, or the one that has the keyboard focus. When it is out of sight, the map moves there after a moment.
 function point(key) {
@@ -494,7 +509,7 @@ const placeAt = e => e?.closest?.('[data-at]')?.dataset.at ?? null;
 panel.addEventListener('pointerover', e => point(placeAt(e.target))); panel.addEventListener('pointerleave', () => point(null));
 panel.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) point(placeAt(e.target)); }); panel.addEventListener('focusout', () => { if (!panel.matches(':hover')) point(null); });
 const percent = v => Math.round(v * 100) + '%';
-const bars = (o, unit) => { const all = Object.entries(o).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), m = all[0]?.[1] || 1; return all.length ? `<div class="aims">${all.map(([k, v]) => `<div><i style="background:${T.WHY[k].color}"></i><span>${T.WHY[k].label}</span><u><s style="width:${v / m * 100}%;background:${T.WHY[k].color}"></s></u><b>${unit(v)}</b></div>`).join('')}</div>` : '<p class="soft">Nobody right now.</p>'; };
+const bars = (o, unit) => { const all = Object.entries(o).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), m = all[0]?.[1] || 1; return all.length ? `<div class="aims">${all.map(([k, v]) => `<div><i style="background:${T.WHY[k].color}"></i><span>${tr(T.WHY[k].label)}</span><u><s style="width:${v / m * 100}%;background:${T.WHY[k].color}"></s></u><b>${unit(v)}</b></div>`).join('')}</div>` : '<p class="soft">' + tr('Nobody right now.') + '</p>'; };
 function aims() {
   const box = $('aims'), o = {}; if (!box) return; let n = 0;
   for (const l of net.links) for (const k of l.lanes) for (const c of k.cars) if (c.why) { o[c.why] = (o[c.why] || 0) + 1; n++; }
@@ -502,8 +517,8 @@ function aims() {
 }
 function penHtml() {
   const n = pen.pts.length;
-  return `<h2>Draw an area</h2><p>${!n ? 'Click the map where the outline should start.' : n < 3 ? 'Click the next corner. Straight lines join the corners.' : 'Click more corners, or click the green dot to close the outline.'}</p><p class="soft">Drag to move the map and scroll to zoom while you draw.</p>
-  <p><button class="main" data-do="shut" ${n < 3 ? 'disabled' : ''}>Close the outline</button></p><div class="row"><button data-do="unpen" ${n ? '' : 'disabled'}>Remove the last corner</button><button data-do="nopen">Cancel</button></div>`;
+  return `<h2>${tr('Draw an area')}</h2><p>${!n ? tr('Click the map where the outline should start.') : n < 3 ? tr('Click the next corner. Straight lines join the corners.') : tr('Click more corners, or click the green dot to close the outline.')}</p><p class="soft">${tr('Drag to move the map and scroll to zoom while you draw.')}</p>
+  <p><button class="main" data-do="shut" ${n < 3 ? 'disabled' : ''}>${tr('Close the outline')}</button></p><div class="row"><button data-do="unpen" ${n ? '' : 'disabled'}>${tr('Remove the last corner')}</button><button data-do="nopen">${tr('Cancel')}</button></div>`;
 }
 const counts = new Map();
 function countOf(i) {                            // vehicles an hour in this area, with and without its settings
@@ -519,13 +534,13 @@ const edgeSet = E => T.matchEdges(edges, plan.edges).find(x => x[0] === E)?.[1] 
 const edgesAt = i => edges.filter(E => E.nodes.some(n => level.roads[i].a === n || level.roads[i].b === n));
 // Which way out of the map, in words.
 const outward = E => Math.abs(E.out[0]) > Math.abs(E.out[1]) ? E.out[0] > 0 ? 'east' : 'west' : E.out[1] > 0 ? 'south' : 'north';
-const edgeText = (E, e) => !E.goes ? percent(e.in) + ' coming in' : !E.comes ? percent(e.out) + ' leaving' : e.in === e.out ? percent(e.in) + ' both ways' : `${percent(e.in)} coming in, ${percent(e.out)} leaving`;
+const edgeText = (E, e) => !E.goes ? tr('{0} coming in', percent(e.in)) : !E.comes ? tr('{0} leaving', percent(e.out)) : e.in === e.out ? tr('{0} both ways', percent(e.in)) : tr('{0} coming in, {1} leaving', percent(e.in), percent(e.out));
 function setEdge(E, way, v) {                    // way: 'in' or 'out'. v: 1 is the usual amount
   const now = edgeSet(E);
   return edit(p => { p.edges = [...(p.edges || []).filter((e, k) => plan.edges[k] !== now), {at: E.at.map(Math.round), in: now.in, out: now.out, [way]: v}]; });
 }
 const nearStep = v => STEPS.reduce((b, x, k) => Math.abs(x - v) < Math.abs(STEPS[b] - v) ? k : b, 0);
-const anHour = v => v < 1 ? 'none' : v < 10 ? 'under 10' : 'about ' + Math.round(v / 10) * 10;
+const anHour = v => v < 1 ? tr('none') : v < 10 ? tr('under 10') : tr('about {0}', Math.round(v / 10) * 10);
 function edgeCount(E) {                          // vehicles an hour there, with and without its settings
   const e = edgeSet(E), key = JSON.stringify(['edge', opt.city, opt.time, dayNow() && hourNow(), rangeNow(), plan.days, plan.kinds, opt.volume, plan.areas, plan.edges, E.at]); if (counts.has(key)) return counts.get(key);
   const now = T.countEdge(base, settings(), E, 16000), r = {now, usual: e.in === 1 && e.out === 1 ? now : T.countEdge(base, {...settings(), edges: (plan.edges || []).filter(x => x !== e)}, E, 16000)};
@@ -534,16 +549,16 @@ function edgeCount(E) {                          // vehicles an hour there, with
 // The part of a street's panel about the edge of the map.
 function edgeHtml(i) {
   const all = edgesAt(i); if (!all.length) return '';
-  const row = (E, way, label) => { const k = edges.indexOf(E), v = edgeSet(E)[way], c = edgeCount(E), n = anHour(c.now[way]), id = `edge-${way}-${k}`; return `<label for="${id}" class="row" style="margin:14px 0 0"><span>${label}</span><b id="${id}Now">${percent(v)}</b></label><input type="range" id="${id}" data-edge="${k}" data-way="${way}" min="0" max="${STEPS.length - 1}" step="1" value="${nearStep(v)}" aria-valuetext="${percent(v)}"><p class="soft">${n[0].toUpperCase() + n.slice(1)} an hour${v === 1 ? '' : `, usually ${anHour(c.usual[way])}`}.</p>`; };
-  return `<h3>Traffic at the edge of the map</h3><p class="soft">This street goes on outside the map. Choose how much traffic it brings in and takes away.</p>${all.map(E => `${all.length > 1 ? `<p><b>To the ${outward(E)}</b></p>` : ''}${E.comes ? row(E, 'in', 'Vehicles coming in') : ''}${E.goes ? row(E, 'out', 'Vehicles leaving') : ''}`).join('')}
-  <p class="soft">These are estimates for ${whenText()}. If more vehicles want to come in than the street can take, they wait outside the map, and a red label shows how many. Tests of your plan use the same setting for today and for the plan.</p>`;
+  const row = (E, way, label) => { const k = edges.indexOf(E), v = edgeSet(E)[way], c = edgeCount(E), n = anHour(c.now[way]), id = `edge-${way}-${k}`; return `<label for="${id}" class="row" style="margin:14px 0 0"><span>${label}</span><b id="${id}Now">${percent(v)}</b></label><input type="range" id="${id}" data-edge="${k}" data-way="${way}" min="0" max="${STEPS.length - 1}" step="1" value="${nearStep(v)}" aria-valuetext="${percent(v)}"><p class="soft">${cap(v === 1 ? tr('{0} an hour.', n) : tr('{0} an hour, usually {1}.', n, anHour(c.usual[way])))}</p>`; };
+  return `<h3>${tr('Traffic at the edge of the map')}</h3><p class="soft">${tr('This street goes on outside the map. Choose how much traffic it brings in and takes away.')}</p>${all.map(E => `${all.length > 1 ? `<p><b>${tr(WAYS[outward(E)].edge)}</b></p>` : ''}${E.comes ? row(E, 'in', tr('Vehicles coming in')) : ''}${E.goes ? row(E, 'out', tr('Vehicles leaving')) : ''}`).join('')}
+  <p class="soft">${tr('These numbers are estimates for {0}.', whenText())} ${tr('If more vehicles want to come in than the street can take, they wait outside the map, and a red label shows how many.')} ${tr('Tests of your plan use the same setting for today and for the plan.')}</p>`;
 }
 // The list on the home panel: changed places first, then the biggest streets. Smaller streets are folded away.
 function edgesHtml() {
   if (!edges.length) return '';
-  const on = E => { const e = edgeSet(E); return e.in !== 1 || e.out !== 1; }, item = E => `<li><button class="jam" data-do="edge" data-v="${edges.indexOf(E)}"><b>${esc(E.name || 'Unnamed street')}</b><br><span class="soft">To the ${outward(E)}, ${edgeText(E, edgeSet(E))}</span></button></li>`;
+  const on = E => { const e = edgeSet(E); return e.in !== 1 || e.out !== 1; }, item = E => `<li><button class="jam" data-do="edge" data-v="${edges.indexOf(E)}"><b>${esc(named(E.name) || tr('Unnamed street'))}</b><br><span class="soft">${tr(WAYS[outward(E)].edge)}, ${edgeText(E, edgeSet(E))}</span></button></li>`;
   const mine = edges.filter(on), rest = edges.filter(E => !on(E)), big = rest.filter(E => E.rank > 3).slice(0, 6), small = rest.filter(E => !big.includes(E));
-  return `<h3>Traffic at the edge of the map</h3><p class="soft">Raise or lower the traffic on a main road or highway where it leaves the map.</p>${mine.length + big.length ? `<ul class="list">${[...mine, ...big].map(item).join('')}</ul>` : ''}${small.length ? `<details><summary>${mine.length + big.length ? 'Other streets' : 'Streets'} at the edge (${small.length})</summary><ul class="list">${small.map(item).join('')}</ul></details>` : ''}`;
+  return `<h3>${tr('Traffic at the edge of the map')}</h3><p class="soft">${tr('Raise or lower the traffic on a main road or highway where it leaves the map.')}</p>${mine.length + big.length ? `<ul class="list">${[...mine, ...big].map(item).join('')}</ul>` : ''}${small.length ? `<details><summary>${mine.length + big.length ? tr('Other streets at the edge') : tr('Streets at the edge')} (${small.length})</summary><ul class="list">${small.map(item).join('')}</ul></details>` : ''}`;
 }
 // Shows the street at such a place, with its end at the edge in view.
 function goEdge(E) {
@@ -553,23 +568,28 @@ function goEdge(E) {
 // The panel for a drawn area. The sections after it do the same for a vehicle, a junction and a street.
 function areaHtml(i) {
   const a = plan.areas[i], c = countOf(i), n = anHour;
-  const like = a.kind ? 'typical is' : 'usually', row = (id, label, v, now, usual) => `<label for="${id}" class="row" style="margin:14px 0 0"><span>${label}</span><b id="${id}Now">${percent(v)}</b></label><input type="range" id="${id}" min="0" max="${STEPS.length - 1}" step="1" value="${nearStep(v)}" aria-valuetext="${percent(v)}"><p class="soft">${n(now)[0].toUpperCase() + n(now).slice(1)} an hour${v === 1 ? '' : `, ${like} ${n(usual)}`}.</p>`;
-  return `<button class="back" data-do="back">Back</button><h2>${esc(a.name)}</h2>
-  <div class="row"><label for="areaKind">What is here</label>${pickOne('areaKind', [['', 'As on the map'], ...Object.entries(T.KINDS).map(([k, v]) => [k, v.label]), ...Object.entries(plan.kinds || {}).map(([k, v]) => [k, esc(v.name)]), ['new', 'A new kind of place…']], a.kind || '')}</div>
-  ${plan.kinds?.[a.kind] ? `<p class="soft">It gets the traffic you chose for this kind of place, whatever its size. 100% is the number you chose.</p>` : a.kind ? `<p class="soft">It gets the typical traffic of this kind of place, at this size and time of day, instead of what the map shows here. 100% is typical.</p>` : ''}${row('areaOut', 'Vehicles setting out from here', a.out, c.now.out, c.usual.out)}${row('areaIn', 'Vehicles coming here', a.in, c.now.in, c.usual.in)}
-  ${a.kind && a.kind !== 'home' ? `<h3>Its hours</h3><div class="still">${hourChart([hoursOf(dayNow() || T.DAYS.weekday, a.kind)], {max: 200, now: dayNow() ? hourNow() : -1, label: 'By hour'})}</div><button class="full" data-do="areaday" data-v="${a.kind}">See or change its hours</button>` : ''}
-  <h3>What these trips are for</h3>${bars(c.now.why, v => Math.round(v) + '/h')}
-  <p class="soft" style="margin-top:12px">These numbers are estimates for ${whenText()}${a.kind ? '' : ' from the homes, workplaces, shops and other places inside the outline. If the outline covers a street at the edge of the map, the traffic entering and leaving there counts too'}. Tests of your plan use the same setting for today and for the plan.</p>
-  <label for="areaName" class="soft">Name</label><input class="text" id="areaName" maxlength="40" value="${esc(a.name)}">
-  <p class="soft" style="margin-top:12px">Drag the blue corners on the map to change the shape.</p><button class="full" data-do="noarea">Delete this area</button>`;
+  const row = (id, label, v, now, usual) => `<label for="${id}" class="row" style="margin:14px 0 0"><span>${label}</span><b id="${id}Now">${percent(v)}</b></label><input type="range" id="${id}" min="0" max="${STEPS.length - 1}" step="1" value="${nearStep(v)}" aria-valuetext="${percent(v)}"><p class="soft">${cap(tr(v === 1 ? later('{0} an hour.') : a.kind ? later('{0} an hour, typical is {1}.') : later('{0} an hour, usually {1}.'), n(now), n(usual)))}</p>`;
+  return `<button class="back" data-do="back">${tr('Back')}</button><h2>${esc(named(a.name))}</h2>
+  <div class="row"><label for="areaKind">${tr('What is here')}</label>${pickOne('areaKind', [['', tr('As on the map')], ...Object.entries(T.KINDS).map(([k, v]) => [k, tr(v.label)]), ...Object.entries(plan.kinds || {}).map(([k, v]) => [k, esc(named(v.name))]), ['new', tr('A new kind of place…')]], a.kind || '')}</div>
+  ${plan.kinds?.[a.kind] ? `<p class="soft">${tr('It gets the traffic you chose for this kind of place, whatever its size. 100% is the number you chose.')}</p>` : a.kind ? `<p class="soft">${tr('It gets the typical traffic of this kind of place, at this size and time of day, instead of what the map shows here. 100% is typical.')}</p>` : ''}${row('areaOut', tr('Vehicles setting out from here'), a.out, c.now.out, c.usual.out)}${row('areaIn', tr('Vehicles coming here'), a.in, c.now.in, c.usual.in)}
+  ${a.kind && a.kind !== 'home' ? `<h3>${tr('Its hours')}</h3><div class="still">${hourChart([hoursOf(dayNow() || T.DAYS.weekday, a.kind)], {max: 200, now: dayNow() ? hourNow() : -1, label: tr('By hour')})}</div><button class="full" data-do="areaday" data-v="${a.kind}">${tr('See or change its hours')}</button>` : ''}
+  <h3>${tr('What these trips are for')}</h3>${bars(c.now.why, v => Math.round(v) + '/h')}
+  <p class="soft" style="margin-top:12px">${a.kind ? tr('These numbers are estimates for {0}.', whenText()) : tr('These numbers are estimates for {0} from the homes, workplaces, shops and other places inside the outline. If the outline covers a street at the edge of the map, the traffic entering and leaving there counts too.', whenText())} ${tr('Tests of your plan use the same setting for today and for the plan.')}</p>
+  <label for="areaName" class="soft">${tr('Name')}</label><input class="text" id="areaName" maxlength="40" value="${esc(named(a.name))}">
+  <p class="soft" style="margin-top:12px">${tr('Drag the blue corners on the map to change the shape.')}</p><button class="full" data-do="noarea">${tr('Delete this area')}</button>`;
 }
-const goal = c => c.spot?.park ? `the car park on ${esc(level.roads[+c.dest.slice(1)]?.name || 'the new road')}${c.to?.name ? ', for ' + esc(c.to.name) : ''}` : c.to ? (c.to.name ? esc(c.to.name) : `on ${esc(level.roads[+c.dest.slice(1)]?.name || 'an unnamed street')}`) : 'outside this map';
+function goal(c) {                               // where a vehicle is going, as HTML
+  if (!c.to && !c.spot?.park) return tr('outside this map');
+  const street = esc(named(level.roads[+c.dest.slice(1)]?.name) || ''), place = c.to?.name && esc(named(c.to.name));
+  if (c.spot?.park) return (street ? tr('the car park on {0}', street) : tr('the car park on the new road')) + (place ? tr(', for {0}', place) : '');
+  return place || (street ? tr('on {0}', street) : tr('on an unnamed street'));
+}
 function carHtml(c) {
-  if (c.line) return `<button class="back" data-do="back">Back</button><h2>City bus ${esc(c.line.ref)}</h2><p>It follows its real line and stops along the way.</p><p id="carNow" class="soft"></p>`;
+  if (c.line) return `<button class="back" data-do="back">${tr('Back')}</button><h2>${tr('City bus {0}', esc(c.line.ref))}</h2><p>${tr('It follows its real line and stops along the way.')}</p><p id="carNow" class="soft"></p>`;
   const W = T.WHY[c.why], o = c.from && Object.entries(sim.demand.all).filter(([, L]) => L.includes(c.from)).map(x => x[0]), k = o && (o.find(x => x !== 'work') || o[0]);
-  return `<button class="back" data-do="back">Back</button><h2>${T.TYPES[c.type].name}</h2>
-  ${c.why === 'pass' ? `<div class="row"><b style="text-align:left"><i class="blob" style="background:${W.color}"></i>Passing through</b></div><p>It comes from outside this map and leaves it again, without stopping here. It keeps to main roads, and takes local streets, slow streets and bumps only when there is no other way or the main roads are jammed.</p>` : `<div class="row"><span>Going to</span><b><i class="blob" style="background:${W.color}"></i>${W.label}</b></div><div class="row"><span>Place</span><b>${goal(c)}</b></div>
-  <div class="row"><span>Set out from</span><b>${c.from ? c.from.name ? esc(c.from.name) : k === 'home' ? 'Home' : k ? T.WHY[k].label : 'This map' : 'outside this map'}</b></div>`}<p id="carNow" class="soft"></p>`;
+  return `<button class="back" data-do="back">${tr('Back')}</button><h2>${tr(T.TYPES[c.type].name)}</h2>
+  ${c.why === 'pass' ? `<div class="row"><b style="text-align:left"><i class="blob" style="background:${W.color}"></i>${tr('Passing through')}</b></div><p>${tr('It comes from outside this map and leaves it again, without stopping here. It keeps to main roads, and takes local streets, slow streets and bumps only when there is no other way or the main roads are jammed.')}</p>` : `<div class="row"><span>${tr('Going to')}</span><b><i class="blob" style="background:${W.color}"></i>${tr(W.label)}</b></div><div class="row"><span>${tr('Place')}</span><b>${goal(c)}</b></div>
+  <div class="row"><span>${tr('Set out from')}</span><b>${c.from ? c.from.name ? esc(named(c.from.name)) : k ? tr(T.WHY[k].label) : tr('This map') : tr('outside this map')}</b></div>`}<p id="carNow" class="soft"></p>`;
 }
 const alive = c => !!c.link && c.link.lanes[c.lane]?.cars.includes(c);
 function wayOf(c) {                              // the line ahead of a vehicle, up to its door
@@ -596,25 +616,25 @@ function jamList() {
 function jams() {
   const ul = $('jams'); if (!ul) return;
   const J = jamList(), max = Math.max(8, J[0]?.[1] || 0);
-  if (!J.length) { ul.innerHTML = '<li class="soft">Traffic is flowing. Nothing is queueing.</li>'; return; }
+  if (!J.length) { ul.innerHTML = '<li class="soft">' + tr('Traffic is flowing. Nothing is queueing.') + '</li>'; return; }
   while (ul.children.length > J.length || ul.firstElementChild && !ul.firstElementChild.firstElementChild) ul.lastElementChild.remove();
   J.forEach(([n, v], i) => {
     let li = ul.children[i];
     if (!li) { li = document.createElement('li'); li.innerHTML = '<button class="jam" data-do="go" data-k="node"><b></b> <span class="soft"></span><i></i></button>'; ul.append(li); }
-    const b = li.firstElementChild; b.dataset.v = n; b.children[0].textContent = nodeName(n); b.children[1].textContent = Math.round(v) + ' held up'; b.children[2].style.width = v / max * 100 + '%';
+    const b = li.firstElementChild; b.dataset.v = n; b.children[0].textContent = nodeName(n); b.children[1].textContent = tr('{0} held up', Math.round(v)); b.children[2].style.width = v / max * 100 + '%';
   });
 }
-const ARROW = {1: '<path d="M20 22V13H7M11 8l-5 5 5 5"/>', 2: '<path d="M13 23V4M7 9l6-6 6 6"/>', 4: '<path d="M6 22V13h13M15 8l5 5-5 5"/>'}, TURN = {1: 'left', 2: 'straight on', 4: 'right'};
+const ARROW = {1: '<path d="M20 22V13H7M11 8l-5 5 5 5"/>', 2: '<path d="M13 23V4M7 9l6-6 6 6"/>', 4: '<path d="M6 22V13h13M15 8l5 5-5 5"/>'}, TURN = {1: later('left'), 2: later('straight on'), 4: later('right')};
 function laneHtml(a) {
-  const l = a.link && (draft ? draft.net.byKey.get(a.link.key) : a.link); if (!l) return '<p class="soft">No traffic comes in this way.</p>';
+  const l = a.link && (draft ? draft.net.byKey.get(a.link.key) : a.link); if (!l) return '<p class="soft">' + tr('No traffic comes in this way.') + '</p>';
   const show = net.side < 0 ? l.shown.map((m, i) => [m, i]) : l.shown.map((m, i) => [m, i]).reverse();   // as the driver sees them, left to right
-  return `<div class="lanes">${show.map(([m, i]) => `<div class="lane" style="border-top:5px solid ${joins?.from.find(f => f.l.key === l.key && f.i === i)?.color || 'transparent'}">${[1, 2, 4].filter(b => l.possible & b).map(b => `<button data-do="arrow" data-r="${a.i}" data-d="${a.dir}" data-l="${i}" data-v="${b}" aria-pressed="${!!(m & b)}" aria-label="Lane ${i + 1} from the kerb: ${TURN[b]}"><svg viewBox="0 0 26 26">${ARROW[b]}</svg></button>`).join('')}</div>`).join('')}</div>`;
+  return `<div class="lanes">${show.map(([m, i]) => `<div class="lane" style="border-top:5px solid ${joins?.from.find(f => f.l.key === l.key && f.i === i)?.color || 'transparent'}">${[1, 2, 4].filter(b => l.possible & b).map(b => `<button data-do="arrow" data-r="${a.i}" data-d="${a.dir}" data-l="${i}" data-v="${b}" aria-pressed="${!!(m & b)}" aria-label="${tr('Lane {0} from the kerb: {1}', i + 1, tr(TURN[b]))}"><svg viewBox="0 0 26 26">${ARROW[b]}</svg></button>`).join('')}</div>`).join('')}</div>`;
 }
 function firstHtml(a) {                          // lanes into a roundabout: every exit, or the first one only
-  const l = a.link && (draft ? draft.net.byKey.get(a.link.key) : a.link); if (!l) return '<p class="soft">No traffic comes in this way.</p>';
+  const l = a.link && (draft ? draft.net.byKey.get(a.link.key) : a.link); if (!l) return '<p class="soft">' + tr('No traffic comes in this way.') + '</p>';
   const left = net.side < 0, order = l.lanes.map((_, i) => i); if (!left) order.reverse();
   const every = `<path d="M13 23V17"/><circle cx="13" cy="11" r="5.5"/><path d="M${left ? '3 11H1M25 11H23' : '23 11h2M1 11h2'}M13 1v2"/>`;
-  return `<div class="lanes">${order.map(i => { const on = !!l.first?.[i], at = `data-do="first" data-r="${a.i}" data-d="${a.dir}" data-l="${i}"`; return `<div class="lane" style="border-top:5px solid ${joins?.from.find(f => f.l.key === l.key && f.i === i)?.color || 'transparent'}"><button ${at} data-v="1" aria-pressed="${on}" title="First exit only" aria-label="Lane ${i + 1} from the kerb: first exit only"><svg viewBox="0 0 26 26">${ARROW[left ? 1 : 4]}</svg></button><button ${at} data-v="0" aria-pressed="${!on}" title="Every exit" aria-label="Lane ${i + 1} from the kerb: every exit"><svg viewBox="0 0 26 26">${every}</svg></button></div>`; }).join('')}</div>`;
+  return `<div class="lanes">${order.map(i => { const on = !!l.first?.[i], at = `data-do="first" data-r="${a.i}" data-d="${a.dir}" data-l="${i}"`; return `<div class="lane" style="border-top:5px solid ${joins?.from.find(f => f.l.key === l.key && f.i === i)?.color || 'transparent'}"><button ${at} data-v="1" aria-pressed="${on}" title="${tr('First exit only')}" aria-label="${tr('Lane {0} from the kerb: first exit only', i + 1)}"><svg viewBox="0 0 26 26">${ARROW[left ? 1 : 4]}</svg></button><button ${at} data-v="0" aria-pressed="${!on}" title="${tr('Every exit')}" aria-label="${tr('Lane {0} from the kerb: every exit', i + 1)}"><svg viewBox="0 0 26 26">${every}</svg></button></div>`; }).join('')}</div>`;
 }
 function across(n, R) {                          // a street that runs over the circle without belonging to this junction
   const q = level.nodes[n], own = level.roads.find(r => r.a === n || r.b === n);
@@ -631,7 +651,7 @@ const stepsOf = n => { const N = net.nodes[n]; return {S: clone(N.steps), G: N.s
 // Keeps these steps in the plan. Without S the lights are as usual again, or gone from a roundabout. split: one approach at a time.
 const putSteps = (n, S, G, split) => edit(p => { const e = node(p, n), ring = kindOf(n) === 'ring'; for (const k of ['stages', 'greens', 'split']) delete e[k]; if (!ring) e.control = 'lights'; if (S) e.stages = S; if (G) e.greens = G; if (split) e.split = true; if (!ring && !S && !G && !split && todayKind(n) === 'lights') delete e.control; });
 const litAt = n => net.entries(net.nodes[n]).filter(l => net.nodes[n].steps.some(s => s[l.road.id]));
-const HOW = {pairs: 'Opposite approaches together', split: 'One approach at a time', turns: 'Turns across traffic on their own'};
+const HOW = {pairs: later('Opposite approaches together'), split: later('One approach at a time'), turns: later('Turns across traffic on their own')};
 // Which of the ready-made ways the lights work in, or 'own'.
 const howNow = n => { const L = litAt(n), now = JSON.stringify(net.nodes[n].steps); return Object.keys(HOW).find(k => JSON.stringify(net.stepsFor(L, k)) === now) || 'own'; };
 function setHow(n, how, L = litAt(n)) {
@@ -646,7 +666,7 @@ function setLit(n, i, on) {
     const k = S.findIndex(s => { const o = lit.filter(o => s[o.road.id]); return o.length === 1 && net.facing(o[0], l); }), free = ring ? S.findIndex(s => !Object.keys(s).length) : -1;
     if (k >= 0) S[k][i] = 7; else if (free >= 0) { S[free][i] = 7; G[free] = Math.max(G[free], 18); } else { S.push({[i]: 7}); G.push(18); }
   } else {
-    if (lit.length < 2) { if (ring) return putSteps(n); render(); return toast('This is the last light here. To have none, choose “Give way” above.'); }
+    if (lit.length < 2) { if (ring) return putSteps(n); render(); return toast(tr('This is the last light here. To have none, choose “Give way” above.')); }
     for (let k = S.length - 1; k >= 0; k--) if (S[k][i]) { delete S[k][i]; if (!Object.keys(S[k]).length) { S.splice(k, 1); G.splice(k, 1); } }
     if (S.length < 2) { S.push({}); G.push(10); }
   }
@@ -654,7 +674,7 @@ function setLit(n, i, on) {
 }
 // Streets and turns that would never get green in these steps, in words, or null.
 function forgotten(n, S) {
-  for (const l of litAt(n)) for (const b of kindOf(n) === 'ring' ? [7] : [1, 2, 4].filter(b => l.possible & b)) if (!S.some(s => s[l.road.id] & b)) return `${roadName(l.road.id)}${b < 7 ? `, ${TURN[b]},` : ''} needs green in at least one step. Switch it on in another step first.`;
+  for (const l of litAt(n)) for (const b of kindOf(n) === 'ring' ? [7] : [1, 2, 4].filter(b => l.possible & b)) if (!S.some(s => s[l.road.id] & b)) return tr('{0} needs green in at least one step. Switch it on in another step first.', roadName(l.road.id) + (b < 7 ? ` (${tr(TURN[b])})` : ''));
   return null;
 }
 // Turns with a green of their own that share a lane with other traffic. lanes: arrows that would keep a lane for the turn, or null when there is no lane to spare.
@@ -667,81 +687,81 @@ function sharing(l) {
 }
 function lightsHtml(n, A, tag) {
   const N = net.nodes[n], ring = kindOf(n) === 'ring', lit = litAt(n), how = howNow(n), on = a => lit.some(l => l.road.id === a.i), L = A.filter(a => a.link && on(a)), letter = i => A.find(a => a.i === i)?.tag || '?';
-  let h = `<h3>${ring ? 'Lights on the roundabout' : 'Which approaches have lights'}</h3>${ring ? '<p class="soft">While a street has green, traffic going round waits in front of it. Streets without a light give way as usual.</p>' : '<p class="soft">Traffic without a light gives way to the others.</p>'}
+  let h = `<h3>${ring ? tr('Lights on the roundabout') : tr('Which approaches have lights')}</h3>${ring ? '<p class="soft">' + tr('While a street has green, traffic going round waits in front of it. Streets without a light give way as usual.') + '</p>' : '<p class="soft">' + tr('Traffic without a light gives way to the others.') + '</p>'}
   ${A.filter(a => a.link).map(a => `<label class="check"><input type="checkbox" data-lit="${a.i}" ${on(a) ? 'checked' : ''}>${tag(a.i)}<span>${esc(roadName(a.i))}</span></label>`).join('')}`;
-  if (ring) h += `<button class="full" data-do="ringlit">${lit.length ? 'Take all these lights away' : 'Lights on every approach'}</button>`;
+  if (ring) h += `<button class="full" data-do="ringlit">${lit.length ? tr('Take all these lights away') : tr('Lights on every approach')}</button>`;
   if (!N.steps.length) return h;
-  h += `<h3>Steps of the lights</h3><p>The lights go through these steps and start again. ${ring ? 'Switch on the streets that have green in each step.' : 'Switch on the turns that have green in each step. That way a turn can have its own light.'}</p>
-  <div class="row"><label for="how">Order</label>${pickOne('how', [...Object.entries(HOW).filter(([k]) => !ring || k !== 'turns'), ...(how === 'own' ? [['own', 'My own steps']] : [])], how)}</div>`;
-  h += N.steps.map((s, i) => `<div class="way" data-step="${i}"><div class="row"><b>Step ${i + 1}</b>${step('green', N.greens[i], ' s', `data-i="${i}"`, `length of step ${i + 1}`)}</div>
-    ${L.map(a => { const m = s[a.i] || 0, l = a.link, btn = (b, arrow, name) => `<button data-do="aspect" data-i="${i}" data-r="${a.i}" data-v="${b}" aria-pressed="${(m & b) > 0}" aria-label="Step ${i + 1}, ${esc(roadName(a.i))}${name}: green" title="${(m & b) > 0 ? 'Green' : 'Red'}${name}"><svg viewBox="0 0 26 26">${arrow}</svg></button>`; return `<div class="row"><span>${tag(a.i)}${esc(roadName(a.i))}</span><div class="lane go">${ring ? btn(7, ARROW[2], '') : [1, 2, 4].filter(b => l.possible & b).map(b => btn(b, ARROW[b], ', ' + TURN[b])).join('')}</div></div>`; }).join('')}
-    ${Object.keys(s).length ? '' : `<p class="soft">${ring ? 'Only traffic on the roundabout moves.' : 'Everybody with a light waits, as when people cross the street.'}</p>`}${N.steps.length > 2 ? `<button data-do="dropstep" data-v="${i}">Remove step ${i + 1}</button>` : ''}</div>`).join('');
-  if (N.steps.length < 8) h += '<button class="full" data-do="addstep">Add a step</button>';
-  for (const [i, a, b] of net.clashes(N)) h += `<p class="worse" style="margin-top:10px">In step ${i + 1}, traffic from ${letter(a)} and ${letter(b)} crosses. Here they let each other pass, but real lights never do this.</p>`;
-  for (const a of L) for (const {b, lanes} of sharing(a.link)) h += `<p style="margin-top:10px">${tag(a.i)}Traffic going ${TURN[b]} has its own light but shares a lane, so one waiting vehicle can hold up the others.${lanes ? '' : ' To give it a lane, drag a blue + back along the street.'}</p>${lanes ? `<button class="full" data-do="ownlane" data-r="${a.i}" data-v="${b}">Keep a lane for it</button>` : ''}`;
-  return h + '<p class="soft" style="margin-top:10px">A green nobody is using ends early, and a step nobody waits for is left out.</p>';
+  h += `<h3>${tr('Steps of the lights')}</h3><p>${tr('The lights go through these steps and start again.')} ${ring ? tr('Switch on the streets that have green in each step.') : tr('Switch on the turns that have green in each step. That way a turn can have its own light.')}</p>
+  <div class="row"><label for="how">${tr('Order')}</label>${pickOne('how', [...choices(Object.entries(HOW)).filter(([k]) => !ring || k !== 'turns'), ...(how === 'own' ? [['own', tr('My own steps')]] : [])], how)}</div>`;
+  h += N.steps.map((s, i) => `<div class="way" data-step="${i}"><div class="row"><b>${tr('Step {0}', i + 1)}</b>${step('green', N.greens[i], ' s', `data-i="${i}"`, tr('length of step {0}', i + 1))}</div>
+    ${L.map(a => { const m = s[a.i] || 0, l = a.link, btn = (b, arrow, name) => `<button data-do="aspect" data-i="${i}" data-r="${a.i}" data-v="${b}" aria-pressed="${(m & b) > 0}" aria-label="${tr('Step {0}, {1}: green', i + 1, esc(roadName(a.i)) + name)}" title="${(m & b) > 0 ? tr('Green') : tr('Red')}${name}"><svg viewBox="0 0 26 26">${arrow}</svg></button>`; return `<div class="row"><span>${tag(a.i)}${esc(roadName(a.i))}</span><div class="lane go">${ring ? btn(7, ARROW[2], '') : [1, 2, 4].filter(b => l.possible & b).map(b => btn(b, ARROW[b], ', ' + tr(TURN[b]))).join('')}</div></div>`; }).join('')}
+    ${Object.keys(s).length ? '' : `<p class="soft">${ring ? tr('Only traffic on the roundabout moves.') : tr('Everybody with a light waits, as when people cross the street.')}</p>`}${N.steps.length > 2 ? `<button data-do="dropstep" data-v="${i}">${tr('Remove step {0}', i + 1)}</button>` : ''}</div>`).join('');
+  if (N.steps.length < 8) h += '<button class="full" data-do="addstep">' + tr('Add a step') + '</button>';
+  for (const [i, a, b] of net.clashes(N)) h += `<p class="worse" style="margin-top:10px">${tr('In step {0}, traffic from {1} and {2} crosses. Here they let each other pass, but real lights never do this.', i + 1, letter(a), letter(b))}</p>`;
+  for (const a of L) for (const {b, lanes} of sharing(a.link)) h += `<p style="margin-top:10px">${tag(a.i)}${tr('Traffic going {0} has its own light but shares a lane, so one waiting vehicle can hold up the others.', tr(TURN[b]))}${lanes ? '' : ' ' + tr('To give it a lane, drag a blue + back along the street.')}</p>${lanes ? `<button class="full" data-do="ownlane" data-r="${a.i}" data-v="${b}">${tr('Keep a lane for it')}</button>` : ''}`;
+  return h + '<p class="soft" style="margin-top:10px">' + tr('A green nobody is using ends early, and a step nobody waits for is left out.') + '</p>';
 }
 function nodeHtml(n) {
   lay();
   const kind = kindOf(n), e = plan.nodes[n] || {}, A = approaches(n), N = net.nodes[n], P = (draft || {plan}).plan;
   const tag = i => `<span class="tag">${A.find(a => a.i === i)?.tag || '?'}</span>`;
-  let h = `<button class="back" data-do="back">Back</button><h2>${esc(nodeName(n))}</h2><p class="soft" id="nodeNow"></p>
-  ${seg('kind', [['priority', 'Give way'], ['lights', 'Lights'], ['mini', 'Mini roundabout', A.length < 3], ['ring', 'Roundabout', A.length < 3]], kind, 'four')}`;
-  const wider = '<p>To add a lane just before the junction, drag a blue <b>+</b> back along the street. How far you drag sets its length. Hold <b>Ctrl</b> while you drag to take a lane away instead. Drag the handle into the junction to undo it.</p>';
-  if (kind === 'ring') h += `${ringOf(plan, n).lanes > 1 ? `<h3>Where each lane goes</h3><p>On the map, drag from a coloured dot to a white ring. Dots on the streets are for <b>entering</b>: choose the lane they lead into. Dots on the roundabout are for <b>leaving</b>: send that lane out, on round, or both. Drag the same line again to remove it.</p>
-    ${draft ? `<p class="worse"><b>Not in use yet.</b> ${esc(draft.why)} Draw another line to fix that.</p><p><button data-do="undraft">Drop these lines</button></p>` : ''}
-    <p class="soft">Solid arrows are yours. Dashed arrows are lanes that still choose for themselves.</p>${P.nodes[n]?.joins || A.some(a => P.roads[a.i]?.joins?.[a.dir]) ? '<button class="full" data-do="autolanes">Let all lanes choose again</button>' : ''}` : '<p class="soft" style="margin-top:12px">With two lanes inside, you can choose the lanes for entering and leaving.</p>'}<h3>Lanes before the junction</h3>${wider}`;
-  else h += `<h3>Where each lane goes</h3><p>On the map, drag from a coloured dot to a white ring to send that lane there. Drag the same line again to remove it.</p>${wider}
-    ${draft ? `<p class="worse"><b>Not in use yet.</b> ${esc(draft.why)} Draw another line to fix that.</p><p><button data-do="undraft">Drop these lines</button></p>` : ''}
-    <p class="soft">Solid arrows are yours. Dashed arrows are lanes that still choose for themselves.</p>${A.some(a => P.roads[a.i]?.joins?.[a.dir]) ? '<button class="full" data-do="autolanes">Let all lanes choose again</button>' : ''}`;
+  let h = `<button class="back" data-do="back">${tr('Back')}</button><h2>${esc(nodeName(n))}</h2><p class="soft" id="nodeNow"></p>
+  ${seg('kind', [['priority', tr('Give way')], ['lights', tr('Lights')], ['mini', tr('Mini roundabout'), A.length < 3], ['ring', tr('Roundabout'), A.length < 3]], kind, 'four')}`;
+  const wider = '<p>' + tr('To add a lane just before the junction, drag a blue <b>+</b> back along the street. How far you drag sets its length. Hold <b>Ctrl</b> while you drag to take a lane away instead. Drag the handle into the junction to undo it.') + '</p>';
+  if (kind === 'ring') h += `${ringOf(plan, n).lanes > 1 ? `<h3>${tr('Where each lane goes')}</h3><p>${tr('On the map, drag from a coloured dot to a white ring. Dots on the streets are for <b>entering</b>: choose the lane they lead into. Dots on the roundabout are for <b>leaving</b>: send that lane out, on round, or both. Drag the same line again to remove it.')}</p>
+    ${draft ? `<p class="worse"><b>${tr('Not in use yet.')}</b> ${esc(draft.why)} ${tr('Draw another line to fix that.')}</p><p><button data-do="undraft">${tr('Drop these lines')}</button></p>` : ''}
+    <p class="soft">${tr('Solid arrows are yours. Dashed arrows are lanes that still choose for themselves.')}</p>${P.nodes[n]?.joins || A.some(a => P.roads[a.i]?.joins?.[a.dir]) ? '<button class="full" data-do="autolanes">' + tr('Let all lanes choose again') + '</button>' : ''}` : '<p class="soft" style="margin-top:12px">' + tr('With two lanes inside, you can choose the lanes for entering and leaving.') + '</p>'}<h3>${tr('Lanes before the junction')}</h3>${wider}`;
+  else h += `<h3>${tr('Where each lane goes')}</h3><p>${tr('On the map, drag from a coloured dot to a white ring to send that lane there. Drag the same line again to remove it.')}</p>${wider}
+    ${draft ? `<p class="worse"><b>${tr('Not in use yet.')}</b> ${esc(draft.why)} ${tr('Draw another line to fix that.')}</p><p><button data-do="undraft">${tr('Drop these lines')}</button></p>` : ''}
+    <p class="soft">${tr('Solid arrows are yours. Dashed arrows are lanes that still choose for themselves.')}</p>${A.some(a => P.roads[a.i]?.joins?.[a.dir]) ? '<button class="full" data-do="autolanes">' + tr('Let all lanes choose again') + '</button>' : ''}`;
   if (kind === 'ring') {
-    const ring = ringOf(plan, n), cut = hits(n, ring.r + ring.lanes * 1.6 + 2), over = across(n, ring.r), sizes = SIZES.some(x => x[0] === ring.r) ? SIZES : [[ring.r, `Today, ${ring.r * 2} m`], ...SIZES];
-    h += `<h3>Roundabout</h3><div class="row"><label for="size">Size across</label>${pickOne('size', sizes, ring.r)}</div><div class="row"><span>Lanes inside</span>${seg('ringlanes', [[1, 'One'], [2, 'Two']], ring.lanes)}</div>
-    <p class="${cut ? 'worse' : 'soft'}">${cut ? `This would cut into ${cut} building${cut > 1 ? 's' : ''}. The simulator allows it, a real city might not.` : 'It fits without touching a building.'}</p>${over >= 0 ? `<p class="worse">${esc(roadName(over))} runs across this circle without joining it. Choose a smaller size, or close that street.</p>` : ''}<p class="soft">Traffic already going round has priority.</p>`;
+    const ring = ringOf(plan, n), cut = hits(n, ring.r + ring.lanes * 1.6 + 2), over = across(n, ring.r), sizes = [...SIZES.some(x => x[0] === ring.r) ? [] : [[ring.r, tr('Today, {0} m', ring.r * 2)]], ...choices(SIZES)];
+    h += `<h3>${tr('Roundabout')}</h3><div class="row"><label for="size">${tr('Size across')}</label>${pickOne('size', sizes, ring.r)}</div><div class="row"><span>${tr('Lanes inside')}</span>${seg('ringlanes', [[1, tr('One')], [2, tr('Two')]], ring.lanes)}</div>
+    <p class="${cut ? 'worse' : 'soft'}">${cut ? `${tr('This would cut into {0} {0|building|buildings}.', cut)} ${tr('The simulator allows it, a real city might not.')}` : tr('It fits without touching a building.')}</p>${over >= 0 ? `<p class="worse">${tr('{0} runs across this circle without joining it. Choose a smaller size, or close that street.', esc(roadName(over)))}</p>` : ''}<p class="soft">${tr('Traffic already going round has priority.')}</p>`;
   }
   if (kind === 'mini') {
     const big = A.filter(a => net.roads.some(r => r.id === a.i && Math.max(...r.lanes) > 1)).length, fast = A.some(a => (plan.roads[a.i]?.kmh || level.roads[a.i].kmh) > 50), cut = hits(n, N.room);
-    h += `<h3>Mini roundabout</h3><p>A painted circle, ${N.dome * 2} m wide. Everybody drives round it and gives way to traffic coming round from the ${net.side < 0 ? 'right' : 'left'}. Long vehicles roll over its edge.</p>
-    <p class="${cut || big || fast ? 'worse' : 'soft'}">${[cut && `This would cut into ${cut} building${cut > 1 ? 's' : ''}.`, big && 'Real ones suit streets with one lane each way. Here some have more.', fast && `Real ones suit streets up to ${miles() ? '30 mph' : '50 km/h'}. Here some are faster.`].filter(Boolean).join(' ') || 'It fits here without touching a building.'}</p>`;
+    h += `<h3>${tr('Mini roundabout')}</h3><p>${tr(net.side < 0 ? later('A painted circle, {0} m wide. Everybody drives round it and gives way to traffic coming round from the right. Long vehicles roll over its edge.') : later('A painted circle, {0} m wide. Everybody drives round it and gives way to traffic coming round from the left. Long vehicles roll over its edge.'), dec(N.dome * 2))}</p>
+    <p class="${cut || big || fast ? 'worse' : 'soft'}">${[cut && tr('This would cut into {0} {0|building|buildings}.', cut), big && tr('Real ones suit streets with one lane each way. Here some have more.'), fast && tr('Real ones suit streets up to {0}. Here some are faster.', miles() ? '30 mph' : '50 km/h')].filter(Boolean).join(' ') || tr('It fits here without touching a building.')}</p>`;
   }
   if (kind === 'lights' || kind === 'ring') h += lightsHtml(n, A, tag);
-  h += `<p style="margin-top:14px"><button class="main" data-do="try" ${A.length < 3 ? 'disabled' : ''}>Try every type here</button></p>`;
-  if (tried && tried.node === n) h += `<h3>What works best here</h3><p class="soft">${level.big ? `Time lost per ${miles() ? 'mile' : 'km'} driven within 700 m of here` : 'Time lost per trip in the whole area'}, with the rest of your plan unchanged.</p><ul class="list">${tried.rows.map((r, i) => `<li class="row" style="margin:0"><span><b>${r.label}</b><br><span class="${r.sure ? r.d < 0 ? 'better' : 'worse' : 'soft'}">${r.now ? Math.round(r.lost) + ' s, as it is now' : `${Math.round(r.lost)} s, ${r.sure ? Math.abs(Math.round(r.d * 100)) + '% ' + (r.d < 0 ? 'better' : 'worse') : Math.abs(r.d) > .15 ? 'but it varies a lot from day to day' : 'no clear difference'}`}</span></span>${r.now ? '' : `<button data-do="usetry" data-v="${i}">Use</button>`}</li>`).join('')}</ul>`;
-  h += `<h3>Approaches</h3>${kind === 'ring' ? `<p>Each grey box is one lane going in, as the driver sees them. Press the ${net.side < 0 ? 'left' : 'right'} arrow to keep that lane for the <b>first exit only</b>. Press the circle for every exit.</p>` : ''}`;
+  h += `<p style="margin-top:14px"><button class="main" data-do="try" ${A.length < 3 ? 'disabled' : ''}>${tr('Try every type here')}</button></p>`;
+  if (tried && tried.node === n) h += `<h3>${tr('What works best here')}</h3><p class="soft">${tr('{0}, with the rest of your plan unchanged.', level.big ? tr('Time lost per {0} driven within 700 m of here', perWhat()) : tr('Time lost per trip in the whole area'))}</p><ul class="list">${tried.rows.map((r, i) => `<li class="row" style="margin:0"><span><b>${r.label}</b><br><span class="${r.sure ? r.d < 0 ? 'better' : 'worse' : 'soft'}">${tr(r.now ? later('{0} s, as it is now') : r.sure ? r.d < 0 ? later('{0} s, {1}% better') : later('{0} s, {1}% worse') : Math.abs(r.d) > .15 ? later('{0} s, but it varies a lot from day to day') : later('{0} s, no clear difference'), Math.round(r.lost), Math.abs(Math.round(r.d * 100)))}</span></span>${r.now ? '' : `<button data-do="usetry" data-v="${i}">${tr('Use')}</button>`}</li>`).join('')}</ul>`;
+  h += `<h3>${tr('Approaches')}</h3>${kind === 'ring' ? `<p>${net.side < 0 ? tr('Each grey box is one lane going in, as the driver sees them. Press the left arrow to keep that lane for the <b>first exit only</b>. Press the circle for every exit.') : tr('Each grey box is one lane going in, as the driver sees them. Press the right arrow to keep that lane for the <b>first exit only</b>. Press the circle for every exit.')}</p>` : ''}`;
   for (const a of A) {
-    h += `<div class="way"><div class="row"><span><span class="tag">${a.tag}</span><b>${esc(roadName(a.i))}</b></span><button data-do="go" data-k="road" data-v="${a.i}">Street</button></div>`;
-    if (kind === 'priority' && a.link) h += `<div class="row"><label for="sign${a.i}">Sign</label>${pickOne('sign' + a.i, [['auto', 'By size of street'], ['main', 'Main road'], ['yield', 'Give way'], ['stop', 'Stop']], e.signs?.[a.i] || 'auto', `data-sign="${a.i}"`)}</div>`;
+    h += `<div class="way"><div class="row"><span><span class="tag">${a.tag}</span><b>${esc(roadName(a.i))}</b></span><button data-do="go" data-k="road" data-v="${a.i}">${tr('Street')}</button></div>`;
+    if (kind === 'priority' && a.link) h += `<div class="row"><label for="sign${a.i}">${tr('Sign')}</label>${pickOne('sign' + a.i, [['auto', tr('By size of street')], ['main', tr('Main road')], ['yield', tr('Give way')], ['stop', tr('Stop')]], e.signs?.[a.i] || 'auto', `data-sign="${a.i}"`)}</div>`;
     if (a.link) h += extraHtml(a.i, a.dir);
     h += (kind === 'ring' ? firstHtml(a) : laneHtml(a)) + '</div>';
   }
-  if (kind !== 'ring') h += '<p class="soft">These buttons do the same for whole turns, as the driver sees them. Switch a turn off in every lane to ban it. They replace lines you drew on that street.</p>';
-  if (plan.nodes[n] || A.some(a => plan.roads[a.i]?.arrows?.[a.dir] || plan.roads[a.i]?.joins?.[a.dir] || plan.roads[a.i]?.extra?.[a.dir] || plan.roads[a.i]?.first?.[a.dir])) h += `<button class="full" data-do="reset">${n < map.nodes.length ? 'Back to today’s junction' : 'Undo my changes to this junction'}</button>`;
+  if (kind !== 'ring') h += '<p class="soft">' + tr('These buttons do the same for whole turns, as the driver sees them. Switch a turn off in every lane to ban it. They replace lines you drew on that street.') + '</p>';
+  if (plan.nodes[n] || A.some(a => plan.roads[a.i]?.arrows?.[a.dir] || plan.roads[a.i]?.joins?.[a.dir] || plan.roads[a.i]?.extra?.[a.dir] || plan.roads[a.i]?.first?.[a.dir])) h += `<button class="full" data-do="reset">${n < map.nodes.length ? tr('Back to today’s junction') : tr('Undo my changes to this junction')}</button>`;
   return h;
 }
 function roadHtml(i) {
   const r = level.roads[i], e = plan.roads[i] || {}, L = e.lanes || r.lanes, edge = level.nodes[r.a].gate || level.nodes[r.b].gate, now = !L[0] && !L[1] ? 'closed' : !L[1] ? 0 : !L[0] ? 1 : 'both', kmh = e.kmh || r.kmh, bus = e.bus || [false, false];
   const extra = L[0] + L[1] - r.lanes[0] - r.lanes[1];
-  let h = `<button class="back" data-do="back">Back</button><h2>${esc(roadName(i))}</h2><p class="soft" id="roadNow"></p>${r.built ? `<p>You drew this road.</p><div class="pair"><button data-do="bends">Move its bends</button><button data-do="noroad">Remove this road</button></div><label for="roadName" class="soft" style="display:block;margin-top:10px">Name</label><input class="text" id="roadName" maxlength="40" value="${esc(r.name)}">` : ''}${edgeHtml(i)}<h3>Direction</h3>`;
-  h += edge ? '<p class="soft">This street leaves the map, so its direction stays as it is.</p>' : `<div class="row"><label for="dirs">Traffic runs</label>${pickOne('dirs', [['both', 'Both ways'], [0, bound(i, 0) + ' only'], [1, bound(i, 1) + ' only'], ['closed', 'Closed to traffic']], now)}</div>`;
-  h += '<h3>Lanes</h3>';
-  for (const d of [0, 1]) if (L[d]) h += `<div class="row"><span>${bound(i, d)}</span>${step('lanes', L[d], '', `data-d="${d}"`, 'lanes ' + bound(i, d))}</div><label class="check"><input type="checkbox" data-bus="${d}" id="bus${d}" ${bus[d] && L[d] > 1 ? 'checked' : ''} ${L[d] < 2 ? 'disabled' : ''}>Kerb lane for buses only${L[d] < 2 ? ' (needs two lanes)' : ''}</label>`;
-  h += `<div class="pair"><button data-do="split">Split this street</button>${splitsOf(i).map(([id, way]) => `<button data-do="unsplit" data-v="${id}">Join the ${way} part</button>`).join('')}</div>`;
-  h += '<p class="soft">These lanes run the whole street. Split it to change only a part of it. To add or remove a lane only before a junction, open the junction below and drag a blue + back along the street.</p>';
-  if (extra > 0) h += `<p class="worse">Needs about ${(extra * T.LANE).toFixed(1)} m more width than today.</p>`;
-  h += `<h3>Rules</h3><div class="row"><label for="kmh">Speed limit</label>${pickOne('kmh', limits(kmh), kmh)}</div><label class="check"><input type="checkbox" id="lorry" ${e.noLorry ? 'checked' : ''}>No lorries, unless there is no other way</label>${postsHtml(i)}
-  <h3>Junctions at each end</h3><ul class="list">${[r.a, r.b].filter(n => !level.nodes[n].gate && roadsAt(n).length > 2).map(n => `<li><button class="full" style="text-align:left" data-do="go" data-k="node" data-v="${n}">${esc(nodeName(n))}</button></li>`).join('')}</ul>`;
-  if (plan.roads[i]) h += `<p style="margin-top:14px"><button class="full" data-do="reset">${r.built ? 'Undo my changes to this street' : 'Back to today’s street'}</button></p>`;
+  let h = `<button class="back" data-do="back">${tr('Back')}</button><h2>${esc(roadName(i))}</h2><p class="soft" id="roadNow"></p>${r.built ? `<p>${tr('You drew this road.')}</p><div class="pair"><button data-do="bends">${tr('Move its bends')}</button><button data-do="noroad">${tr('Remove this road')}</button></div><label for="roadName" class="soft" style="display:block;margin-top:10px">${tr('Name')}</label><input class="text" id="roadName" maxlength="40" value="${esc(named(r.name))}">` : ''}${edgeHtml(i)}<h3>${tr('Direction')}</h3>`;
+  h += edge ? '<p class="soft">' + tr('This street leaves the map, so its direction stays as it is.') + '</p>' : `<div class="row"><label for="dirs">${tr('Traffic runs')}</label>${pickOne('dirs', [['both', tr('Both ways')], [0, tr('{0} only', bound(i, 0))], [1, tr('{0} only', bound(i, 1))], ['closed', tr('Closed to traffic')]], now)}</div>`;
+  h += '<h3>' + tr('Lanes') + '</h3>';
+  for (const d of [0, 1]) if (L[d]) h += `<div class="row"><span>${bound(i, d)}</span>${step('lanes', L[d], '', `data-d="${d}"`, tr('lanes {0}', boundLow(i, d)))}</div><label class="check"><input type="checkbox" data-bus="${d}" id="bus${d}" ${bus[d] && L[d] > 1 ? 'checked' : ''} ${L[d] < 2 ? 'disabled' : ''}>${L[d] < 2 ? tr('Kerb lane for buses only (needs two lanes)') : tr('Kerb lane for buses only')}</label>`;
+  h += `<div class="pair"><button data-do="split">${tr('Split this street')}</button>${splitsOf(i).map(([id, way]) => `<button data-do="unsplit" data-v="${id}">${tr(WAYS[way].join)}</button>`).join('')}</div>`;
+  h += '<p class="soft">' + tr('These lanes run the whole street. Split it to change only a part of it. To add or remove a lane only before a junction, open the junction below and drag a blue + back along the street.') + '</p>';
+  if (extra > 0) h += `<p class="worse">${tr('Needs about {0} m more width than today.', dec(extra * T.LANE, 1))}</p>`;
+  h += `<h3>${tr('Rules')}</h3><div class="row"><label for="kmh">${tr('Speed limit')}</label>${pickOne('kmh', limits(kmh), kmh)}</div><label class="check"><input type="checkbox" id="lorry" ${e.noLorry ? 'checked' : ''}>${tr('No lorries, unless there is no other way')}</label>${postsHtml(i)}
+  <h3>${tr('Junctions at each end')}</h3><ul class="list">${[r.a, r.b].filter(n => !level.nodes[n].gate && roadsAt(n).length > 2).map(n => `<li><button class="full" style="text-align:left" data-do="go" data-k="node" data-v="${n}">${esc(nodeName(n))}</button></li>`).join('')}</ul>`;
+  if (plan.roads[i]) h += `<p style="margin-top:14px"><button class="full" data-do="reset">${r.built ? tr('Undo my changes to this street') : tr('Back to today’s street')}</button></p>`;
   return h;
 }
 function resultHtml() {
   const R = result, p = Math.abs(Math.round(R.d * 100));
-  const bar = (name, k, unit, up) => { const a = R.a[k], b = R.b[k], m = Math.max(a, b, .001); return `<div class="cmp"><b style="text-align:left">${name}</b>${[['Today', a], ['Plan', b]].map(([l, v]) => `<div><span>${l}</span><i style="width:${v / m * 100}%"></i><b>${v < 20 ? v.toFixed(1) : Math.round(v)}${unit}</b></div>`).join('')}</div>`; };
-  const list = (rows, cls) => rows.length ? `<ul class="list">${rows.map(x => `<li><button class="jam" data-do="go" data-k="road" data-v="${x.id}"><b>${esc(x.name)}</b><br><span class="${cls}">${Math.abs(x.v).toFixed(1)} ${x.v < 0 ? 'fewer' : 'more'} vehicles held up on average</span></button></li>`).join('')}</ul>` : '<p class="soft">None worth mentioning.</p>';
-  return `<button class="back" data-do="back">Back</button><h2>${!R.sure ? 'No clear difference' : R.d < 0 ? `Your plan cuts lost time by ${p}%` : `Your plan adds ${p}% to lost time`}</h2>
-  <p class="soft">${!R.sure ? 'The gap is smaller than the normal ups and downs from one day to the next. ' : ''}Average of ${R.days} simulated days, ${R.hours ? `all 24 hours with ${TESTED()} minutes of traffic for each` : `${R.big ? 10 : 20} minutes each`}, with the same trips on both layouts. ${R.hours ? esc(dayNow().name) : T.TIMES[opt.time].label}, ${Math.round(opt.volume * 100)}% traffic.</p>
-  ${R.hours ? `<h3>Vehicles held up, by hour</h3><div class="still">${hourChart(R.hours, {height: 110, label: 'Vehicles held up by hour, today and with your plan', unit: v => String(Math.round(v))})}</div><p class="key"><span><i style="background:var(--soft)"></i>Today</span><span><i style="background:var(--pick)"></i>Plan</span><span>Tallest bar: ${Math.round(Math.max(...R.hours.flat()))} vehicles</span></p>` : ''}
-  ${R.big ? bar(`Time lost per ${miles() ? 'mile' : 'km'} driven, within 700 m of your changes`, 'lost', ' s') + bar('Time lost per trip, whole map', 'whole', ' s') : bar('Time lost per trip', 'lost', ' s')}${bar('Average speed', 'kmh', ' ' + unit())}${bar('Trips finished', 'done', '')}${bar(R.hours ? 'Most stuck for over a minute at once' : 'Stuck for over a minute at the end', 'stuck', '')}
-  <h3>Streets that got better</h3>${list(R.good, 'better')}<h3>Streets that got worse</h3>${list(R.poor, 'worse')}<p class="soft" style="margin-top:12px">On the map, blue streets improved and red ones got worse.${R.big ? ' Only streets within 700 m of your changes are compared.' : ''}</p>`;
+  const bar = (name, k, unit, up) => { const a = R.a[k], b = R.b[k], m = Math.max(a, b, .001); return `<div class="cmp"><b style="text-align:left">${name}</b>${[[tr('Today'), a], [tr('Plan'), b]].map(([l, v]) => `<div><span>${l}</span><i style="width:${v / m * 100}%"></i><b>${v < 20 ? dec(v, 1) : Math.round(v)}${unit}</b></div>`).join('')}</div>`; };
+  const list = (rows, cls) => rows.length ? `<ul class="list">${rows.map(x => `<li><button class="jam" data-do="go" data-k="road" data-v="${x.id}"><b>${esc(x.name)}</b><br><span class="${cls}">${tr(x.v < 0 ? later('{0} fewer vehicles held up on average') : later('{0} more vehicles held up on average'), dec(Math.abs(x.v), 1))}</span></button></li>`).join('')}</ul>` : '<p class="soft">' + tr('None worth mentioning.') + '</p>';
+  return `<button class="back" data-do="back">${tr('Back')}</button><h2>${!R.sure ? tr('No clear difference') : R.d < 0 ? tr('Your plan cuts lost time by {0}%', p) : tr('Your plan adds {0}% to lost time', p)}</h2>
+  <p class="soft">${!R.sure ? tr('The gap is smaller than the normal ups and downs from one day to the next.') + ' ' : ''}${tr('Average of {0} simulated days, {1}, with the same trips on both layouts.', R.days, R.hours ? tr('all 24 hours with {0} minutes of traffic for each', TESTED()) : tr('{0} minutes each', R.big ? 10 : 20))} ${tr('{0}, {1}% traffic.', R.hours ? esc(named(dayNow().name)) : tr(T.TIMES[opt.time].label), Math.round(opt.volume * 100))}</p>
+  ${R.hours ? `<h3>${tr('Vehicles held up, by hour')}</h3><div class="still">${hourChart(R.hours, {height: 110, label: tr('Vehicles held up by hour, today and with your plan'), unit: v => String(Math.round(v))})}</div><p class="key"><span><i style="background:var(--soft)"></i>${tr('Today')}</span><span><i style="background:var(--pick)"></i>${tr('Plan')}</span><span>${tr('Tallest bar: {0} {0|vehicle|vehicles}', Math.round(Math.max(...R.hours.flat())))}</span></p>` : ''}
+  ${R.big ? bar(tr('Time lost per {0} driven, within 700 m of your changes', perWhat()), 'lost', ' s') + bar(tr('Time lost per trip, whole map'), 'whole', ' s') : bar(tr('Time lost per trip'), 'lost', ' s')}${bar(tr('Average speed'), 'kmh', ' ' + unit())}${bar(tr('Trips finished'), 'done', '')}${bar(R.hours ? tr('Most stuck for over a minute at once') : tr('Stuck for over a minute at the end'), 'stuck', '')}
+  <h3>${tr('Streets that got better')}</h3>${list(R.good, 'better')}<h3>${tr('Streets that got worse')}</h3>${list(R.poor, 'worse')}<p class="soft" style="margin-top:12px">${tr('On the map, blue streets improved and red ones got worse.')}${R.big ? ' ' + tr('Only streets within 700 m of your changes are compared.') : ''}</p>`;
 }
 
 // ---- running whole days in the background ----
@@ -769,7 +789,7 @@ async function simulate(plans, days, title, note, whole) {
       let next = 0, left = jobs.length;
       const give = w => { if (next < jobs.length) { const j = jobs[next]; w.postMessage({job: next++, plan: j.plan, seed: j.seed, ...how}); } };
       for (const w of ws) {
-        w.onerror = e => fail(new Error(e.message || 'the test could not start'));
+        w.onerror = e => fail(new Error(e.message || tr('the test could not start')));
         w.onmessage = e => {
           const {job, p, out: o} = e.data; part[job] = o ? 1 : p;
           const bar = $('bar'); if (bar) bar.value = part.reduce((a, b) => a + b, 0) / jobs.length;
@@ -779,7 +799,7 @@ async function simulate(plans, days, title, note, whole) {
       }
     });
     return await Promise.race([work, cancelled]);
-  } catch (e) { toast('The test stopped: ' + e.message); return null; } finally { ws.forEach(w => w.terminate()); busy = null; }
+  } catch (e) { toast(tr('The test stopped: {0}', e.message)); return null; } finally { ws.forEach(w => w.terminate()); busy = null; }
 }
 // On a big map one junction is lost in the total, so the comparison looks at the streets within 700 m of the changes.
 function focus(runs, places) {
@@ -797,7 +817,7 @@ function compare(A, B) {                      // the same days side by side: is 
 }
 // Compares the plan with today and shows the result.
 async function test() {
-  const days = level.big ? 4 : 6, whole = !!dayNow(), secs = whole ? 1440 * TESTED() : level.big ? 600 : 1200, at = spots(plan), R = await simulate([null, plan], days, 'Testing your plan', `for ${days} simulated days`, true);
+  const days = level.big ? 4 : 6, whole = !!dayNow(), secs = whole ? 1440 * TESTED() : level.big ? 600 : 1200, at = spots(plan), R = await simulate([null, plan], days, tr('Testing your plan'), tr('for {0} simulated days', days), true);
   if (R) {
     const hours = whole && R.map(X => X[0].hours.map((_, h) => mean(X.map(x => x.hours[h].held))));
     if (whole) for (const X of R) for (const x of X) x.stuck = Math.max(...x.hours.map(o => o.stuck));
@@ -808,9 +828,9 @@ async function test() {
       const k = r.root ?? i; if (k in delta) return;             // one number for all pieces of a street
       if (level.big && !at.some(q => T.dist(q, r.pts[r.pts.length >> 1]) < 700)) return;   // far away it is only chance
       const v = mean(R[1].map(x => x.roads[k] || 0)) / secs - mean(R[0].map(x => x.roads[k] || 0)) / secs; delta[k] = v;
-      const key = r.name || 'Unnamed street', o = by.get(key) || {name: key, v: 0, id: i, top: 0}; o.v += v; if (Math.abs(v) > o.top) { o.top = Math.abs(v); o.id = i; } by.set(key, o);
+      const key = named(r.name) || tr('Unnamed street'), o = by.get(key) || {name: key, v: 0, id: i, top: 0}; o.v += v; if (Math.abs(v) > o.top) { o.top = Math.abs(v); o.id = i; } by.set(key, o);
     });
-    const all = [...by.values()].filter(x => Math.abs(x.v) > (whole ? .2 : .5) && x.name !== 'Unnamed street').sort((a, b) => a.v - b.v);
+    const all = [...by.values()].filter(x => Math.abs(x.v) > (whole ? .2 : .5) && x.name !== tr('Unnamed street')).sort((a, b) => a.v - b.v);
     result = {hours, big: !!level.big, ...compare(R[0], R[1]), a: pack(R[0]), b: pack(R[1]), days, delta, good: all.filter(x => x.v < 0).slice(0, 3), poor: all.filter(x => x.v > 0).reverse().slice(0, 3)};
     screen = 'result'; sel = null; panel.scrollTop = 0; view.cam.z = 0; if (level.big) { const X = at.map(p => p[0]), Y = at.map(p => p[1]); view.cam = {x: (Math.min(...X) + Math.max(...X)) / 2, y: (Math.min(...Y) + Math.max(...Y)) / 2, z: Math.min(view.w / (Math.max(...X) - Math.min(...X) + 1400), view.h / (Math.max(...Y) - Math.min(...Y) + 1400))}; } view.clampCam();
   }
@@ -818,22 +838,22 @@ async function test() {
 }
 // Tests every type of junction at n, with the rest of the plan as it is.
 async function tryAll(n) {
-  const kind = kindOf(n), e = plan.nodes[n] || {}, rows = [{label: 'As it is now', now: true, plan}];
+  const kind = kindOf(n), e = plan.nodes[n] || {}, rows = [{label: tr('As it is now'), now: true, plan}];
   // lights with a step for turns, where that makes a difference
-  const q = clone(plan); delete q.nodes[n]; control(q, n, 'lights', {}); node(q, n).control = 'lights'; const Q = new T.Network(level, q), at = Q.nodes[n], own = Q.stepsFor(Q.usuallyLit(at), 'turns'), turnsToo = JSON.stringify(own) === JSON.stringify(at.steps) ? [] : [['Lights, turns across traffic on their own', 'lights', {stages: own}]];
-  const want = [['Give way, by size of street', 'priority', {}], ['Traffic lights', 'lights', {}], ['Lights, one approach at a time', 'lights', {split: true}], ...turnsToo, ['Mini roundabout', 'mini', {}], ...SIZES.slice(0, 3).map(([r, l]) => [`Roundabout, ${r * 2} m`, 'ring', {ring: {r, lanes: 1}}]), ['Roundabout, 44 m, two lanes', 'ring', {ring: {r: 22, lanes: 2}}]];
+  const q = clone(plan); delete q.nodes[n]; control(q, n, 'lights', {}); node(q, n).control = 'lights'; const Q = new T.Network(level, q), at = Q.nodes[n], own = Q.stepsFor(Q.usuallyLit(at), 'turns'), turnsToo = JSON.stringify(own) === JSON.stringify(at.steps) ? [] : [[tr('Lights, turns across traffic on their own'), 'lights', {stages: own}]];
+  const want = [[tr('Give way, by size of street'), 'priority', {}], [tr('Traffic lights'), 'lights', {}], [tr('Lights, one approach at a time'), 'lights', {split: true}], ...turnsToo, [tr('Mini roundabout'), 'mini', {}], ...SIZES.slice(0, 3).map(([r, l]) => [tr('Roundabout, {0} m', r * 2), 'ring', {ring: {r, lanes: 1}}]), [tr('Roundabout, 44 m, two lanes'), 'ring', {ring: {r: 22, lanes: 2}}]];
   for (const [label, k, extra] of want) {
     if (k === kind && (k === 'mini' || k === 'priority' && !e.signs || k === 'lights' && !e.greens && (e.stages ? JSON.stringify(e.stages) === JSON.stringify(extra.stages) : !extra.stages && !!e.split === !!extra.split) || k === 'ring' && ringOf(plan, n).r === extra.ring.r && ringOf(plan, n).lanes === extra.ring.lanes)) continue;
     const p = clone(plan); delete p.nodes[n]; control(p, n, k, extra); tidy(p);
-    if (!T.check(level, p, base)) rows.push({label, plan: p});
+    if (!check(level, p, base)) rows.push({label, plan: p});
   }
-  const R = await simulate(rows.map(r => r.plan), level.big ? 4 : 6, 'Trying every type', `${rows.length} layouts for ${level.big ? 4 : 6} simulated days each`);
+  const R = await simulate(rows.map(r => r.plan), level.big ? 4 : 6, tr('Trying every type'), tr('{0} {0|layout|layouts} for {1} simulated days each', rows.length, level.big ? 4 : 6));
   if (R) {
     R.forEach((x, k) => { R[k] = focus(x, spots({nodes: {[n]: 1}, roads: {}})); });
     rows.forEach((r, i) => { r.lost = mean(R[i].map(x => x.lost)); if (i) Object.assign(r, compare(R[0], R[i])); });
     tried = {node: n, rows: rows.sort((a, b) => a.lost - b.lost)};
   }
-  render(); if (R) [...panel.querySelectorAll('h3')].find(h => h.textContent.startsWith('What works'))?.scrollIntoView({block: 'start'});
+  render(); if (R) [...panel.querySelectorAll('h3')].find(h => h.textContent.startsWith(tr('What works best here')))?.scrollIntoView({block: 'start'});
 }
 
 // ---- what the panel's controls do ----
@@ -854,11 +874,11 @@ const press = ev => {                             // also used by the menu on th
     clear: () => edit(p => { p.nodes = {}; p.roads = {}; delete p.built; }),
     import: showImport, fetchmap: getMap, openmap: () => open(v), dropmap: () => dropMap(v, b), again: () => again(v), dropzone: () => dropZone(), getzones: () => getZones(), savemaps: () => saveMaps(), savemap: () => saveMaps(opt.city),
     test, stop: () => busy.stop(), try: () => tryAll(n),
-    usetry: () => { const keep = tried, r = tried.rows[v]; undo.push(plan); redo = []; use(r.plan); keep.rows.forEach(x => { x.now = x === r; }); const at = r.lost; keep.rows.forEach(x => { x.d = x.lost / at - 1; x.sure = Math.abs(x.d) > .05; }); tried = null; render(); toast(r.label + ' is now in your plan.'); },
+    usetry: () => { const keep = tried, r = tried.rows[v]; undo.push(plan); redo = []; use(r.plan); keep.rows.forEach(x => { x.now = x === r; }); const at = r.lost; keep.rows.forEach(x => { x.d = x.lost / at - 1; x.sure = Math.abs(x.d) > .05; }); tried = null; render(); toast(tr('{0} is now in your plan.', r.label)); },
     kind: () => {
       if (v === kindOf(n)) return;
       if (v !== 'ring' || level.nodes[n].ring) return edit(p => control(p, n, v, {}));
-      for (const r of [16, 12, 22, 30]) { const p = clone(plan); control(p, n, 'ring', {ring: {r, lanes: 1}}); if (!T.check(level, p, base) || r === 30) return edit(p => control(p, n, 'ring', {ring: {r, lanes: 1}})); }
+      for (const r of [16, 12, 22, 30]) { const p = clone(plan); control(p, n, 'ring', {ring: {r, lanes: 1}}); if (!check(level, p, base) || r === 30) return edit(p => control(p, n, 'ring', {ring: {r, lanes: 1}})); }
     },
     ringlanes: () => edit(p => control(p, n, 'ring', {ring: {...ringOf(p, n), lanes: +v}})),
     green: () => edit(p => { const e = node(p, n), g = net.nodes[n].greens.slice(); g[b.dataset.i] = T.clamp(g[b.dataset.i] + 3 * v, 6, 90); if (!e.control && kindOf(n) !== 'ring') e.control = 'lights'; e.greens = g; }),
@@ -874,12 +894,12 @@ const press = ev => {                             // also used by the menu on th
     ownlane: () => { const a = approaches(n).find(a => a.i === +b.dataset.r), m = sharing(a.link).find(x => x.b === +v)?.lanes; if (m) edit(p => { const e = road(p, a.i); e.arrows = {...e.arrows, [a.dir]: m}; if (e.joins) delete e.joins[a.dir]; }); },
     arrow: () => {
       const l = net.along(b.dataset.r, +b.dataset.d).at(-1), m = l.shown.slice(); m[b.dataset.l] ^= v;
-      if (!m[b.dataset.l]) return toast('A lane has to lead somewhere. Switch another arrow on first.');
+      if (!m[b.dataset.l]) return toast(tr('A lane has to lead somewhere. Switch another arrow on first.'));
       edit(p => { const e = road(p, b.dataset.r); e.arrows = {...e.arrows, [b.dataset.d]: m}; if (e.joins) delete e.joins[b.dataset.d]; });
     },
     first: () => {
       const {r, d, l} = b.dataset, on = v === '1' || v === 1;
-      if (edit(p => { const e = road(p, r), F = (e.first?.[d] || []).filter(x => x !== +l); if (on) F.push(+l); e.first = {...e.first, [d]: F.sort()}; }) && on) toast('Everybody in this lane now leaves at the first exit.');
+      if (edit(p => { const e = road(p, r), F = (e.first?.[d] || []).filter(x => x !== +l); if (on) F.push(+l); e.first = {...e.first, [d]: F.sort()}; }) && on) toast(tr('Everybody in this lane now leaves at the first exit.'));
     },
     extra: () => {
       const {r, d, side} = b.dataset, [lo, hi] = roomFor(r, d), had = extraOf(r, d, side), m = mouthOf(r, d), size = had ? Math.round((Math.abs(had) - m) / 10) * 10 : 0, next = size * Math.sign(had) + (size ? 10 : 40) * v;
@@ -889,8 +909,8 @@ const press = ev => {                             // also used by the menu on th
     reset: () => edit(p => { if (n !== undefined) { delete p.nodes[n]; for (const a of approaches(n)) for (const k of ['arrows', 'joins', 'extra', 'first']) if (p.roads[a.i]?.[k]) delete p.roads[a.i][k][a.dir]; } else delete p.roads[i]; }),
     undraft: () => { draft = null; armed = null; render(); },
     autolanes: () => { draft = null; edit(p => { if (p.nodes[n]) delete p.nodes[n].joins; for (const a of approaches(n)) if (p.roads[a.i]?.joins) delete p.roads[a.i].joins[a.dir]; }); },
-    copy: () => navigator.clipboard.writeText($('code').value).then(() => toast('Plan copied.'), () => { $('code').select(); toast('Press Ctrl+C to copy the selected text.'); }),
-    copylink: () => copyLink(), sendlink: () => navigator.share({title: shared.name + ' in City traffic lab', url: shared.url}).catch(() => {}), gift: () => openShared(gift), nogift: () => { gift = null; shutGift(); screen = 'home'; render(); },
+    copy: () => navigator.clipboard.writeText($('code').value).then(() => toast(tr('Plan copied.')), () => { $('code').select(); toast(tr('Press Ctrl+C to copy the selected text.')); }),
+    copylink: () => copyLink(), sendlink: () => navigator.share({title: tr('{0} in City traffic lab', named(shared.name)), url: shared.url}).catch(() => {}), gift: () => openShared(gift), nogift: () => { gift = null; shutGift(); screen = 'home'; render(); },
     paste: () => loadPlan($('code').value), ...paving(b, v, i)};
   (act[b.dataset.do] || dayActs[b.dataset.do])(v);
 };
@@ -918,7 +938,7 @@ panel.addEventListener('change', ev => {
   if (t.dataset.lit) setLit(n, +t.dataset.lit, t.checked);
   if (t.dataset.sign) edit(p => { const e = node(p, n); e.signs = {...e.signs}; if (t.value === 'auto') delete e.signs[t.dataset.sign]; else e.signs[t.dataset.sign] = t.value; });
   if (t.id === 'dirs') setDirs(i, t.value);
-  if (t.id === 'roadName') { const k = level.roads[i].built; rebuilt(L => L.map(x => x.id === k ? {...x, name: t.value.trim().slice(0, 40) || 'New road'} : x)); }
+  if (t.id === 'roadName') { const k = level.roads[i].built; rebuilt(L => L.map(x => x.id === k ? {...x, name: t.value.trim().slice(0, 40) || tr('New road')} : x)); }
   if (t.id === 'roadType' && pave) setType(t.value);
   if (t.id === 'carpark' && pave) { pave.park = t.checked; paved(); }
   if (t.id === 'over' && pave) { pave.over = t.checked; paved(); }
@@ -939,7 +959,7 @@ function cleanPlan(p, map = theMap()) {         // text from outside: keep only 
     if (!Object.hasOwn(T.BUILD, b?.type) && b?.type !== 'split' || !Array.isArray(b.pts)) continue;
     const pts = b.pts.slice(0, 60).filter(q => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1])).map(q => [+(+q[0]).toFixed(1), +(+q[1]).toFixed(1), ...(q[2] ? [1] : [])]), id = (o.built || (o.built = [])).some(x => x.id === b.id) || !(Number.isInteger(b.id) && b.id > 0) ? 1 + Math.max(0, ...o.built.map(x => x.id)) : b.id;
     if (b.type === 'split') { if (pts.length) o.built.push({id, type: 'split', ...(b.near ? {near: true} : {}), pts: [pts[0].slice(0, 2)]}); }
-    else if (pts.length > 1) o.built.push({id, type: b.type, name: String(b.name || 'New road').slice(0, 40), ...(b.kmh ? {kmh: num(b.kmh, 10, 120)} : {}), ...(b.over ? {over: true} : {}), ...(b.park ? {park: true} : {}), pts});
+    else if (pts.length > 1) o.built.push({id, type: b.type, name: String(b.name || tr('New road')).slice(0, 40), ...(b.kmh ? {kmh: num(b.kmh, 10, 120)} : {}), ...(b.over ? {over: true} : {}), ...(b.park ? {park: true} : {}), pts});
   }
   const level = T.extend(map, o);                // the numbers below count in the map with the drawn roads
   for (const n in p.nodes || {}) if (level.nodes[n] && !level.nodes[n].gate) {
@@ -972,12 +992,12 @@ const theMap = () => map;
 // Takes the changes on a map over to a fresh copy of it.
 function carry(old, fresh, p) { const r = T.carryPlan(T.whole(old), T.whole(fresh), p.form === 2 ? p : T.planOnWhole(old, p)); r.plan.form = 2; return r; }
 async function loadPlan(text) {
-  let p; try { p = JSON.parse(text); } catch { return toast('That text is not a plan.'); }
-  if (!p || typeof p !== 'object') return toast('That text is not a plan.');
+  let p; try { p = JSON.parse(text); } catch { return toast(tr('That text is not a plan.')); }
+  if (!p || typeof p !== 'object') return toast(tr('That text is not a plan.'));
   if ((FILES.includes(p.city) || mine[p.city]) && p.city !== opt.city) await open(p.city);
-  const q = cleanPlan(p), why = T.check(level, q, base);
+  const q = cleanPlan(p), why = check(level, q, base);
   if (why) return toast(why);
-  undo.push(plan); redo = []; use(q); toast('Plan loaded.');
+  undo.push(plan); redo = []; use(q); toast(tr('Plan loaded.'));
 }
 
 // ---- the map ----
@@ -1034,8 +1054,8 @@ function glide(x, y, z) {
 const far = m => `${Math.round(m)} m`;
 // Limits that suit the type of road, in round numbers of the country's unit.
 const startKmh = type => { const v = T.BUILD[type].kmh; return miles() ? Math.round({30: 20, 50: 30, 100: 70}[v] * MILE) : v; };
-// The two parts of a street next to a split.
-const splitsOf = i => { const r = level.roads[i]; return [[r.a, 1], [r.b, 0]].filter(([n]) => level.nodes[n].split).map(([n, d]) => [level.nodes[n].split, bound(i, d).replace('bound', '').toLowerCase()]); };
+// The two parts of a street next to a split, as [id of the split, key in WAYS].
+const splitsOf = i => { const r = level.roads[i]; return [[r.a, 1], [r.b, 0]].filter(([n]) => level.nodes[n].split).map(([n, d]) => [level.nodes[n].split, wayTo(i, d)]); };
 const splitSides = id => { const n = level.nodes.findIndex(x => x.split === id); return n < 0 ? [] : roadsAt(n).map(x => x.i); };
 const pieceOf = id => { let b = -1, d = 0; level.roads.forEach((r, i) => { const L = r.built === id ? T.lengths(r.pts).pop() : 0; if (L > d) { d = L; b = i; } }); return b; };
 // Changes the list of drawn roads. All other changes move along, because streets are cut in other places.
@@ -1043,7 +1063,7 @@ const rebuilt = (change, first) => edit(p => { first?.(p); const built = change(
 const asBuilt = () => ({id: pave.id || newId(), type: pave.type, name: pave.name, kmh: pave.kmh, ...(pave.over ? {over: true} : {}), ...(pave.park ? {park: true} : {}), pts: pave.pts.map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10, ...(q[2] ? [1] : [])])});
 let lastId = 0; const newId = () => Math.max(lastId, 0, ...(plan.built || []).map(b => b.id)) + 1;
 function newRoad() {
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
   choose(null); pen = null; pave = {type: null, pts: [], bend: 0, open: true, pick: null, hold: null, at: null}; panel.scrollTop = 0; render();
 }
 function setType(type) {
@@ -1061,7 +1081,7 @@ function paved() {
   if (P.pts.length > 1) {
     P.line = T.shape(P.pts); P.length = T.lengths(P.line).pop();
     const b = asBuilt(), list = plan.built || [], lv = T.extend(map, {built: P.id ? list.map(x => x.id === P.id ? b : x) : [...list, b]}), root = 'b' + b.id;
-    P.why = lv.wrong; if (!lv.wrong) P.meets = [...new Set(lv.roads.filter(r => r.root === root).flatMap(r => [r.a, r.b]))].map(n => ({p: [lv.nodes[n].x, lv.nodes[n].y], park: lv.nodes[n].park, end: lv.nodes[n].end}));
+    P.why = said(lv.wrong); if (!lv.wrong) P.meets = [...new Set(lv.roads.filter(r => r.root === root).flatMap(r => [r.a, r.b]))].map(n => ({p: [lv.nodes[n].x, lv.nodes[n].y], park: lv.nodes[n].park, end: lv.nodes[n].end}));
     if (!P.over) { const w = (T.BUILD[P.type].lanes[0] + T.BUILD[P.type].lanes[1]) * T.LANE / 2, X = P.line.map(p => p[0]), Y = P.line.map(p => p[1]), box = [Math.min(...X) - w, Math.min(...Y) - w, Math.max(...X) + w, Math.max(...Y) + w]; P.cuts = level.buildings.filter(q => q.pts.some(p => p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3]) && (q.pts.some(p => T.project(p, P.line).d < w) || P.line.some(p => T.inPoly(p, q.pts)))).length; }
   }
   render();
@@ -1093,7 +1113,7 @@ function liftRoad(q, up) {
   const h = pave.hold; pave.hold = null;
   if (h?.moved) return paved();
   if (!up || moved > 5 || fingers.size) return;
-  if (h?.mid) { const p = pave.pts[h.i]; pave.pts[h.i] = p[2] ? p.slice(0, 2) : [...p, 1]; if (pave.pts.length < 3) toast('Drag the small dot sideways to bend this road.'); return paved(); }
+  if (h?.mid) { const p = pave.pts[h.i]; pave.pts[h.i] = p[2] ? p.slice(0, 2) : [...p, 1]; if (pave.pts.length < 3) toast(tr('Drag the small dot sideways to bend this road.')); return paved(); }
   if (h) { if (pave.open && h.i === pave.pts.length - 1 && h.i) { pave.open = false; pave.pick = null; } else pave.pick = pave.pick === h.i ? null : h.i; return paved(); }
   if (!pave.open) { pave.pick = null; return render(); }
   const s = snap(q); pave.pts.push([...s.p, ...(pave.bend && pave.pts.length ? [1] : [])]); pave.at = null;
@@ -1103,23 +1123,23 @@ function liftRoad(q, up) {
 function unpave() { if (pave.pts.length) { pave.pts.pop(); pave.open = true; pave.pick = null; paved(); } else if (pave.type && !pave.id) { pave.type = null; render(); } else { pave = null; render(); } }
 function unbend() { if (pave.pts.length > 2) pave.pts.splice(pave.pick, 1); pave.pts[0].length = 2; pave.pick = null; paved(); }
 function finish() {
-  if (pave.pts.length < 2) return toast('Click at least two places on the map first.'); if (pave.why) return toast(pave.why);
+  if (pave.pts.length < 2) return toast(tr('Click at least two places on the map first.')); if (pave.why) return toast(pave.why);
   const b = asBuilt(), id = pave.id, keep = pave; pave = null;
   if (!rebuilt(L => id ? L.map(x => x.id === id ? b : x) : [...L, b])) { pave = keep; return render(); }
-  lastId = Math.max(lastId, b.id); choose({road: pieceOf(b.id)}); toast(id ? 'The road is changed.' : keep.meets.some(m => m.park) ? 'The road is open. It ends at a car park, so some cars will now park there.' : keep.meets.some(m => m.end) ? 'The road is open. It is a dead end.' : 'The road is open. Drivers find it by themselves.');
+  lastId = Math.max(lastId, b.id); choose({road: pieceOf(b.id)}); toast(id ? tr('The road is changed.') : keep.meets.some(m => m.park) ? tr('The road is open. It ends at a car park, so some cars will now park there.') : keep.meets.some(m => m.end) ? tr('The road is open. It is a dead end.') : tr('The road is open. Drivers find it by themselves.'));
 }
 function paveHtml() {
   const P = pave, B = T.BUILD[P.type], n = P.pts.length;
-  if (!B) return `<h2>Draw a new road</h2><p>What kind of road is it?</p><div class="kinds">${Object.entries(T.BUILD).map(([k, b]) => `<button data-do="type" data-v="${k}"><b>${b.label}</b><br><span class="soft">${b.lanes[1] ? `${lanes(b.lanes[0])} each way` : lanes(b.lanes[0])}, ${shown(startKmh(k))} ${unit()}</span></button>`).join('')}</div><p style="margin-top:12px"><button class="full" data-do="nopave">Cancel</button></p>`;
-  return `<h2>${P.id ? esc(P.name) : 'Draw the road'}</h2><div class="row"><label for="roadType">Kind</label>${pickOne('roadType', Object.entries(T.BUILD).map(([k, b]) => [k, b.label]), P.type)}</div>
-  <p>${!n ? 'Click where the road should start, on a street or a junction.' : P.open ? n < 2 ? 'Click where it should go next.' : 'Keep clicking to go on. Click a street to end there, or click the last dot to end it here.' : 'Press the green tick when you are happy with it.'}</p>
-  ${B.lanes[1] ? '' : '<p class="soft">Traffic runs the way you draw it.</p><p><button class="full" data-do="turnround" ' + (n < 2 ? 'disabled' : '') + '>Turn the direction round</button></p>'}
-  <label class="check"><input type="checkbox" id="over" ${P.over ? 'checked' : ''}>Cross other streets on a bridge</label><p class="soft">${P.over ? 'It joins other streets only at its two ends.' : 'It makes a junction with every street it crosses.'}</p>
-  ${n > 1 ? `<p class="${P.why ? P.open ? 'soft' : 'worse' : P.cuts ? 'worse' : 'soft'}">${P.why ? esc(P.why) : `${far(P.length)} long. ${P.cuts ? `It would cut into ${P.cuts} building${P.cuts > 1 ? 's' : ''}. The simulator allows it, a real city might not.` : P.over ? '' : 'It fits without touching a building.'}`}</p>` : ''}
-  ${n > 1 && P.meets.some(m => m.end) ? `<label class="check"><input type="checkbox" id="carpark" ${P.park ? 'checked' : ''}>Car park at the end</label><p class="soft">${P.park ? 'About half of the cars going to places within 150 m will use it. That share is an estimate.' : 'The road just ends there. Only traffic to and from places along it uses it.'}</p>` : ''}
-  <p><button class="main" data-do="finish" ${n < 2 || P.why ? 'disabled' : ''}>${P.id ? 'Keep these changes' : 'Build this road'}</button></p>
-  <h3>Moving bends</h3><p class="soft">Drag a dot to move it. Drag the small dot between two others to make a new bend, or tap it to switch that bit between straight and curved. Tap a dot to choose it, then remove it with the menu on the map.</p>
-  <button class="full" data-do="nopave">Cancel</button>`;
+  if (!B) return `<h2>${tr('Draw a new road')}</h2><p>${tr('What kind of road is it?')}</p><div class="kinds">${Object.entries(T.BUILD).map(([k, b]) => `<button data-do="type" data-v="${k}"><b>${tr(b.label)}</b><br><span class="soft">${b.lanes[1] ? tr('{0} each way', lanes(b.lanes[0])) : lanes(b.lanes[0])}, ${shown(startKmh(k))} ${unit()}</span></button>`).join('')}</div><p style="margin-top:12px"><button class="full" data-do="nopave">${tr('Cancel')}</button></p>`;
+  return `<h2>${P.id ? esc(named(P.name)) : tr('Draw the road')}</h2><div class="row"><label for="roadType">${tr('Kind')}</label>${pickOne('roadType', Object.entries(T.BUILD).map(([k, b]) => [k, tr(b.label)]), P.type)}</div>
+  <p>${!n ? tr('Click where the road should start, on a street or a junction.') : P.open ? n < 2 ? tr('Click where it should go next.') : tr('Keep clicking to go on. Click a street to end there, or click the last dot to end it here.') : tr('Press the green tick when you are happy with it.')}</p>
+  ${B.lanes[1] ? '' : '<p class="soft">' + tr('Traffic runs the way you draw it.') + '</p><p><button class="full" data-do="turnround" ' + (n < 2 ? 'disabled' : '') + '>' + tr('Turn the direction round') + '</button></p>'}
+  <label class="check"><input type="checkbox" id="over" ${P.over ? 'checked' : ''}>${tr('Cross other streets on a bridge')}</label><p class="soft">${P.over ? tr('It joins other streets only at its two ends.') : tr('It makes a junction with every street it crosses.')}</p>
+  ${n > 1 ? `<p class="${P.why ? P.open ? 'soft' : 'worse' : P.cuts ? 'worse' : 'soft'}">${P.why ? esc(P.why) : `${tr('{0} long.', far(P.length))} ${P.cuts ? `${tr('This would cut into {0} {0|building|buildings}.', P.cuts)} ${tr('The simulator allows it, a real city might not.')}` : P.over ? '' : tr('It fits without touching a building.')}`}</p>` : ''}
+  ${n > 1 && P.meets.some(m => m.end) ? `<label class="check"><input type="checkbox" id="carpark" ${P.park ? 'checked' : ''}>${tr('Car park at the end')}</label><p class="soft">${P.park ? tr('About half of the cars going to places within 150 m will use it. That share is an estimate.') : tr('The road just ends there. Only traffic to and from places along it uses it.')}</p>` : ''}
+  <p><button class="main" data-do="finish" ${n < 2 || P.why ? 'disabled' : ''}>${P.id ? tr('Keep these changes') : tr('Build this road')}</button></p>
+  <h3>${tr('Moving bends')}</h3><p class="soft">${tr('Drag a dot to move it. Drag the small dot between two others to make a new bend, or tap it to switch that bit between straight and curved. Tap a dot to choose it, then remove it with the menu on the map.')}</p>
+  <button class="full" data-do="nopave">${tr('Cancel')}</button>`;
 }
 
 // ---- signs ----
@@ -1136,16 +1156,16 @@ const streetAt = (x, y) => { const p = view.world(x, y); let b = -1, d = Math.ma
 const roundLimits = () => (miles() ? [10, 20, 30, 40, 50, 60, 70].map(v => Math.round(v * MILE)) : [20, 30, 50, 70, 90, 100, 120]);
 // Puts the chosen sign on the street under the pointer. The same sign again takes it away.
 function putSign(x, y) {
-  const {k, v} = brush, had = view.postAt(x, y); if (!k) return toast('Choose a sign in the menu first.');
-  if (k === 'split') { const i = streetAt(x, y), q = i >= 0 && spotAt(i, view.world(x, y), 'bump'); if (!q) return; const P = level.roads[i].pts, p = T.sample(P, T.lengths(P), q.at); if (rebuilt(L => [...L, {id: newId(), type: 'split', pts: [p.map(v => Math.round(v * 10) / 10)]}])) { brush = null; ghost = null; choose({road: streetAt(x, y)}); toast('Now these are two parts. Each has its own lanes and speed limit.'); } return; }
+  const {k, v} = brush, had = view.postAt(x, y); if (!k) return toast(tr('Choose a sign in the menu first.'));
+  if (k === 'split') { const i = streetAt(x, y), q = i >= 0 && spotAt(i, view.world(x, y), 'bump'); if (!q) return; const P = level.roads[i].pts, p = T.sample(P, T.lengths(P), q.at); if (rebuilt(L => [...L, {id: newId(), type: 'split', pts: [p.map(v => Math.round(v * 10) / 10)]}])) { brush = null; ghost = null; choose({road: streetAt(x, y)}); toast(tr('Now these are two parts. Each has its own lanes and speed limit.')); } return; }
   if (had && (k === 'bump' ? had.kind === 'bump' : k === 'kmh' && !brush.whole && had.kind === 'limit')) return k === 'bump' || Math.abs(shown(postOf(had)[1]) - shown(v)) < 1 ? unpost(had) : setPost(had, v);
   const i = streetAt(x, y); if (i < 0) return; const e = plan.roads[i] || {}, r = level.roads[i];
-  if (k === 'bump' || k === 'kmh' && !brush.whole) { const q = spotAt(i, view.world(x, y)); return q ? putPost({...q, v}) : toast('There is no room for it on this street.'); }
-  if (k === 'kmh') { const was = e.kmh || r.kmh, off = Math.abs(shown(was) - shown(v)) < 1; if (off && !e.kmh) return toast(`${roadName(i)} has that limit already.`); return edit(p => { if (off) delete road(p, i).kmh; else road(p, i).kmh = v; }); }
+  if (k === 'bump' || k === 'kmh' && !brush.whole) { const q = spotAt(i, view.world(x, y)); return q ? putPost({...q, v}) : toast(tr('There is no room for it on this street.')); }
+  if (k === 'kmh') { const was = e.kmh || r.kmh, off = Math.abs(shown(was) - shown(v)) < 1; if (off && !e.kmh) return toast(tr('{0} has that limit already.', roadName(i))); return edit(p => { if (off) delete road(p, i).kmh; else road(p, i).kmh = v; }); }
   if (k === 'lorry') return edit(p => { road(p, i).noLorry = !e.noLorry; });
   const w = view.world(x, y), ends = [r.a, r.b].map((n, j) => ({n, dir: j ? 0 : 1, d: T.dist(w, [level.nodes[n].x, level.nodes[n].y])})).filter(q => !level.nodes[q.n].gate && roadsAt(q.n).length > 2).sort((a, b) => a.d - b.d), q = ends[0];
-  if (!q) return toast('This street has no junction for that sign.'); if (kindOf(q.n) !== 'priority') return toast('That junction has lights or a roundabout, so this sign would change nothing there.');
-  if (!net.along(i, q.dir).length) return toast('No traffic comes to that junction from this street.');
+  if (!q) return toast(tr('This street has no junction for that sign.')); if (kindOf(q.n) !== 'priority') return toast(tr('That junction has lights or a roundabout, so this sign would change nothing there.'));
+  if (!net.along(i, q.dir).length) return toast(tr('No traffic comes to that junction from this street.'));
   edit(p => { const s = node(p, q.n); s.signs = {...s.signs}; if (s.signs[i] === k) delete s.signs[i]; else s.signs[i] = k; });
 }
 // Speed signs along a street and speed bumps, the two things that stand at a place of their own. A post is {kind: 'limit' or 'bump', i: street,
@@ -1168,7 +1188,7 @@ function spotAt(i, w, kind = brush.k === 'bump' ? 'bump' : 'limit', d) {
 // Puts a sign or bump at its place. was: the one that it replaces, when it is moved. Two can't stand closer together than 8 m.
 function putPost({kind, i, d, at, v}, was) {
   const e = plan.roads[i] || {}, bump = kind === 'bump', list = (bump ? e.bumps || [] : e.limits?.[d] || []).filter((_, k) => !was || k !== was.k), m = q => bump ? q : q[0];
-  if (!bump && !was && !list.some(q => Math.abs(m(q) - at) < 8)) { const now = list.filter(q => q[0] < at).sort((a, b) => b[0] - a[0])[0]?.[1] || e.kmh || level.roads[i].kmh; if (Math.abs(shown(now) - shown(v)) < 1) return toast(`The limit is ${shown(v)} ${unit()} there already.`); }
+  if (!bump && !was && !list.some(q => Math.abs(m(q) - at) < 8)) { const now = list.filter(q => q[0] < at).sort((a, b) => b[0] - a[0])[0]?.[1] || e.kmh || level.roads[i].kmh; if (Math.abs(shown(now) - shown(v)) < 1) return toast(tr('The limit is {0} there already.', `${shown(v)} ${unit()}`)); }
   const all = [...list.filter(q => Math.abs(m(q) - at) >= 8), bump ? at : [at, v]].sort((a, b) => m(a) - m(b));
   if (!edit(p => { const q = road(p, i); if (bump) q.bumps = all; else q.limits = {...q.limits, [d]: all}; })) return;
   if (!brush && was && (!sel || sel.road !== undefined)) { sel = {road: i}; sub = 'post'; mark = {kind, i, d, k: all.findIndex(q => m(q) === at)}; render(); }      // keep it chosen after a move
@@ -1192,12 +1212,12 @@ function ghostNow() {
 }
 // The signs and bumps of a street in the panel, each with a button to remove it.
 function postsHtml(i) {
-  const e = plan.roads[i] || {}, L = T.lengths(level.roads[i].pts).pop(), row = (text, more) => `<div class="row"><span>${text}</span><button data-do="unpost" ${more}>Remove</button></div>`;
-  return Object.entries(e.limits || {}).flatMap(([d, list]) => list.map(([m, v], k) => row(`${bound(i, +d)}: ${shown(v)} ${unit()} after ${far(m)}`, `data-kind="limit" data-d="${d}" data-k="${k}"`))).join('') + (e.bumps || []).map((m, k) => row(`Speed bump ${far(m)} from the ${bound(i, 1).replace('bound', '').toLowerCase()} end`, `data-kind="bump" data-k="${k}"`)).join('')
-    + '<button class="full" data-do="signs">Put up a speed sign or a bump</button>';
+  const e = plan.roads[i] || {}, L = T.lengths(level.roads[i].pts).pop(), row = (text, more) => `<div class="row"><span>${text}</span><button data-do="unpost" ${more}>${tr('Remove')}</button></div>`;
+  return Object.entries(e.limits || {}).flatMap(([d, list]) => list.map(([m, v], k) => row(tr('{0}: {1} after {2}', bound(i, +d), `${shown(v)} ${unit()}`, far(m)), `data-kind="limit" data-d="${d}" data-k="${k}"`))).join('') + (e.bumps || []).map((m, k) => row(tr('Speed bump, {0} from {1}', far(m), endOf(i)), `data-kind="bump" data-k="${k}"`)).join('')
+    + '<button class="full" data-do="signs">' + tr('Put up a speed sign or a bump') + '</button>';
 }
-const NAMES = {bump: 'Speed bump', lorry: 'No lorries', yield: 'Give way', stop: 'Stop', main: 'Main road'};
-const brushHtml = () => brush.k === 'split' ? '<h2>Split a street</h2><p>Click the place where the street should become two parts.</p><p class="soft">Each part then has its own lanes, direction and speed limit, for example one more lane on one of them. Vehicles drive on from one part to the other without stopping.</p><button class="full" data-do="nobrush">Cancel</button>' : `<h2>Put up signs</h2><p>${brush.k ? `Now click a street to put up this sign: <b>${brush.k === 'kmh' ? `${shown(brush.v)} ${unit()}` : NAMES[brush.k]}</b>.` : 'Choose a sign in the menu on the map, then click a street.'}</p><p class="soft">A speed sign stands on the side of the street you click, and counts from there to the next sign or junction. Choose “Whole street” to set both directions from one junction to the next. Vehicles slow down for a speed bump. “No lorries” counts for the whole street. Give way, stop and main road signs go to the nearest junction of that street. Drag a speed sign or a bump to move it. Click it with the same sign again to take it away.</p><button class="full" data-do="nobrush">Done</button>`;
+const NAMES = {bump: later('Speed bump'), lorry: later('No lorries'), yield: later('Give way'), stop: later('Stop'), main: later('Main road')};
+const brushHtml = () => brush.k === 'split' ? '<h2>' + tr('Split a street') + '</h2><p>' + tr('Click the place where the street should become two parts.') + '</p><p class="soft">' + tr('Each part then has its own lanes, direction and speed limit, for example one more lane on one of them. Vehicles drive on from one part to the other without stopping.') + '</p><button class="full" data-do="nobrush">' + tr('Cancel') + '</button>' : `<h2>${tr('Put up signs')}</h2><p>${brush.k ? tr('Now click a street to put up this sign: <b>{0}</b>.', brush.k === 'kmh' ? `${shown(brush.v)} ${unit()}` : tr(NAMES[brush.k])) : tr('Choose a sign in the menu on the map, then click a street.')}</p><p class="soft">${tr('A speed sign stands on the side of the street you click, and counts from there to the next sign or junction. Choose “Whole street” to set both directions from one junction to the next. Vehicles slow down for a speed bump. “No lorries” counts for the whole street. Give way, stop and main road signs go to the nearest junction of that street. Drag a speed sign or a bump to move it. Click it with the same sign again to take it away.')}</p><button class="full" data-do="nobrush">${tr('Done')}</button>`;
 
 // ---- the menu on the map ----
 // A row of round buttons at the bottom of the map. It offers only what is possible with what is chosen now.
@@ -1211,45 +1231,46 @@ let menuWas = '';
 function menu() {
   const box = $('menu'), svg = (k, turn) => `<svg viewBox="0 0 24 24"${turn === undefined ? '' : ` style="rotate:${Math.round(turn)}deg"`}><path d="${ICON[k]}"/></svg>`;
   const dot = (act, icon, label, o = {}) => `<button data-do="${act}" ${o.v === undefined ? '' : `data-v="${o.v}"`} ${o.more || ''} ${o.on === undefined ? '' : `aria-pressed="${!!o.on}"`} ${o.off ? 'disabled' : ''} class="${o.cls || ''}"><i>${o.sign ? `<svg viewBox="0 0 40 40">${icon}</svg>` : svg(icon, o.turn)}</i>${label}</button>`;
-  const speed = (act, now) => roundLimits().map(v => dot(act, SIGN.kmh(v), unit(), {v, sign: true, cls: 'sign', on: now !== undefined && Math.abs(shown(now) - shown(v)) < 1, more: `aria-label="Speed limit ${shown(v)} ${unit()}"`}));
+  const speed = (act, now) => roundLimits().map(v => dot(act, SIGN.kmh(v), unit(), {v, sign: true, cls: 'sign', on: now !== undefined && Math.abs(shown(now) - shown(v)) < 1, more: `aria-label="${tr('Speed limit {0}', `${shown(v)} ${unit()}`)}"`}));
   let title = '', L = [];
   if (!sim || busy || screen !== 'home') L = [];
-  else if (pave && !pave.type) { title = 'What kind of road?'; L = [...Object.keys(T.BUILD).map(k => dot('type', k, {one: 'One-way', two: 'Two-way', dual1: 'Dual, one way', dual2: 'Dual, both ways', highway: 'Highway'}[k], {v: k})), dot('nopave', 'done', 'Cancel')]; }
+  else if (pave && !pave.type) { title = tr('What kind of road?'); L = [...Object.keys(T.BUILD).map(k => dot('type', k, {one: tr('One-way'), two: tr('Two-way'), dual1: tr('Dual, one way'), dual2: tr('Dual, both ways'), highway: tr('Highway')}[k], {v: k})), dot('nopave', 'done', tr('Cancel'))]; }
   else if (pave) {
-    const n = pave.pts.length, whole = !pave.open && n > 1, all = k => whole ? pave.pts.slice(1).every(p => !!p[2] === !!k) : !!pave.bend === !!k; title = !pave.open && pave.why || `${T.BUILD[pave.type].label}${n > 1 ? ', ' + far(pave.length) : ''}`;
-    L = [dot('bend', 'straight', 'Straight', {v: 0, on: all(0)}), dot('bend', 'curve', 'Curved', {v: 1, on: all(1)}), ...(whole ? [dot('further', 'plus', 'Go on drawing')] : []), ...(pave.pick !== null && n > 2 ? [dot('unbend', 'bin', 'Remove this bend')] : []), ...(n && pave.open ? [dot('unpave', 'undo', 'Last dot back')] : []), ...(T.BUILD[pave.type].lanes[1] || n < 2 ? [] : [dot('turnround', 'flip', 'Turn round')]), ...(pave.meets?.some(m => m.end) ? [dot('carpark', 'park', 'Car park at the end', {on: !!pave.park})] : []), dot('nopave', 'done', 'Cancel'), ...(n > 1 ? [dot('finish', 'check', pave.id ? 'Keep' : 'Build', {off: !!pave.why, cls: 'ok'})] : [])];
-  } else if (brush?.k === 'split') { title = 'Click where the street should be split'; L = [dot('nobrush', 'done', 'Cancel')]; }
-  else if (brush) { title = brush.k ? 'Click a street to put up this sign' : 'Choose a sign'; L = [...speed('sign', brush.k === 'kmh' ? brush.v : undefined), ...(brush.k === 'kmh' ? [dot('whole', 'lanes', 'Whole street', {on: !!brush.whole})] : []), ...Object.keys(NAMES).map(k => dot('sign', SIGN[k](), NAMES[k], {v: k, sign: true, cls: 'sign', on: brush.k === k})), dot('nobrush', 'done', 'Done')]; }
-  else if (pen) { title = 'Draw an area'; L = [...(pen.pts.length ? [dot('unpen', 'undo', 'Last corner back')] : []), dot('nopen', 'done', 'Cancel'), ...(pen.pts.length > 2 ? [dot('shut', 'check', 'Close outline', {cls: 'ok'})] : [])]; }
-  else if (sel?.area !== undefined) { title = plan.areas[sel.area].name; L = [dot('noarea', 'bin', 'Delete'), dot('back', 'done', 'Done')]; }
-  else if (sel?.car) { title = T.TYPES[sel.car.type].name; L = [dot('back', 'done', 'Done')]; }
+    const n = pave.pts.length, whole = !pave.open && n > 1, all = k => whole ? pave.pts.slice(1).every(p => !!p[2] === !!k) : !!pave.bend === !!k; title = !pave.open && pave.why || `${tr(T.BUILD[pave.type].label)}${n > 1 ? ', ' + far(pave.length) : ''}`;
+    L = [dot('bend', 'straight', tr('Straight'), {v: 0, on: all(0)}), dot('bend', 'curve', tr('Curved'), {v: 1, on: all(1)}), ...(whole ? [dot('further', 'plus', tr('Go on drawing'))] : []), ...(pave.pick !== null && n > 2 ? [dot('unbend', 'bin', tr('Remove this bend'))] : []), ...(n && pave.open ? [dot('unpave', 'undo', tr('Last dot back'))] : []), ...(T.BUILD[pave.type].lanes[1] || n < 2 ? [] : [dot('turnround', 'flip', tr('Turn round'))]), ...(pave.meets?.some(m => m.end) ? [dot('carpark', 'park', tr('Car park at the end'), {on: !!pave.park})] : []), dot('nopave', 'done', tr('Cancel')), ...(n > 1 ? [dot('finish', 'check', pave.id ? tr('Keep') : tr('Build'), {off: !!pave.why, cls: 'ok'})] : [])];
+  } else if (brush?.k === 'split') { title = tr('Click where the street should be split'); L = [dot('nobrush', 'done', tr('Cancel'))]; }
+  else if (brush) { title = brush.k ? tr('Click a street to put up this sign') : tr('Choose a sign'); L = [...speed('sign', brush.k === 'kmh' ? brush.v : undefined), ...(brush.k === 'kmh' ? [dot('whole', 'lanes', tr('Whole street'), {on: !!brush.whole})] : []), ...Object.keys(NAMES).map(k => dot('sign', SIGN[k](), tr(NAMES[k]), {v: k, sign: true, cls: 'sign', on: brush.k === k})), dot('nobrush', 'done', tr('Done'))]; }
+  else if (pen) { title = tr('Draw an area'); L = [...(pen.pts.length ? [dot('unpen', 'undo', tr('Last corner back'))] : []), dot('nopen', 'done', tr('Cancel')), ...(pen.pts.length > 2 ? [dot('shut', 'check', tr('Close outline'), {cls: 'ok'})] : [])]; }
+  else if (sel?.area !== undefined) { title = named(plan.areas[sel.area].name); L = [dot('noarea', 'bin', tr('Delete')), dot('back', 'done', tr('Done'))]; }
+  else if (sel?.car) { title = tr(T.TYPES[sel.car.type].name); L = [dot('back', 'done', tr('Done'))]; }
   else if (sel?.node !== undefined) {
     const n = sel.node, few = roadsAt(n).length < 3, now = kindOf(n); title = nodeName(n);
-    L = [['priority', 'Give way'], ['lights', 'Lights'], ['mini', 'Mini round­about', few], ['ring', 'Round­about', few]].map(([k, l, off]) => dot('kind', k, l, {v: k, on: now === k, off}));
-    if (now === 'ring') L.push(dot('ringlit', 'lights', 'Lights on it', {on: net.nodes[n].steps.length > 0}));
-    if (plan.nodes[n]) L.push(dot('reset', 'reset', n < map.nodes.length ? 'As today' : 'As drawn')); L.push(dot('back', 'done', 'Done'));
+    L = [['priority', tr('Give way')], ['lights', tr('Lights')], ['mini', tr('Mini round­about'), few], ['ring', tr('Round­about'), few]].map(([k, l, off]) => dot('kind', k, l, {v: k, on: now === k, off}));
+    if (now === 'ring') L.push(dot('ringlit', 'lights', tr('Lights on it'), {on: net.nodes[n].steps.length > 0}));
+    if (plan.nodes[n]) L.push(dot('reset', 'reset', n < map.nodes.length ? tr('As today') : tr('As drawn'))); L.push(dot('back', 'done', tr('Done')));
   } else if (sel?.road !== undefined) {
     const i = sel.road, r = level.roads[i], e = plan.roads[i] || {}, W = e.lanes || r.lanes, edge = level.nodes[r.a].gate || level.nodes[r.b].gate, p = r.pts, turn = d => { const a = d ? p.at(-1) : p[0], b = d ? p[0] : p.at(-1); return Math.atan2(b[0] - a[0], a[1] - b[1]) * 180 / Math.PI; }; title = roadName(i);
-    const back = dot('sub', 'back', 'Back', {v: ''}), now = !W[0] && !W[1] ? 'closed' : !W[1] ? 0 : !W[0] ? 1 : 'both';
-    if (sub === 'post' && postOf(mark)) { const one = mark.kind === 'limit'; title = one ? `Speed sign, ${bound(i, mark.d).toLowerCase()}` : 'Speed bump'; L = [...(one ? speed('repost', postOf(mark)[1]) : []), dot('unpost', 'bin', 'Remove'), dot('back', 'done', 'Done')]; }
+    const back = dot('sub', 'back', tr('Back'), {v: ''}), now = !W[0] && !W[1] ? 'closed' : !W[1] ? 0 : !W[0] ? 1 : 'both';
+    if (sub === 'post' && postOf(mark)) { const one = mark.kind === 'limit'; title = one ? tr('Speed sign, {0}', boundLow(i, mark.d)) : tr('Speed bump'); L = [...(one ? speed('repost', postOf(mark)[1]) : []), dot('unpost', 'bin', tr('Remove')), dot('back', 'done', tr('Done'))]; }
     else if (sub === 'edge' && edgesAt(i).length) {
-      const all = edgesAt(i), some = E => all.length > 1 ? ` ${outward(E)}` : ''; title = all.map(E => `${all.length > 1 ? `To the ${outward(E)}: ` : ''}${edgeText(E, edgeSet(E))}`).join('. ');
-      L = [...all.flatMap(E => ['in', 'out'].filter(w => w === 'in' ? E.comes : E.goes).flatMap(w => [-1, 1].map(d => dot('edgestep', d < 0 ? 'minus' : 'plus', `${w === 'in' ? 'Coming in' : 'Leaving'}${some(E)}, ${d < 0 ? 'less' : 'more'}`, {v: d, more: `data-edge="${edges.indexOf(E)}" data-way="${w}"`, off: edgeSet(E)[w] === (d < 0 ? 0 : STEPS.at(-1))})))), back];
+      const all = edgesAt(i), some = E => all.length > 1 ? ` (${tr(outward(E))})` : ''; title = all.map(E => `${all.length > 1 ? tr(WAYS[outward(E)].edge) + ': ' : ''}${edgeText(E, edgeSet(E))}`).join('. ');
+      const say = {in: [tr('Coming in, less'), tr('Coming in, more')], out: [tr('Leaving, less'), tr('Leaving, more')]};
+      L = [...all.flatMap(E => ['in', 'out'].filter(w => w === 'in' ? E.comes : E.goes).flatMap(w => [-1, 1].map(d => dot('edgestep', d < 0 ? 'minus' : 'plus', say[w][d < 0 ? 0 : 1] + some(E), {v: d, more: `data-edge="${edges.indexOf(E)}" data-way="${w}"`, off: edgeSet(E)[w] === (d < 0 ? 0 : STEPS.at(-1))})))), back];
     } else if (sub === 'kmh') L = [...speed('limit', e.kmh || r.kmh), back];
-    else if (sub === 'way') L = [dot('way', 'both', 'Both ways', {v: 'both', on: now === 'both', turn: turn(0)}), ...[0, 1].map(d => dot('way', 'arrow', bound(i, d), {v: d, on: now === d, turn: turn(d)})), dot('way', 'closed', 'Closed', {v: 'closed', on: now === 'closed'}), back];
-    else if (sub === 'lanes') L = [...[0, 1].filter(d => W[d]).flatMap(d => [dot('lanes', 'minus', `${bound(i, d)}, one fewer`, {v: -1, more: `data-d="${d}"`, off: W[d] < 2}), dot('lanes', 'plus', `${bound(i, d)}, one more`, {v: 1, more: `data-d="${d}"`, off: W[d] > 4})]), back];
-    else L = [dot('sub', SIGN.kmh(e.kmh || r.kmh), 'Speed limit', {v: 'kmh', sign: true, cls: 'sign'}), ...(edge ? [] : [dot('sub', 'both', 'Direction', {v: 'way', turn: turn(0)})]), ...(W[0] + W[1] ? [dot('sub', 'lanes', 'Lanes', {v: 'lanes'})] : []), dot('nolorry', SIGN.lorry(), 'No lorries', {sign: true, cls: 'sign', on: !!e.noLorry}), ...(edgesAt(i).length ? [dot('sub', 'edge', 'Traffic from outside', {v: 'edge'})] : []), dot('split', 'split', 'Split street'), ...splitsOf(i).map(([id, way]) => dot('unsplit', 'joined', `Join ${way} part`, {v: id})), ...(r.built ? [dot('bends', 'bends', 'Move bends'), dot('noroad', 'bin', 'Remove road')] : []), ...(plan.roads[i] ? [dot('reset', 'reset', r.built ? 'As drawn' : 'As today')] : []), dot('back', 'done', 'Done')];
-  } else L = [dot('newroad', 'road', 'New road'), dot('signs', 'sign', 'Put up signs'), dot('draw', 'area', 'Draw an area'), dot('eye', 'eye', opt.signs === false ? 'Show signs' : 'Hide signs')];
+    else if (sub === 'way') L = [dot('way', 'both', tr('Both ways'), {v: 'both', on: now === 'both', turn: turn(0)}), ...[0, 1].map(d => dot('way', 'arrow', bound(i, d), {v: d, on: now === d, turn: turn(d)})), dot('way', 'closed', tr('Closed'), {v: 'closed', on: now === 'closed'}), back];
+    else if (sub === 'lanes') L = [...[0, 1].filter(d => W[d]).flatMap(d => [dot('lanes', 'minus', tr('{0}, one fewer', bound(i, d)), {v: -1, more: `data-d="${d}"`, off: W[d] < 2}), dot('lanes', 'plus', tr('{0}, one more', bound(i, d)), {v: 1, more: `data-d="${d}"`, off: W[d] > 4})]), back];
+    else L = [dot('sub', SIGN.kmh(e.kmh || r.kmh), tr('Speed limit'), {v: 'kmh', sign: true, cls: 'sign'}), ...(edge ? [] : [dot('sub', 'both', tr('Direction'), {v: 'way', turn: turn(0)})]), ...(W[0] + W[1] ? [dot('sub', 'lanes', tr('Lanes'), {v: 'lanes'})] : []), dot('nolorry', SIGN.lorry(), tr('No lorries'), {sign: true, cls: 'sign', on: !!e.noLorry}), ...(edgesAt(i).length ? [dot('sub', 'edge', tr('Traffic from outside'), {v: 'edge'})] : []), dot('split', 'split', tr('Split street')), ...splitsOf(i).map(([id, way]) => dot('unsplit', 'joined', tr(WAYS[way].short), {v: id})), ...(r.built ? [dot('bends', 'bends', tr('Move bends')), dot('noroad', 'bin', tr('Remove road'))] : []), ...(plan.roads[i] ? [dot('reset', 'reset', r.built ? tr('As drawn') : tr('As today'))] : []), dot('back', 'done', tr('Done'))];
+  } else L = [dot('newroad', 'road', tr('New road')), dot('signs', 'sign', tr('Put up signs')), dot('draw', 'area', tr('Draw an area')), dot('eye', 'eye', opt.signs === false ? tr('Show signs') : tr('Hide signs'))];
   const html = L.length ? `${title ? `<p>${esc(title)}</p>` : ''}<div>${L.join('')}</div>` : '';
   if (html === menuWas) return; menuWas = html;
   const at = [...box.querySelectorAll('button')].indexOf(document.activeElement); box.innerHTML = html; box.hidden = !html; if (at >= 0) box.querySelectorAll('button')[at]?.focus({preventScroll: true});
 }
 // What the buttons for roads, signs and the menu do. They join the list in press().
 const paving = (b, v, i) => ({
-  newroad: newRoad, type: () => setType(v), nopave: () => { pave = null; render(); }, finish, unpave, unbend, bends: () => reshape(i), noroad: () => { const id = level.roads[i].built; if (rebuilt(L => L.filter(x => x.id !== id))) { sel = null; render(); toast('The road is gone. Undo brings it back.'); } },
-  bend: () => { pave.bend = +v; if (!pave.open) pave.pts = pave.pts.map((p, k) => +v && k ? [p[0], p[1], 1] : p.slice(0, 2)); if (!pave.open && +v && pave.pts.length < 3) toast('Drag the small dot sideways to bend this road.'); paved(); },
+  newroad: newRoad, type: () => setType(v), nopave: () => { pave = null; render(); }, finish, unpave, unbend, bends: () => reshape(i), noroad: () => { const id = level.roads[i].built; if (rebuilt(L => L.filter(x => x.id !== id))) { sel = null; render(); toast(tr('The road is gone. Undo brings it back.')); } },
+  bend: () => { pave.bend = +v; if (!pave.open) pave.pts = pave.pts.map((p, k) => +v && k ? [p[0], p[1], 1] : p.slice(0, 2)); if (!pave.open && +v && pave.pts.length < 3) toast(tr('Drag the small dot sideways to bend this road.')); paved(); },
   split: () => { choose(null); brush = {k: 'split'}; render(); },
-  unsplit: () => { const at = splitSides(+v)[0], m = at !== undefined && T.sample(level.roads[at].pts, T.lengths(level.roads[at].pts), 1); if (rebuilt(L => L.filter(x => x.id !== +v))) { choose(m ? {road: streetAt(...view.screen(m))} : null); toast('The parts are one street again, with the lanes of the longer part.'); } },
+  unsplit: () => { const at = splitSides(+v)[0], m = at !== undefined && T.sample(level.roads[at].pts, T.lengths(level.roads[at].pts), 1); if (rebuilt(L => L.filter(x => x.id !== +v))) { choose(m ? {road: streetAt(...view.screen(m))} : null); toast(tr('The parts are one street again, with the lanes of the longer part.')); } },
   carpark: () => { pave.park = !pave.park; paved(); },
   further: () => { pave.open = true; pave.pick = null; render(); },
   turnround: () => { const P = pave.pts, flags = P.slice(1).map(p => p[2]).reverse(); pave.pts = P.slice().reverse().map((p, k) => [p[0], p[1], ...(k && flags[k - 1] ? [1] : [])]); paved(); },
@@ -1289,19 +1310,19 @@ function stretch(w, less = pull.less) {                             // the point
   pull.less = !!less; const there = q.has > 0 || !q.has && less;    // is the lane part of the street now?
   const far = pull.len || q.lo, line = [0, .25, .5, .75, 1].map(k => T.sample(P, c, L - far + (far - mouth) * k));
   pull.ghost = T.offsetLine(line, (q.side === 'kerb' ? q.w + (there ? -.5 : .5) : -q.half + (there ? .5 : 0)) * T.LANE * net.side); pull.tip = pull.ghost[0];
-  pull.text = pull.len ? `${less ? 'One lane fewer' : 'One lane more'}, ${Math.round(pull.len - mouth)} m` : q.has ? 'As it was' : 'Drag along the street';
+  pull.text = pull.len ? tr(less ? later('One lane fewer, {0} m') : later('One lane more, {0} m'), Math.round(pull.len - mouth)) : q.has ? tr('As it was') : tr('Drag along the street');
 }
 // The closest item of a list, if it is close enough to grab.
 const near = (list, p) => { let best = null, d = Math.max(1.7, 17 / view.cam.z); for (const x of list) { const k = T.dist(x.p, p); if (k < d) { d = k; best = x; } } return best; };
 // Connects lane f with lane t, or removes that line if it is there. A result that breaks the traffic becomes a draft.
 function link(f, t) {
-  if (t.b.road === f.l.road) return toast('A lane can’t turn straight back into its own street.');
+  if (t.b.road === f.l.road) return toast(tr('A lane can’t turn straight back into its own street.'));
   const p = clone(draft ? draft.plan : plan), round = f.l.road.ring !== undefined, e = round ? node(p, f.l.road.ring) : road(p, f.l.road.id), at = round ? f.l.road.arm : f.l.dir, ref = t.b.key + ':' + t.j;
   e.joins = e.joins || {}; const J = e.joins[at] = e.joins[at] || {}, had = f.fixed ? J[f.i] || [] : [];
   J[f.i] = had.includes(ref) ? had.filter(x => x !== ref) : [...had, ref];
   tidy(p);
-  const why = T.check(level, p, base), key = f.l.key, i = f.i, hold = !!armed;
-  if (why) { draft = {plan: p, net: new T.Network(level, p), why}; joins = null; render(); toast('Not in use yet. ' + why); }
+  const why = check(level, p, base), key = f.l.key, i = f.i, hold = !!armed;
+  if (why) { draft = {plan: p, net: new T.Network(level, p), why}; joins = null; render(); toast(tr('Not in use yet.') + ' ' + why); }
   else { undo.push(plan); redo = []; use(p); }
   lay(); if (hold && joins) armed = joins.active = joins.from.find(x => x.l.key === key && x.i === i) || null;
 }
@@ -1363,7 +1384,7 @@ const lift = e => {
   if (was && pull) {
     const {pad, less} = pull, len = (pull.len || 0) * (less ? -1 : 1), up2 = up && !busy; pull = null; if (joins) joins.pull = null;
     if (!up2) return;
-    if (moved < 6) { if (pad.has) toast('Drag this handle along the street to change the length, or into the junction to undo it.'); else setExtra(pad.i, pad.dir, pad.side, (less ? -1 : 1) * T.clamp(40 + mouthOf(pad.i, pad.dir), pad.lo, pad.hi)); }
+    if (moved < 6) { if (pad.has) toast(tr('Drag this handle along the street to change the length, or into the junction to undo it.')); else setExtra(pad.i, pad.dir, pad.side, (less ? -1 : 1) * T.clamp(40 + mouthOf(pad.i, pad.dir), pad.lo, pad.hi)); }
     else if (len || pad.has) setExtra(pad.i, pad.dir, pad.side, len);
     return;
   }
@@ -1372,7 +1393,7 @@ const lift = e => {
     if (f) {
       const t = up && near(joins.to.filter(t => t.b.road !== f.l.road && t.b.from === f.l.to), w), tap = moved < 6;
       joins.over = joins.at = null;
-      if (tap && near(joins.from, w)) { const s = near(joins.from, w); armed = armed === s ? null : s; joins.active = armed; if (armed) toast('Now tap a white ring to send this lane there.'); return; }
+      if (tap && near(joins.from, w)) { const s = near(joins.from, w); armed = armed === s ? null : s; joins.active = armed; if (armed) toast(tr('Now tap a white ring to send this lane there.')); return; }
       if (t) { if (!tap) armed = null; link(f, t); }
       else { armed = null; joins.active = null; }
       return;
@@ -1386,13 +1407,14 @@ $('in').onclick = () => view.zoom(1.5); $('out').onclick = () => view.zoom(1 / 1
 $('play').onclick = () => { running = !running; bar(); };
 $('undo').onclick = () => { if (pave) return unpave(); if (pen) { if (pen.pts.length) pen.pts.pop(); else pen = null; render(); return; } if (draft) { draft = null; joins = null; render(); return; } if (undo.length && !busy) { redo.push(plan); use(undo.pop()); } };
 $('redo').onclick = () => { if (redo.length && !busy && !pen && !pave) { undo.push(plan); use(redo.pop()); } };
+$('lang').onchange = e => { opt.lang = e.target.value; saveOpt(); speak(); };
 $('speed').onclick = e => { if (e.target.dataset.s) { opt.speed = +e.target.dataset.s; saveOpt(); bar(); if ($('watch')) $('watch').textContent = watchText(); } };
-$('city').onchange = e => { if (busy) { e.target.value = opt.city; return toast('Wait for the test to finish, or cancel it.'); } if (e.target.value === 'import') { e.target.value = opt.city; showImport(); } else open(e.target.value); };
-function bar() { $('play').textContent = running ? 'Pause' : 'Play'; for (const b of $('speed').children) b.setAttribute('aria-pressed', +b.dataset.s === opt.speed); }
+$('city').onchange = e => { if (busy) { e.target.value = opt.city; return toast(tr('Wait for the test to finish, or cancel it.')); } if (e.target.value === 'import') { e.target.value = opt.city; showImport(); } else open(e.target.value); };
+function bar() { $('play').textContent = running ? tr('Pause') : tr('Play'); for (const b of $('speed').children) b.setAttribute('aria-pressed', +b.dataset.s === opt.speed); }
 addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !level) return;
   const k = e.key, pan = 80 / view.cam.z, mod = e.ctrlKey || e.metaKey;
-  if (pave && (k === 'Enter' && e.target.tagName !== 'BUTTON' || k === 'Escape' || k === 'Backspace' || k === 'Delete')) { e.preventDefault(); if (k === 'Enter') finish(); else if (k === 'Escape') { pave = null; render(); } else if (pave.pick != null) unbend(); else unpave(); return; }
+  if (pave && (k === 'Enter' && e.target.tagName !== 'BUTTON' || k === 'Escape' || k === 'Backspace' || k === tr('Delete'))) { e.preventDefault(); if (k === 'Enter') finish(); else if (k === 'Escape') { pave = null; render(); } else if (pave.pick != null) unbend(); else unpave(); return; }
   if (pen && (k === 'Enter' && e.target.tagName !== 'BUTTON' || k === 'Escape' || k === 'Backspace')) { e.preventDefault(); if (k === 'Enter') shutPen(); else { if (k === 'Escape') pen = null; else pen.pts.pop(); render(); } return; }
   if (mod && k.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); } else if (mod && k.toLowerCase() === 'y') { e.preventDefault(); $('redo').click(); }
   else if (mod || e.altKey) return;
@@ -1415,16 +1437,16 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { vi
 const FILES = ['london', 'paris', 'newyork'];
 // Opens a built-in city or one of the person's maps. turn: if another one is opened meanwhile, this one gives up.
 async function open(city) {
-  const turn = ++load; $('load').hidden = false; $('load').textContent = 'Loading the streets';
+  const turn = ++load; $('load').hidden = false; $('load').textContent = tr('Loading the streets');
   try {
     if (!cities[city]) { if (mine[city]) { cities[city] = await vault('get', city); if (!cities[city]) throw new Error('missing'); } else { cities[city] = JSON.parse(await own(`data/${city}.json`)); } }
-  } catch (e) { if (turn === load) { $('load').textContent = 'The map did not load. Choose another city above.'; if (level) $('load').hidden = true; toast('That map did not load.'); $('city').value = opt.city; } return; }
+  } catch (e) { if (turn === load) { $('load').textContent = tr('The map did not load. Choose another city above.'); if (level) $('load').hidden = true; toast(tr('That map did not load.')); $('city').value = opt.city; } return; }
   if (turn !== load) return;
   if (cities[city].big) await new Promise(r => setTimeout(r, 40));   // let the message appear first
   if (turn !== load) return;
   opt.city = city; $('city').value = city; map = level = T.whole(cities[city]); level.units = level.units || (level.at ? T.unitsAt(...level.at) : 'kmh'); base = new T.Network(level, null); base.pairs = base.gatePairs(); edges = T.edgesOf(level);
   sim = null; undo = []; redo = []; sel = null; pen = null; pave = null; brush = null; sub = null; knob = null; result = null; screen = 'home'; tab = 'city'; folded.clear();
-  let p = cleanPlan(store.get('ctl-plan-' + city) || {}); if (T.check(level, p, base)) p = blank();
+  let p = cleanPlan(store.get('ctl-plan-' + city) || {}); if (check(level, p, base)) p = blank();
   view.setLevel(level); view.setZones(growth()); use(p); saveOpt();
   sim = new T.Sim(net, new T.Demand(base, 1, settings()));
   if (level.big) sim.prefill(40);
@@ -1438,15 +1460,15 @@ function stats() {
   if (!sim) return;
   let v = 0, n = 0; for (const l of net.links) for (const k of l.lanes) for (const c of k.cars) { v += c.v; n++; }
   const day = dayNow();
-  $('stats').innerHTML = `${day ? `<span><b>${clock(sim.demand.clock)}</b>${esc(day.name)}</span>` : ''}<span><b>${n}</b>vehicles</span><span><b>${n ? shown(v / n * 3.6) : 0}</b>${unit()} average</span><span><b>${sim.stuck}</b>stuck over a minute</span>${view.city ? '<span>Orange is slow, red is jammed. Zoom in to see vehicles.</span>' : ''}`;
+  $('stats').innerHTML = `${day ? `<span><b>${clock(sim.demand.clock)}</b>${esc(named(day.name))}</span>` : ''}<span><b>${n}</b>${tr('{0|vehicle|vehicles}', n)}</span><span><b>${n ? shown(v / n * 3.6) : 0}</b>${tr('{0} average', unit())}</span><span><b>${sim.stuck}</b>${tr('stuck over a minute')}</span>${view.city ? '<span>' + tr('Orange is slow, red is jammed. Zoom in to see vehicles.') + '</span>' : ''}`;
   if (busy) return;
   dayStats();
   if (!sel && !pen && !pave && !brush && screen === 'home') { jams(); aims(); }
-  if (sel?.car) { const c = sel.car, on = alive(c), el = $('carNow'); if (el) el.textContent = on ? `${c.frozen ? 'Broken down' : c.v < .3 ? 'Standing still' : `Driving at ${shown(c.v * 3.6)} ${unit()}`}. On the road for ${Math.floor((sim.now - c.born) / 60)} min ${Math.round((sim.now - c.born) % 60)} s.` : 'It has arrived.'; if (on) sel.way = wayOf(c); else sel.way = null; }
+  if (sel?.car) { const c = sel.car, on = alive(c), el = $('carNow'); if (el) el.textContent = on ? `${c.frozen ? tr('Broken down.') : c.v < .3 ? tr('Standing still.') : tr('Driving at {0}.', `${shown(c.v * 3.6)} ${unit()}`)} ${tr('On the road for {0} min {1} s.', Math.floor((sim.now - c.born) / 60), Math.floor((sim.now - c.born) % 60))}` : tr('It has arrived.'); if (on) sel.way = wayOf(c); else sel.way = null; }
   for (const x of panel.querySelectorAll('[data-step]')) x.classList.toggle('on', sel?.node !== undefined && net.nodes[sel.node].now === +x.dataset.step);      // the step the lights are in
   const el = $('nodeNow'), rl = $('roadNow');
-  if (el) { let q = 0, w = 0; for (const l of net.links) { if (net.nodes[l.to].origin !== sel.node) continue; q += l.loss; for (const k of l.lanes) if (k.cars[0]) w = Math.max(w, sim.now - k.cars[0].entered); } el.textContent = `${Math.round(q)} vehicles held up here now. Longest wait at the front: ${Math.round(w)} s.`; }
-  if (rl) { const L = net.links.filter(l => l.road.id === sel.road), c = L.reduce((s, l) => s + l.count, 0), f = L.length ? mean(L.map(l => l.flow)) : 0; rl.textContent = L.length ? `${c} ${c === 1 ? 'vehicle' : 'vehicles'} now, moving at ${Math.round(f * 100)}% of the limit.` : 'Closed to traffic.'; }
+  if (el) { let q = 0, w = 0; for (const l of net.links) { if (net.nodes[l.to].origin !== sel.node) continue; q += l.loss; for (const k of l.lanes) if (k.cars[0]) w = Math.max(w, sim.now - k.cars[0].entered); } el.textContent = tr('{0} {0|vehicle|vehicles} held up here now. Longest wait at the front: {1} s.', Math.round(q), Math.round(w)); }
+  if (rl) { const L = net.links.filter(l => l.road.id === sel.road), c = L.reduce((s, l) => s + l.count, 0), f = L.length ? mean(L.map(l => l.flow)) : 0; rl.textContent = L.length ? tr('{0} {0|vehicle|vehicles} now, moving at {1}% of the limit.', c, Math.round(f * 100)) : tr('Closed to traffic.'); }
 }
 let last = performance.now(), acc = 0, tick = 0;
 // Once per screen refresh: run the simulation for the time that passed, then draw. If the computer can't keep up, time is dropped, not stored.
@@ -1465,8 +1487,8 @@ function frame(t) {
   const tags = sel?.node !== undefined && !busy ? approaches(sel.node).map(a => { const p = a.r.a === sel.node ? a.r.pts : a.r.pts.slice().reverse(), ring = net.rings[sel.node]; return {text: a.tag, at: [0, 30, 60, 90].map(k => T.sample(p, T.lengths(p), (ring ? ring.r + (joins ? 32 : 12) : joins ? 32 : 26) + (10 + k) / view.cam.z))}; }) : null;
   if (tags && pull?.text) tags.push({text: pull.text, at: [[pull.tip[0], pull.tip[1] - 26 / view.cam.z]]});
   const areas = (plan.areas || []).map((a, i) => ({pts: knob && sel?.area === i ? knob.pts : a.pts, sel: sel?.area === i, kind: plan.kinds?.[a.kind] ? 'own' : a.kind}));
-  const plates = (tags || []).concat((plan.areas || []).map((a, i) => { const X = areas[i].pts.map(p => p[0]), Y = areas[i].pts; return {text: `${a.name}: ${a.out === a.in ? percent(a.out) : percent(a.out) + ' out, ' + percent(a.in) + ' in'}`, at: [[(Math.min(...X) + Math.max(...X)) / 2, Math.min(...Y.map(p => p[1])) - 16 / view.cam.z]]}; }));
-  if (screen === 'home' && !pen && !pave) for (const [E, e] of T.matchEdges(edges, plan.edges)) plates.push({text: !E.goes ? 'In ' + percent(e.in) : !E.comes ? 'Out ' + percent(e.out) : e.in === e.out ? percent(e.in) : `In ${percent(e.in)}, out ${percent(e.out)}`, inside: true, at: [26, 60, 94].map(k => [E.at[0] - E.out[0] * k / view.cam.z, E.at[1] - E.out[1] * k / view.cam.z])});
+  const plates = (tags || []).concat((plan.areas || []).map((a, i) => { const X = areas[i].pts.map(p => p[0]), Y = areas[i].pts; return {text: `${named(a.name)}: ${a.out === a.in ? percent(a.out) : tr('{0} out, {1} in', percent(a.out), percent(a.in))}`, at: [[(Math.min(...X) + Math.max(...X)) / 2, Math.min(...Y.map(p => p[1])) - 16 / view.cam.z]]}; }));
+  if (screen === 'home' && !pen && !pave) for (const [E, e] of T.matchEdges(edges, plan.edges)) plates.push({text: !E.goes ? tr('In {0}', percent(e.in)) : !E.comes ? tr('Out {0}', percent(e.out)) : e.in === e.out ? percent(e.in) : tr('{0} out, {1} in', percent(e.out), percent(e.in)), inside: true, at: [26, 60, 94].map(k => [E.at[0] - E.out[0] * k / view.cam.z, E.at[1] - E.out[1] * k / view.cam.z])});
   if (sel?.car && sel.way && alive(sel.car)) { const c = sel.car; sel.way.pts[0] = sim.pose(c, running && !busy ? c.v * acc : 0).slice(0, 2); if (sel.last !== c.link || (tick === 0)) { sel.last = c.link; sel.way = wayOf(c); } }
   view.frame(sim, acc, {zone: overZone, areas, pen, pave: busy ? null : pave, ghost: ghostNow(), signs: opt.signs !== false && screen !== 'result', dye: opt.dye, car: sel?.car, route: sel?.car ? sel.way : null, sel: sel?.area !== undefined || sel?.car ? null : sel, hover: pen ? null : hover, tags: plates, joins, place: spot && planOpen() ? places.find(x => x.key === spot) : null, delta: screen === 'result' && result ? result.delta : null});
 }
@@ -1484,35 +1506,35 @@ function vault(how, key, value) {               // maps are too big for localSto
 // Fills the list of cities with the person's own maps.
 function listMaps() {
   const box = $('city'); box.querySelector('optgroup')?.remove(); box.querySelector('[value=import]')?.remove();
-  if (Object.keys(mine).length) { const g = document.createElement('optgroup'); g.label = 'My maps'; for (const k in mine) g.append(new Option(mine[k].name, k)); box.append(g); }
-  box.append(new Option('Import my own map…', 'import')); box.value = opt.city;
+  if (Object.keys(mine).length) { const g = document.createElement('optgroup'); g.label = tr('My maps'); for (const k in mine) g.append(new Option(named(mine[k].name), k)); box.append(g); }
+  box.append(new Option(tr('Import my own map…'), 'import')); box.value = opt.city;
 }
-function showImport() { if (busy) return toast('Wait for the test to finish, or cancel it.'); if (want.again) want = {...want, where: '', mapname: '', side: 'auto', span: '1000', detail: 'all', link: null, again: null}; want.join = null; pen = null; pave = null; brush = null; sel = null; joins = null; result = null; screen = 'import'; panel.scrollTop = 0; render(); }
+function showImport() { if (busy) return toast(tr('Wait for the test to finish, or cancel it.')); if (want.again) want = {...want, where: '', mapname: '', side: 'auto', span: '1000', detail: 'all', link: null, again: null}; want.join = null; pen = null; pave = null; brush = null; sel = null; joins = null; result = null; screen = 'import'; panel.scrollTop = 0; render(); }
 // The same place, size and name as before, so that only the download is left to do.
 async function again(key) {
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
-  let m; try { m = cities[key] || await vault('get', key); } catch {} if (!m) return toast('That map can’t be read any more. Remove it and import it as a new map.');
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
+  let m; try { m = cities[key] || await vault('get', key); } catch {} if (!m) return toast(tr('That map can’t be read any more. Remove it and import it as a new map.'));
   cities[key] = m; if (m.zoned?.have.length > 1) { if (key !== opt.city) await open(key); return addZones(m.zoned.have); }
   showImport();
   const s = m.size, span = m.span || Math.max(s[2] - s[0], s[3] - s[1]), near = SPANS.find(x => Math.abs(x[0] - span) < x[0] * .03);
   want = {...want, again: key, where: m.at ? m.at.join(', ') : '', mapname: mine[key].name, side: m.drive_side, span: String(near ? near[0] : Math.round(span / 100) * 100), detail: mine[key].detail || (m.big && !m.roads.some(r => /^(residential|living_street|unclassified)$/.test(r.cls)) ? 'main' : 'all')};
   if (want.where) await getMap(); else render();
 }
-const SPANS = [[600, '600 m across'], [1000, '1 km across'], [1400, '1.4 km across'], [3000, '3 km across'], [5000, '5 km across'], [10000, '10 km across']];
+const SPANS = [[600], [1000], [1400], [3000], [5000], [10000]];      // sizes of a map to import, in metres
 function importHtml() {
-  const L = want.link, sizes = SPANS.some(x => x[0] === +want.span) ? SPANS : [[+want.span, want.span < 1000 ? want.span + ' m across' : (want.span / 1000).toFixed(1) + ' km across'], ...SPANS];
-  return `<button class="back" data-do="back">Back</button>${Object.keys(mine).length && !want.again ? `<h2>My maps</h2><ul class="list">${Object.entries(mine).map(([k, m]) => `<li><button class="full" style="text-align:left" data-do="openmap" data-v="${esc(k)}"><b>${esc(m.name)}</b></button><div class="${m.city ? '' : 'pair'}" style="margin:6px 0 14px">${m.city ? '' : `<button data-do="again" data-v="${esc(k)}" aria-label="Import ${esc(m.name)} again">Import again</button>`}<button data-do="dropmap" data-v="${esc(k)}" aria-label="Remove ${esc(m.name)}">Remove</button></div></li>`).join('')}</ul>` : ''}<h2>${want.again ? `Import ${esc(mine[want.again].name)} again` : 'Import my own map'}</h2>${want.again ? '<p>The place, size and name are filled in. The fresh map takes the place of the saved one, and your changes and areas move over to it. Until then the saved map stays as it is.</p>' : ''}
-  <h3>1. Choose the place</h3><p>Find it on <a href="https://www.openstreetmap.org" target="_blank" rel="noopener">openstreetmap.org</a> or Google Maps, with the spot you want in the middle. Copy the address from the browser and paste it here. Coordinates work too.</p>
-  <label for="where" class="soft">Map address or coordinates</label><input class="text" id="where" value="${esc(want.where)}" placeholder="52.2297, 21.0122" autocomplete="off">
-  <div class="row" style="margin-top:10px"><label for="span">Size</label>${pickOne('span', sizes, want.span)}</div>
-  ${!want.again ? `<p class="soft">${+want.span > 5000 ? 'For local streets on a map this big, start with 3 km and then' : 'You can'} add the zones around it one by one: they show in grey round the finished map.</p>` : ''}${+want.span > 1400 ? `<div class="row"><label for="detail">Streets</label>${+want.span > 5000 ? '<span>Main streets only</span>' : pickOne('detail', [['all', 'All streets'], ['main', 'Main streets only']], want.detail)}</div><p class="soft">Maps from 3 km show what the land is used for instead of single buildings.</p>` : ''}
-  <div class="row"><label for="side">Drive on the</label>${pickOne('side', [['auto', 'Side used there'], ['left', 'Left'], ['right', 'Right']], want.side)}</div>
-  <label for="mapname" class="soft">Name, if you like</label><input class="text" id="mapname" value="${esc(want.mapname)}" maxlength="40" autocomplete="off">
-  <p style="margin-top:12px"><button class="main" data-do="fetchmap">Get this map</button></p>
-  ${L ? `<div id="ways"><p>${HOME ? '<b>The map servers did not answer.</b> Wait a minute and press Get this map again, or download the file by hand.' : '<b>One more step.</b> This page may not download maps by itself, so your browser has to do it.'}</p><p><a class="main link" href="${esc(L[0])}" target="_blank" rel="noopener">Download the map file</a></p>${L[1] ? `<p class="soft">The map server collects the streets first, so a new tab can stay empty for a minute or two. The file is large, and its name can start with “interpreter” or “application”. That is fine.</p><p class="soft">If the server says it is too busy, wait a minute and try again, or <a href="${esc(L[1])}" target="_blank" rel="noopener">use the second server</a>.</p>` : '<p class="soft">It is called map.osm and can take a few seconds to start. If you get an error about too many nodes, choose a smaller size.</p>'}</div>` : ''}
-  <h3>2. ${L ? 'Add the file you downloaded' : 'Or use a map file you have'}</h3><label id="drop" for="file"><b>Choose the map file</b><span class="soft">or drop it anywhere on this page</span><input type="file" id="file"></label>
-  <p class="soft" style="margin-top:8px">The Export button on openstreetmap.org makes such a file too. The map stays in this browser.</p>
-  ${want.again ? '' : `<h3>Take my maps to another browser</h3>${saver ? `<p><button class="full" data-do="savemap" ${mine[opt.city] || changed(plan) ? '' : 'disabled'}>Save only ${esc(mine[opt.city]?.name || $('city').selectedOptions[0].text)}</button></p><p class="soft">${mine[opt.city] ? 'The map that is open now, with your changes on it.' : changed(plan) ? 'Your changes on this city.' : 'You have no changes on this city yet. Open one of your maps to save just that one.'}</p>${Object.keys(mine).length ? '<p><button class="full" data-do="savemaps">Save all my maps and changes</button></p>' : ''}` : ''}<p class="soft">To bring them in, add the saved file above.</p>`}`;
+  const L = want.link, sizes = (SPANS.some(x => x[0] === +want.span) ? SPANS : [[+want.span], ...SPANS]).map(([m]) => [m, m < 1000 ? tr('{0} m across', m) : tr('{0} km across', dec(m / 1000, m % 1000 ? 1 : 0))]);
+  return `<button class="back" data-do="back">${tr('Back')}</button>${Object.keys(mine).length && !want.again ? `<h2>${tr('My maps')}</h2><ul class="list">${Object.entries(mine).map(([k, m]) => `<li><button class="full" style="text-align:left" data-do="openmap" data-v="${esc(k)}"><b>${esc(named(m.name))}</b></button><div class="${m.city ? '' : 'pair'}" style="margin:6px 0 14px">${m.city ? '' : `<button data-do="again" data-v="${esc(k)}" aria-label="${tr('Import {0} again', esc(named(m.name)))}">${tr('Import again')}</button>`}<button data-do="dropmap" data-v="${esc(k)}" aria-label="${tr('Remove {0}', esc(named(m.name)))}">${tr('Remove')}</button></div></li>`).join('')}</ul>` : ''}<h2>${want.again ? tr('Import {0} again', esc(named(mine[want.again].name))) : tr('Import my own map')}</h2>${want.again ? '<p>' + tr('The place, size and name are filled in. The fresh map takes the place of the saved one, and your changes and areas move over to it. Until then the saved map stays as it is.') + '</p>' : ''}
+  <h3>${tr('1. Choose the place')}</h3><p>${tr('Find it on <a href="https://www.openstreetmap.org" target="_blank" rel="noopener">openstreetmap.org</a> or Google Maps, with the spot you want in the middle. Copy the address from the browser and paste it here. Coordinates work too.')}</p>
+  <label for="where" class="soft">${tr('Map address or coordinates')}</label><input class="text" id="where" value="${esc(want.where)}" placeholder="52.2297, 21.0122" autocomplete="off">
+  <div class="row" style="margin-top:10px"><label for="span">${tr('Size')}</label>${pickOne('span', sizes, want.span)}</div>
+  ${!want.again ? `<p class="soft">${+want.span > 5000 ? tr('For local streets on a map this big, start with 3 km and then add the zones around it one by one: they show in grey round the finished map.') : tr('You can add the zones around it one by one: they show in grey round the finished map.')}</p>` : ''}${+want.span > 1400 ? `<div class="row"><label for="detail">${tr('Streets')}</label>${+want.span > 5000 ? '<span>' + tr('Main streets only') + '</span>' : pickOne('detail', [['all', tr('All streets')], ['main', tr('Main streets only')]], want.detail)}</div><p class="soft">${tr('Maps from 3 km show what the land is used for instead of single buildings.')}</p>` : ''}
+  <div class="row"><label for="side">${tr('Drive on the')}</label>${pickOne('side', [['auto', tr('Side used there')], ['left', tr('Left')], ['right', tr('Right')]], want.side)}</div>
+  <label for="mapname" class="soft">${tr('Name, if you like')}</label><input class="text" id="mapname" value="${esc(want.mapname)}" maxlength="40" autocomplete="off">
+  <p style="margin-top:12px"><button class="main" data-do="fetchmap">${tr('Get this map')}</button></p>
+  ${L ? `<div id="ways"><p>${HOME ? tr('<b>The map servers did not answer.</b> Wait a minute and press Get this map again, or download the file by hand.') : tr('<b>One more step.</b> This page may not download maps by itself, so your browser has to do it.')}</p><p><a class="main link" href="${esc(L[0])}" target="_blank" rel="noopener">${tr('Download the map file')}</a></p>${L[1] ? `<p class="soft">${tr('The map server collects the streets first, so a new tab can stay empty for a minute or two. The file is large, and its name can start with “interpreter” or “application”. That is fine.')}</p><p class="soft">${tr('If the server says it is too busy, wait a minute and try again, or <a href="{0}" target="_blank" rel="noopener">use the second server</a>.', esc(L[1]))}</p>` : '<p class="soft">' + tr('It is called map.osm and can take a few seconds to start. If you get an error about too many nodes, choose a smaller size.') + '</p>'}</div>` : ''}
+  <h3>${L ? tr('2. Add the file you downloaded') : tr('2. Or use a map file you have')}</h3><label id="drop" for="file"><b>${tr('Choose the map file')}</b><span class="soft">${tr('or drop it anywhere on this page')}</span><input type="file" id="file"></label>
+  <p class="soft" style="margin-top:8px">${tr('The Export button on openstreetmap.org makes such a file too. The map stays in this browser.')}</p>
+  ${want.again ? '' : `<h3>${tr('Take my maps to another browser')}</h3>${saver ? `<p><button class="full" data-do="savemap" ${mine[opt.city] || changed(plan) ? '' : 'disabled'}>${tr('Save only {0}', esc(named(mine[opt.city]?.name) || $('city').selectedOptions[0].text))}</button></p><p class="soft">${mine[opt.city] ? tr('The map that is open now, with your changes on it.') : changed(plan) ? tr('Your changes on this city.') : tr('You have no changes on this city yet. Open one of your maps to save just that one.')}</p>${Object.keys(mine).length ? '<p><button class="full" data-do="savemaps">' + tr('Save all my maps and changes') + '</button></p>' : ''}` : ''}<p class="soft">${tr('To bring them in, add the saved file above.')}</p>`}`;
 }
 // [latitude, longitude] from pasted text: an OpenStreetMap or Google Maps address, or plain coordinates.
 function findPlace(text) {
@@ -1541,29 +1563,29 @@ async function download(links, title, plain) {
   busy = {title, note: '', plain, stop() { quit = true; stop.abort(); }, quits: HOME}; render();
   try {
     for (let k = 0; k < turns.length && !quit; k++) {
-      if (k) { say(`The map server is busy. Trying ${links.length > 1 ? 'the other one' : 'again'}, attempt ${k + 1} of ${turns.length}.`); await nap(k < 2 ? 1500 : 8000); if (quit) break; }
+      if (k) { say(tr(links.length > 1 ? later('The map server is busy. Trying the other one, attempt {0} of {1}.') : later('The map server is busy. Trying again, attempt {0} of {1}.'), k + 1, turns.length)); await nap(k < 2 ? 1500 : 8000); if (quit) break; }
       try {
         const r = await fetch(turns[k], {signal: AbortSignal.any ? AbortSignal.any([stop.signal, AbortSignal.timeout(200000)]) : stop.signal, referrerPolicy: 'no-referrer-when-downgrade'});
-        if (r.status === 400) throw Object.assign(new Error('There is too much on the map here. Choose a smaller size.'), {final: true});
+        if (r.status === 400) throw Object.assign(new Error(tr('There is too much on the map here. Choose a smaller size.')), {final: true});
         if (!r.ok) continue;
         const from = r.body.getReader(), parts = []; let n = 0, shown = 0;
-        for (;;) { const {done, value} = await from.read(); if (done) break; parts.push(value); n += value.length; if (n - shown > 3e5) { shown = n; say(`${(n / 1e6).toFixed(1)} MB of the map are in.`); } }
+        for (;;) { const {done, value} = await from.read(); if (done) break; parts.push(value); n += value.length; if (n - shown > 3e5) { shown = n; say(tr('{0} MB of the map are in.', dec(n / 1e6, 1))); } }
         const text = await new Blob(parts).text(); why = T.faulty(text) || '';
         if (!why) return text;
-        if (/no streets/.test(why)) throw Object.assign(new Error('There are no streets on the map here.'), {final: true});
+        if (/no streets/.test(why)) throw Object.assign(new Error(tr('There are no streets on the map here.')), {final: true});
       } catch (e) { if (e.final) throw e; }
     }
-    if (quit) throw new Error('Cancelled.');
+    if (quit) throw new Error(tr('Cancelled.'));
     return null;
   } finally { busy = null; }
 }
 // "Get this map": download the area and build it, or show links for doing it by hand.
 async function getMap() {
   const p = findPlace(want.where);
-  if (!p) return toast(want.where.trim() ? 'No place found in that text. Zoom in on the map first, then copy the whole address.' : 'Paste a map address or coordinates first.');
+  if (!p) return toast(want.where.trim() ? tr('No place found in that text. Zoom in on the map first, then copy the whole address.') : tr('Paste a map address or coordinates first.'));
   const links = linksFor(p, +want.span);
   try {
-    const text = await download(links, 'Getting the map', 'Asking OpenStreetMap for the streets. This can take ' + (links[1] ? 'a minute or two.' : 'ten seconds.'));
+    const text = await download(links, tr('Getting the map'), links[1] ? tr('Asking OpenStreetMap for the streets. This can take a minute or two.') : tr('Asking OpenStreetMap for the streets. This can take ten seconds.'));
     if (text !== null) return await takeMap(text);
   } catch (e) { render(); return toast(e.message); }
   want.link = links; render(); $('ways').scrollIntoView({block: 'center'});     // blocked here: the person's browser downloads it
@@ -1587,9 +1609,10 @@ function zoneOf(z, b) {                          // which zone a file with this 
 // Are two zones the same? rawKey: where the file of a zone is kept. sideOf: where a zone lies, in words.
 const same2 = (a, b) => a[0] === b[0] && a[1] === b[1];
 const rawKey = (key, q) => `raw:${key}:${q[0]},${q[1]}`;
-function sideOf([i, j]) { const v = j < 0 ? 'north' : j > 0 ? 'south' : '', h = i < 0 ? 'west' : i > 0 ? 'east' : '', n = Math.max(Math.abs(i), Math.abs(j)); return !n ? 'the middle' : (n > 1 ? n + ' zones ' : '') + (v && h ? v + '-' + h : v || h); }
+const SIDE = [[later('north-west'), later('north'), later('north-east')], [later('west'), later('the middle'), later('east')], [later('south-west'), later('south'), later('south-east')]];
+const sideOf = ([i, j]) => tr(SIDE[Math.sign(j) + 1][Math.sign(i) + 1]), stepsTo = q => Math.max(Math.abs(q[0]), Math.abs(q[1]));      // stepsTo: how many zones away
 async function addZones(list) {                  // list: which zones to fetch; without packed files of the old ones, those too
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
   const z = growth(), all = [...(z.ready ? [] : z.have), ...list].filter((q, k, a) => a.findIndex(x => same2(x, q)) === k);
   want = {...want, again: null, link: null, detail: 'all', join: {key: opt.city, z, list: all, got: new Map()}}; sel = null; joins = null; hover = null; screen = 'zone'; panel.scrollTop = 0; render();
   await getZones();
@@ -1598,37 +1621,37 @@ async function getZones() {                      // where the page may fetch by 
   const J = want.join, todo = J.list.filter(q => !J.got.has(q.join())), many = todo.length > 1, in_ = []; J.note = '';
   for (const q of todo) {
     let text = null;
-    try { text = await download(linksFor(zoneMid(J.z, q), J.z.size), 'Getting the zone', `Asking OpenStreetMap for the streets${many ? `, file ${in_.length + 1} of ${todo.length}` : ''}. This can take a minute or two.`); }
+    try { text = await download(linksFor(zoneMid(J.z, q), J.z.size), tr('Getting the zone'), many ? tr('Asking OpenStreetMap for the streets, file {0} of {1}. This can take a minute or two.', in_.length + 1, todo.length) : tr('Asking OpenStreetMap for the streets. This can take a minute or two.')); }
     catch (e) { J.note = e.message; J.bad = true; render(); return; }
-    if (text === null) { if (HOME) { J.note = 'The map servers are too busy right now. Wait a minute and press Try again.'; J.bad = true; } break; }
+    if (text === null) { if (HOME) { J.note = tr('The map servers are too busy right now. Wait a minute and press Try again.'); J.bad = true; } break; }
     in_.push(text); J.got.set(q.join(), text);
   }
   if (in_.length && in_.length === todo.length) await takeZones(in_); else render();
 }
 // The page for adding zones, with downloads by hand when the page can't do it.
 function zoneHtml() {
-  const J = want.join, name = esc(mine[J.key].name), many = J.list.length > 1, km = J.z.size < 1000 ? J.z.size + ' m' : +(J.z.size / 1000).toFixed(1) + ' km', old = q => J.z.have.some(x => same2(x, q));
-  const fresh = J.list.every(old);
-  return `<button class="back" data-do="back">Back</button><h2>${fresh ? `Import ${name} again` : 'Import surrounding zone'}</h2>
-  <p>${fresh ? `This map has ${J.list.length} zones. Download the ones you want to refresh. Your changes stay.` : `This adds ${km} with all its streets ${`to the ${sideOf(J.list.find(q => !old(q)))}`.replace(/to the (\d+ zones) /, '$1 to the ')} of ${J.z.have.length > 1 ? 'the first zone of ' : ''}${name}. Your changes stay.`}</p>
+  const J = want.join, name = esc(mine[J.key].name), many = J.list.length > 1, km = J.z.size < 1000 ? J.z.size + ' m' : dec(J.z.size / 1000, J.z.size % 1000 ? 1 : 0) + ' km', old = q => J.z.have.some(x => same2(x, q));
+  const fresh = J.list.every(old), to = J.list.find(q => !old(q)), whose = J.z.have.length > 1 ? tr('the first zone of {0}', name) : name;
+  return `<button class="back" data-do="back">${tr('Back')}</button><h2>${fresh ? tr('Import {0} again', name) : tr('Import surrounding zone')}</h2>
+  <p>${fresh ? tr('This map has {0} {0|zone|zones}. Download the ones you want to refresh. Your changes stay.', J.list.length) : stepsTo(to) > 1 ? tr('This adds {0} with all its streets, {1} {1|zone|zones} to the {2} of {3}. Your changes stay.', km, stepsTo(to), sideOf(to), whose) : tr('This adds {0} with all its streets to the {1} of {2}. Your changes stay.', km, sideOf(to), whose)}</p>
   ${J.note ? `<p class="note${J.bad ? ' bad' : ''}" id="zoneNote" role="status">${esc(J.note)}</p>` : ''}
-  ${!J.z.ready && !fresh ? '<p>Your saved map is from before zones could be added, so this first time its own file is needed as well.</p>' : ''}
-  ${HOME ? '<p><button class="main" data-do="getzones">Try again</button></p><p class="soft">Or do it by hand:</p>' : ''}<h3>1. Download ${many ? 'the map files' : 'the map file'}</h3>${J.list.map(q => { const L = linksFor(zoneMid(J.z, q), J.z.size), got = J.got.has(q.join()), label = old(q) ? (same2(q, [0, 0]) ? (fresh ? 'The first zone' : 'The map you have') : 'Zone: ' + sideOf(q)) : 'The new zone'; return `<div style="margin-bottom:12px">${many ? `<b>${label}</b>` : ''}${got ? '<p class="better">This file is in.</p>' : `<a class="main link" href="${esc(L[0])}" target="_blank" rel="noopener">Download${many ? ': ' + label.toLowerCase() : ' the map file'}</a>${L[1] ? `<p class="soft" style="margin-top:4px">Server too busy? <a href="${esc(L[1])}" target="_blank" rel="noopener">Use the second server</a>.</p>` : ''}`}</div>`; }).join('')}
-  ${J.z.size > 1450 ? '<p class="soft">A new tab can stay empty for a minute or two while the server collects the streets. The file name can start with “interpreter” or “application”. That is fine.</p>' : ''}
-  <h3>2. Add ${many ? 'the files' : 'the file'} here</h3><label id="drop" for="file"><b>Choose the map file${many ? 's' : ''}</b><span class="soft">or drop ${many ? 'them' : 'it'} anywhere on this page</span><input type="file" id="file" multiple></label>
-  <p class="soft" style="margin-top:8px">The page works out which zone a file belongs to, so you can add several at once.</p>`;
+  ${!J.z.ready && !fresh ? '<p>' + tr('Your saved map is from before zones could be added, so this first time its own file is needed as well.') + '</p>' : ''}
+  ${HOME ? '<p><button class="main" data-do="getzones">' + tr('Try again') + '</button></p><p class="soft">' + tr('Or do it by hand:') + '</p>' : ''}<h3>${many ? tr('1. Download the map files') : tr('1. Download the map file')}</h3>${J.list.map(q => { const L = linksFor(zoneMid(J.z, q), J.z.size), got = J.got.has(q.join()), label = old(q) ? (same2(q, [0, 0]) ? (fresh ? tr('The first zone') : tr('The map you have')) : stepsTo(q) > 1 ? tr('Zone: {0}, {1} {1|zone|zones} away', sideOf(q), stepsTo(q)) : tr('Zone: {0}', sideOf(q))) : tr('The new zone'); return `<div style="margin-bottom:12px">${many ? `<b>${label}</b>` : ''}${got ? '<p class="better">' + tr('This file is in.') + '</p>' : `<a class="main link" href="${esc(L[0])}" target="_blank" rel="noopener">${many ? tr('Download: {0}', label) : tr('Download the map file')}</a>${L[1] ? `<p class="soft" style="margin-top:4px">${tr('Server too busy? <a href="{0}" target="_blank" rel="noopener">Use the second server</a>.', esc(L[1]))}</p>` : ''}`}</div>`; }).join('')}
+  ${J.z.size > 1450 ? '<p class="soft">' + tr('A new tab can stay empty for a minute or two while the server collects the streets. The file name can start with “interpreter” or “application”. That is fine.') + '</p>' : ''}
+  <h3>${many ? tr('2. Add the files here') : tr('2. Add the file here')}</h3><label id="drop" for="file"><b>${many ? tr('Choose the map files') : tr('Choose the map file')}</b><span class="soft">${many ? tr('or drop them anywhere on this page') : tr('or drop it anywhere on this page')}</span><input type="file" id="file" multiple></label>
+  <p class="soft" style="margin-top:8px">${tr('The page works out which zone a file belongs to, so you can add several at once.')}</p>`;
 }
 // Sorts the files into their zones and joins those that touch the map. If one is still missing, say explains which.
 async function takeZones(texts) {
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
-  const J = want.join, {key, z} = J, say = (text, bad) => { busy = null; J.note = text; J.bad = bad; want.join = J; screen = 'zone'; render(); panel.scrollTop = 0; toast(text); }, show = (t, v) => { busy = {title: 'Joining the zones', plain: t, value: v}; screen = 'zone'; render(); return new Promise(r => setTimeout(r, 30)); };
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
+  const J = want.join, {key, z} = J, say = (text, bad) => { busy = null; J.note = text; J.bad = bad; want.join = J; screen = 'zone'; render(); panel.scrollTop = 0; toast(text); }, show = (t, v) => { busy = {title: tr('Joining the zones'), plain: t, value: v}; screen = 'zone'; render(); return new Promise(r => setTimeout(r, 30)); };
   try {
-    await show('Working out which zones these files are.', .02);
+    await show(tr('Working out which zones these files are.'), .02);
     const wrong = [];
     for (const t of texts) {
-      const sick = T.faulty(t); if (sick) { wrong.push(sick + ' Download it again, or use the second server if there is one.'); continue; }
-      const b = T.boxOf(t); if (!b) { wrong.push('That file does not say which part of the map it shows. Use the download button here.'); continue; }
-      const q = zoneOf(z, b); if (!q) wrong.push('That file shows a different place or size, so it can’t be joined to this map.');
+      const sick = faulty(t); if (sick) { wrong.push(sick + ' ' + tr('Download it again, or use the second server if there is one.')); continue; }
+      const b = T.boxOf(t); if (!b) { wrong.push(tr('That file does not say which part of the map it shows. Use the download button here.')); continue; }
+      const q = zoneOf(z, b); if (!q) wrong.push(tr('That file shows a different place or size, so it can’t be joined to this map.'));
       else J.got.set(q.join(), t);
     }
     const own = J.got.get('0,0');                 // a map from before zones: keep its own file right away, so that it is never asked for twice
@@ -1639,35 +1662,35 @@ async function takeZones(texts) {
     // keep what touches the map
     const have = z.have.map(q => q.slice()), left = [...J.got.keys()].map(k => k.split(',').map(Number)).filter(q => !have.some(x => same2(x, q)));
     for (let k = 0; k < left.length;) { const q = left[k]; if (have.some(x => Math.abs(x[0] - q[0]) < 2 && Math.abs(x[1] - q[1]) < 2)) { have.push(q); left.splice(k, 1); k = 0; } else k++; }
-    for (const q of left) { J.got.delete(q.join()); wrong.push('That zone does not touch your map. Add the zone in between first.'); }
-    if (have.length * z.size ** 2 > ROOM) { for (const q of have.slice(z.have.length)) J.got.delete(q.join()); throw new Error('That is too much for one map.'); }
+    for (const q of left) { J.got.delete(q.join()); wrong.push(tr('That zone does not touch your map. Add the zone in between first.')); }
+    if (have.length * z.size ** 2 > ROOM) { for (const q of have.slice(z.have.length)) J.got.delete(q.join()); throw new Error(tr('That is too much for one map.')); }
     if (!J.got.size) throw new Error(wrong[0]);
     const files = []; let missing = false;
     for (const q of have) { const t = J.got.get(q.join()) || (mine[key].raw ? await vault('get', rawKey(key, q)) : null); if (!t) missing = true; files.push(t); }
-    if (missing) return say((wrong[0] ? wrong[0] + ' ' : '') + 'The new zone’s file is in, but it can’t show yet. Your map’s own file is still needed: use the download button below and add that file too.', true);
-    if (have.length === z.have.length && J.list.some(q => !J.got.has(q.join()) && !have.some(x => same2(x, q)))) return say((wrong[0] ? wrong[0] + ' ' : '') + 'That was the file of the map you have. The file of the new zone is still needed.', true);
+    if (missing) return say((wrong[0] ? wrong[0] + ' ' : '') + tr('The new zone’s file is in, but it can’t show yet. Your map’s own file is still needed: use the download button below and add that file too.'), true);
+    if (have.length === z.have.length && J.list.some(q => !J.got.has(q.join()) && !have.some(x => same2(x, q)))) return say((wrong[0] ? wrong[0] + ' ' : '') + tr('That was the file of the map you have. The file of the new zone is still needed.'), true);
     await rebuild(key, {at: z.at, size: z.size, have}, files, J.got, show);
-    const n = have.length - z.have.length; toast((n > 0 ? `${n > 1 ? n + ' zones are' : 'The zone is'} joined to your map.` : 'Your map is up to date.') + (rebuild.lost ? ` ${rebuild.lost} of your changes no longer fit and were left out.` : '') + (wrong.length ? ' ' + wrong[0] : ''));
-  } catch (e) { say(e.message || 'That map could not be read.', true); }
+    const n = have.length - z.have.length; toast((n > 1 ? tr('{0} {0|zone is|zones are} joined to your map.', n) : n ? tr('The zone is joined to your map.') : tr('Your map is up to date.')) + (rebuild.lost ? ' ' + tr('{0} of your changes no longer {0|fits and was|fit and were} left out.', rebuild.lost) : '') + (wrong.length ? ' ' + wrong[0] : ''));
+  } catch (e) { say(said(e.message) || tr('That map could not be read.'), true); }
 }
 // Makes the map anew from the files of its zones, with the person's changes on it.
 async function rebuild(key, zones, files, got, show) {
-  await show('Reading streets and junctions.', .05);
+  await show(tr('Reading streets and junctions.'), .05);
   const old = cities[key] || await vault('get', key), was = key === opt.city ? plan : store.get('ctl-plan-' + key), cam = {...view.cam};
-  const map = await build(files, {side: old.drive_side, name: mine[key].name, detail: 'all', zones, per: old.big && old.flow / T.lanesKm(old)}, k => show('Working out how much traffic these streets can take. A large map takes a minute or two.', .2 + .8 * k));
+  const map = await build(files, {side: old.drive_side, name: mine[key].name, detail: 'all', zones, per: old.big && old.flow / T.lanesKm(old)}, k => show(tr('Working out how much traffic these streets can take. A large map takes a minute or two.'), .2 + .8 * k));
   const moved = was ? carry(old, map, was) : null;
-  try { for (const [k, t] of got) await vault('put', `raw:${key}:${k}`, await T.pack(t)); await vault('put', key, map); } catch { throw new Error('This browser has no room for the bigger map, so the saved one was left as it is.'); }
+  try { for (const [k, t] of got) await vault('put', `raw:${key}:${k}`, await T.pack(t)); await vault('put', key, map); } catch { throw new Error(tr('This browser has no room for the bigger map, so the saved one was left as it is.')); }
   if (moved) store.set('ctl-plan-' + key, moved.plan); rebuild.lost = moved ? moved.all - moved.kept : 0;
   cities[key] = map; mine[key] = {...mine[key], name: map.title, detail: 'all', raw: true}; store.set('ctl-maps', mine);
   busy = null; want = {...want, join: null}; await open(key); if (got.size) { view.cam = cam; view.cam.z = 0; view.clampCam(); }
 }
 async function dropZone() {                      // take the zone added last off again
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
   const key = opt.city, z = level.zoned, have = z.have.slice(0, -1), last = z.have.at(-1); want.join = {key, z: growth(), list: [last], got: new Map()};
-  const show = (t, v) => { busy = {title: 'Removing the zone', plain: t, value: v}; render(); return new Promise(r => setTimeout(r, 30)); };
+  const show = (t, v) => { busy = {title: tr('Removing the zone'), plain: t, value: v}; render(); return new Promise(r => setTimeout(r, 30)); };
   try {
-    const files = []; for (const q of have) files.push(await vault('get', rawKey(key, q))); if (files.some(f => !f)) throw new Error('The files of this map are missing. Import it again first.');
-    await rebuild(key, {at: z.at, size: z.size, have}, files, new Map(), show); await vault('delete', rawKey(key, last)); toast('The zone is removed.' + (rebuild.lost ? ` ${rebuild.lost} of your changes were on it.` : ''));
+    const files = []; for (const q of have) files.push(await vault('get', rawKey(key, q))); if (files.some(f => !f)) throw new Error(tr('The files of this map are missing. Import it again first.'));
+    await rebuild(key, {at: z.at, size: z.size, have}, files, new Map(), show); await vault('delete', rawKey(key, last)); toast(tr('The zone is removed.') + (rebuild.lost ? ' ' + tr('{0} of your changes {0|was|were} on it.', rebuild.lost) : ''));
   } catch (e) { busy = null; want.join = null; render(); toast(e.message); }
 }
 // ---- taking maps and changes to another browser ----
@@ -1679,9 +1702,9 @@ const MARK = '{"city-traffic-lab":1';
 const to64 = b => new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => fail(r.error); r.readAsDataURL(b); });
 const changed = p => !!p && !!(Object.keys(p.nodes || {}).length || Object.keys(p.roads || {}).length || p.areas?.length || p.edges?.length || p.built?.length || p.days || p.kinds);
 async function saveMaps(only) {                  // only: the key of one map or city; without it everything is saved
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
   const parts = [MARK + ',"maps":['], plans = {}; let n = 0;
-  busy = {title: 'Saving your maps', plain: 'Putting your maps and changes in one file.'}; render();
+  busy = {title: tr('Saving your maps'), plain: tr('Putting your maps and changes in one file.')}; render();
   try {
     for (const key in mine) {
       if (only && key !== only) continue;
@@ -1694,22 +1717,22 @@ async function saveMaps(only) {                  // only: the key of one map or 
     busy = null; render();
     const name = only ? mine[only]?.name || $('city').querySelector(`[value="${only}"]`).text : '', filename = only ? 'traffic-map-' + (name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[łŁ]/g, 'l').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 50) || 'mine') + '.json' : 'my-traffic-maps.json';
     await saver.save({filename, data: new Blob(parts, {type: 'application/json'})});
-    toast(only ? `Saved ${name} with your changes in ${filename}.` : `Saved ${n} map${n === 1 ? '' : 's'} with your changes in ${filename}.`);
-  } catch (e) { busy = null; render(); if (e?.code !== 'declined') toast('The file could not be saved here.'); }
+    toast(only ? tr('Saved {0} with your changes in {1}.', name, filename) : tr('Saved {0} {0|map|maps} with your changes in {1}.', n, filename));
+  } catch (e) { busy = null; render(); if (e?.code !== 'declined') toast(tr('The file could not be saved here.')); }
 }
 // Maps from such a file. What is already in this browser is never overwritten.
 async function loadMaps(text) {
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
-  let d; try { d = JSON.parse(text); } catch { return toast('That file stops half way. Save it again.'); }
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
+  let d; try { d = JSON.parse(text); } catch { return toast(tr('That file stops half way. Save it again.')); }
   let n = 0, same = 0, plans = 0, last = null; const blob = async ([type, b]) => (await fetch(`data:${type === 'application/gzip' ? type : 'text/plain'};base64,${b}`)).blob();
-  busy = {title: 'Bringing in your maps', plain: 'Putting the maps and changes from the file in this browser.'}; render();
+  busy = {title: tr('Bringing in your maps'), plain: tr('Putting the maps and changes from the file in this browser.')}; render();
   try {
     for (const m of Array.isArray(d.maps) ? d.maps : []) {
       const l = m?.level; if (!l || !Array.isArray(l.nodes) || !Array.isArray(l.roads) || !Array.isArray(l.size)) continue;
       let key = /^my-[\w-]{1,40}$/.test(m.key) ? m.key : 'my-' + Date.now().toString(36) + n, name = String(m.name || l.title || 'My map').slice(0, 80);
       if (mine[key]) {                           // never over a map that is here: the same one is skipped, a changed one comes beside it
         if (JSON.stringify(store.get('ctl-plan-' + key)) === JSON.stringify(m.plan) && JSON.stringify(cities[key] || await vault('get', key)) === JSON.stringify(l)) { same++; continue; }
-        key += '-' + Date.now().toString(36); name += ' (from file)';
+        key += '-' + Date.now().toString(36); name += ' ' + tr('(from file)');
       }
       const files = m.files && typeof m.files === 'object' ? m.files : {}, have = l.zoned?.have || []; let raw = have.length > 0;
       for (const q of have) { const f = files[q.join()]; if (Array.isArray(f)) await vault('put', rawKey(key, q), await blob(f)); else raw = false; }
@@ -1717,8 +1740,8 @@ async function loadMaps(text) {
     }
     let held = 0; for (const c of FILES) if (changed(d.plans?.[c])) { if (changed(store.get('ctl-plan-' + c))) { held++; continue; } store.set('ctl-plan-' + c, d.plans[c]); plans++; last = last || c; }      // never over changes that are here
     busy = null; listMaps(); if (last) await open(last); else render();
-    toast(n || plans ? `${n ? `${n} map${n === 1 ? ' is' : 's are'} here, with your changes.` : 'Your changes are here.'}` : same ? 'Those maps are here already.' : held ? 'You already have changes on that city here, so they were left as they are.' : 'There are no maps in that file.');
-  } catch (e) { busy = null; listMaps(); render(); toast('This browser has no room for all of those maps.'); }
+    toast(n || plans ? n ? tr('{0} {0|map is|maps are} here, with your changes.', n) : tr('Your changes are here.') : same ? tr('Those maps are here already.') : held ? tr('You already have changes on that city here, so they were left as they are.') : tr('There are no maps in that file.'));
+  } catch (e) { busy = null; listMaps(); render(); toast(tr('This browser has no room for all of those maps.')); }
 }
 // Any file that was chosen or dropped: saved maps, zones for the open map, or a new map.
 async function takeFiles(list) {
@@ -1730,12 +1753,12 @@ async function takeFiles(list) {
     if (!L.length || !L.every(q => q && !z.have.some(x => same2(x, q)))) return takeFile(F[0]);
     want = {...want, join: {key: opt.city, z, list: [...(z.ready ? [] : z.have), ...L], got: new Map()}}; screen = 'zone';
   }
-  if (F.some(f => f.size > 2.5e8 || /\.(pbf|zip|gz|bz2)$/i.test(f.name))) return toast('Use the plain .osm files from the download buttons.');
+  if (F.some(f => f.size > 2.5e8 || /\.(pbf|zip|gz|bz2)$/i.test(f.name))) return toast(tr('Use the plain .osm files from the download buttons.'));
   await takeZones(await Promise.all(F.map(f => f.text())));
 }
 async function takeFile(f) {
-  if (f.size > 2.5e8) return toast('That file is too big. Get a smaller area, or main streets only.');
-  if (/\.(pbf|zip|gz|bz2)$/i.test(f.name)) return toast('Packed map files don’t work here. Use a plain .osm file.');
+  if (f.size > 2.5e8) return toast(tr('That file is too big. Get a smaller area, or main streets only.'));
+  if (/\.(pbf|zip|gz|bz2)$/i.test(f.name)) return toast(tr('Packed map files don’t work here. Use a plain .osm file.'));
   await takeMap(await f.text());
 }
 // Reading a map takes a while, so it happens beside the page, not in it.
@@ -1746,21 +1769,21 @@ async function build(text, how, step) {
     w = new Worker(URL.createObjectURL(new Blob([code + `;onmessage=async e=>{try{const x=e.data.text,m=Traffic.importOsm(Array.isArray(x)?await Promise.all(x.map(Traffic.unpack)):x,e.data.how);await Traffic.findFlow(m,k=>postMessage({k}),e.data.how.per);postMessage({map:m})}catch(x){postMessage({why:x.message||'That map could not be read.'})}}`], {type: 'text/javascript'})));
   } catch { const map = T.importOsm(Array.isArray(text) ? await Promise.all(text.map(T.unpack)) : text, how); await T.findFlow(map, step, how.per); return map; }
   try {
-    return await new Promise((done, fail) => { w.onmessage = e => { const m = e.data; if (m.map) done(m.map); else if (m.why) fail(new Error(m.why)); else step(m.k); }; w.onerror = e => fail(new Error(e.message || 'That map could not be read.')); w.postMessage({text, how}); });
+    return await new Promise((done, fail) => { w.onmessage = e => { const m = e.data; if (m.map) done(m.map); else if (m.why) fail(new Error(said(m.why))); else step(m.k); }; w.onerror = e => fail(new Error(e.message || tr('That map could not be read.'))); w.postMessage({text, how}); });
   } finally { w.terminate(); }
 }
 // Builds a map from a file, keeps it and opens it. When importing again, the person's changes move over to the fresh map.
 async function takeMap(text) {
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
-  const sick = T.faulty(text); if (sick) return toast(sick + ' Download it again, or use the second server if there is one.');
-  const show = (t, v) => { busy = {title: 'Building your map', plain: t, value: v}; screen = want.join ? 'zone' : 'import'; render(); return new Promise(r => setTimeout(r, 30)); };
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
+  const sick = faulty(text); if (sick) return toast(sick + ' ' + tr('Download it again, or use the second server if there is one.'));
+  const show = (t, v) => { busy = {title: tr('Building your map'), plain: t, value: v}; screen = want.join ? 'zone' : 'import'; render(); return new Promise(r => setTimeout(r, 30)); };
   try {
-    await show('Reading streets, junctions and buildings.', .05);
-    const old = want.again, before = old && cities[old], key = old || 'my-' + Date.now().toString(36), map = await build(text, {side: want.side, name: want.mapname.trim()}, k => show('Working out how much traffic these streets can take.', .2 + .8 * k));
-    if (before?.at && Math.hypot((map.at[0] - before.at[0]) * 110.574, (map.at[1] - before.at[1]) * 111.32 * Math.cos(map.at[0] * Math.PI / 180)) > (before.span || 1000) / 2000) throw new Error('That file shows a different place, so the saved map was left as it is.');
+    await show(tr('Reading streets, junctions and buildings.'), .05);
+    const old = want.again, before = old && cities[old], key = old || 'my-' + Date.now().toString(36), map = await build(text, {side: want.side, name: want.mapname.trim()}, k => show(tr('Working out how much traffic these streets can take.'), .2 + .8 * k));
+    if (before?.at && Math.hypot((map.at[0] - before.at[0]) * 110.574, (map.at[1] - before.at[1]) * 111.32 * Math.cos(map.at[0] * Math.PI / 180)) > (before.span || 1000) / 2000) throw new Error(tr('That file shows a different place, so the saved map was left as it is.'));
     let kept = true, moved = null;
     try { await vault('put', key, map); } catch { kept = false; }
-    if (old && !kept) throw new Error('This browser would not save the fresh map, so the saved one was left as it is.');
+    if (old && !kept) throw new Error(tr('This browser would not save the fresh map, so the saved one was left as it is.'));
     if (old) { const was = key === opt.city ? plan : store.get('ctl-plan-' + key); if (was) { moved = carry(before, map, was); store.set('ctl-plan-' + key, moved.plan); } }
     cities[key] = map; let raw = false;
     const wide = map.size[2] - map.size[0], b = T.boxOf(text);
@@ -1771,20 +1794,20 @@ async function takeMap(text) {
     mine[key] = {name: map.title, detail: want.detail, raw}; if (!kept) mine[key].lost = true; saveList();
     busy = null; want = {...want, where: '', mapname: '', side: 'auto', link: null, again: null}; listMaps(); await open(key);
     const lost = moved ? moved.all - moved.kept : 0;
-    toast(old ? `${map.title} is up to date.${lost ? ` ${lost} of your ${moved.all} street changes no longer fit and ${lost === 1 ? 'was' : 'were'} left out.` : moved && (moved.all || moved.plan.areas) ? ' Your changes are still there.' : ''}` : kept ? `${map.title} is ready. It is saved under My maps.` : `${map.title} is ready, but this browser would not save it. It is gone when you close the page.`);
-  } catch (e) { busy = null; render(); toast(e.message || 'That map could not be read.'); }
+    toast(old ? tr('{0} is up to date.', map.title) + (lost ? ' ' + tr('{0} of your {1} street changes no longer {0|fits and was|fit and were} left out.', lost, moved.all) : moved && (moved.all || moved.plan.areas) ? ' ' + tr('Your changes are still there.') : '') : kept ? tr('{0} is ready. It is saved under My maps.', map.title) : tr('{0} is ready, but this browser would not save it. It is gone when you close the page.', map.title));
+  } catch (e) { busy = null; render(); toast(said(e.message) || tr('That map could not be read.')); }
 }
 // Keeps the list of maps, without those that this browser would not save.
 const saveList = () => store.set('ctl-maps', Object.fromEntries(Object.entries(mine).filter(([k]) => !mine[k].lost)));
 // Removes a map after a second click on the same button.
 async function dropMap(key, b) {
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
-  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Click again to remove'; b.classList.add('worse'); toast('This removes the map and your changes on it from this browser.'); return; }
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = tr('Click again to remove'); b.classList.add('worse'); toast(tr('This removes the map and your changes on it from this browser.')); return; }
   const name = mine[key].name, manage = screen === 'import';
   try { const m = cities[key] || await vault('get', key); for (const q of m?.zoned?.have || []) await vault('delete', rawKey(key, q)); await vault('delete', key); } catch {}
   delete mine[key]; delete cities[key]; store.set('ctl-maps', mine); try { localStorage.removeItem('ctl-plan-' + key); } catch {}
   if (opt.city === key) await open('london');
-  listMaps(); if (manage) showImport(); toast(`${name} is removed.`);
+  listMaps(); if (manage) showImport(); toast(tr('{0} is removed.', name));
 }
 addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 addEventListener('drop', e => { if (e.dataTransfer?.files.length) { e.preventDefault(); takeFiles(e.dataTransfer.files); } });
@@ -1796,27 +1819,27 @@ const SITE = 'https://vanord.github.io/traffic-simulator/', HASH = '#city=';
 // shared: {url, name} of the link on the screen. gift: the text of a link that was opened but is not in yet.
 let shared = null, gift = null, giftNote = '';
 async function share() {
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
-  const m = mine[opt.city], home = m ? m.city : opt.city, name = (m ? m.name : $('city').selectedOptions[0].text).replace(/ \(shared\)$/, ''), s = level.size, r = Math.round;
-  if (!home && !level.at) return toast('This map is too old for a link. Import it again first, then share it.');
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
+  const m = mine[opt.city], home = m ? m.city : opt.city, name = (m ? m.name : $('city').selectedOptions[0].dataset.en).replace(/ \(shared\)$/, ''), s = level.size, r = Math.round;
+  if (!home && !level.at) return toast(tr('This map is too old for a link. Import it again first, then share it.'));
   const where = home ? {city: home} : {map: {at: level.at, size: [r(s[2] - s[0]), r(s[3] - s[1])], side: level.drive_side, flow: level.flow, detail: m.detail === 'main' ? 'main' : 'all', ...(level.zoned?.have.length > 1 ? {zones: level.zoned} : {})}};
   const turn = opt.city, text = await T.toLink({v: 1, name, ...where, plan, marks: T.marksOf(level, plan), set: {time: opt.time, volume: opt.volume, accidents: opt.accidents, pace: opt.pace}});
   if (busy || turn !== opt.city) return;
   shared = {name, own: !home, url: (HOME && location.protocol === 'https:' ? location.origin + location.pathname : SITE) + HASH + text};
   pen = null; pave = null; brush = null; sel = null; joins = null; result = null; want.join = null; screen = 'share'; panel.scrollTop = 0; render(); copyLink();
 }
-function copyLink() { (navigator.clipboard ? navigator.clipboard.writeText(shared.url) : Promise.reject()).then(() => toast('The link is copied. Paste it in a message.'), () => { $('sharelink')?.select(); toast('Copy the marked link.'); }); }
+function copyLink() { (navigator.clipboard ? navigator.clipboard.writeText(shared.url) : Promise.reject()).then(() => toast(tr('The link is copied. Paste it in a message.')), () => { $('sharelink')?.select(); toast(tr('Copy the marked link.')); }); }
 function shareHtml() {
   const n = shared.url.length, what = changed(plan);
-  return `<button class="back" data-do="back">Back</button><h2>Share ${esc(shared.name)}</h2><p>Whoever opens this link sees your city${what ? ' with all your changes' : ''} and can go on from there. Your own copy stays as it is.${what ? '' : ' You have not changed anything on it yet.'}</p>
-  <label for="sharelink" class="soft">Link to your city</label><input class="text" id="sharelink" readonly value="${esc(shared.url)}" onfocus="this.select()">
-  <p style="margin-top:12px"><button class="main" data-do="copylink">Copy the link</button></p>${navigator.share ? '<p><button class="full" data-do="sendlink">Send it with an app</button></p>' : ''}
-  ${n > 2000 ? `<p class="note">This link is ${n.toLocaleString('en')} characters long, and some chat apps cut off long messages. If it does not open for the other person, send it by email.</p>` : ''}
-  <p class="soft">The link holds ${shared.own ? 'the place on the map' : 'the city'}, your changes and areas, the time of day and the amount of traffic. Nothing is stored online.${shared.own ? ' The streets come fresh from OpenStreetMap when the link is opened, which takes from ten seconds to a few minutes for a large map.' : ''}</p>
-  <p class="soft">If you change something later, share it again: this link keeps showing the city as it is now.</p>`;
+  return `<button class="back" data-do="back">${tr('Back')}</button><h2>${tr('Share {0}', esc(named(shared.name)))}</h2><p>${what ? tr('Whoever opens this link sees your city with all your changes and can go on from there.') : tr('Whoever opens this link sees your city and can go on from there.')} ${tr('Your own copy stays as it is.')}${what ? '' : ' ' + tr('You have not changed anything on it yet.')}</p>
+  <label for="sharelink" class="soft">${tr('Link to your city')}</label><input class="text" id="sharelink" readonly value="${esc(shared.url)}" onfocus="this.select()">
+  <p style="margin-top:12px"><button class="main" data-do="copylink">${tr('Copy the link')}</button></p>${navigator.share ? `<p><button class="full" data-do="sendlink">${tr('Send it with an app')}</button></p>` : ''}
+  ${n > 2000 ? `<p class="note">${tr('This link is {0} characters long, and some chat apps cut off long messages. If it does not open for the other person, send it by email.', n.toLocaleString(T.langNow()))}</p>` : ''}
+  <p class="soft">${shared.own ? tr('The link holds the place on the map, your changes and areas, the time of day and the amount of traffic.') : tr('The link holds the city, your changes and areas, the time of day and the amount of traffic.')} ${tr('Nothing is stored online.')}${shared.own ? ' ' + tr('The streets come fresh from OpenStreetMap when the link is opened, which takes from ten seconds to a few minutes for a large map.') : ''}</p>
+  <p class="soft">${tr('If you change something later, share it again: this link keeps showing the city as it is now.')}</p>`;
 }
 const shutGift = () => { if (location.hash.startsWith(HASH)) history.replaceState(null, '', location.pathname + location.search); };
-function giftHtml() { return `<h2>A city was shared with you</h2><p class="note bad">${esc(giftNote)}</p><p><button class="main" data-do="gift">Try again</button></p><p><button class="full" data-do="nogift">Not now</button></p>`; }
+function giftHtml() { return `<h2>${tr('A city was shared with you')}</h2><p class="note bad">${esc(said(giftNote))}</p><p><button class="main" data-do="gift">${tr('Try again')}</button></p><p><button class="full" data-do="nogift">${tr('Not now')}</button></p>`; }
 // Checks what a link says about its map: numbers only, and no larger than the page can build itself.
 function giftMap(m) {
   const num = (v, a, b) => { if (!Number.isFinite(v) || v < a || v > b) throw new Error('bad map'); return v; }, at = q => [num(q?.[0], -84, 84), num(q?.[1], -180, 180)];
@@ -1827,25 +1850,25 @@ function giftMap(m) {
 }
 // Opens a shared city as a map of its own, so that nothing the person has here is overwritten.
 async function openShared(text) {
-  if (busy) return toast('Wait for the test to finish, or cancel it.');
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
   gift = text; let s, M, h = 5381; for (let i = 0; i < text.length; i++) h = (h * 33 ^ text.charCodeAt(i)) >>> 0;
   const from = h.toString(36) + text.length, had = Object.keys(mine).find(k => mine[k].from === from);
-  if (had) { gift = null; shutGift(); await open(had); return toast('You have opened this link before. Here is that city, with anything you changed since.'); }
+  if (had) { gift = null; shutGift(); await open(had); return toast(tr('You have opened this link before. Here is that city, with anything you changed since.')); }
   try { s = await T.fromLink(text); if (s?.v !== 1 || !s.plan || typeof s.plan !== 'object') throw new Error(); if (!FILES.includes(s.city)) M = giftMap(s.map); }
-  catch { gift = null; shutGift(); return toast('That link is not complete, so the shared city can’t be opened. Ask for it again.'); }
-  const name = String(s.name || 'My map').slice(0, 70), show = (t, v) => { busy = {title: 'Opening the shared city', plain: t, value: v}; render(); return new Promise(r => setTimeout(r, 30)); };
+  catch { gift = null; shutGift(); return toast(tr('That link is not complete, so the shared city can’t be opened. Ask for it again.')); }
+  const name = String(s.name || 'My map').slice(0, 70), show = (t, v) => { busy = {title: tr('Opening the shared city'), plain: t, value: v}; render(); return new Promise(r => setTimeout(r, 30)); };
   try {
     let map, files = [];
     if (M) {
       const Z = M.zones; want = {...want, again: null, join: null, link: null, detail: M.detail, span: String(Math.max(...M.size))};      // bigMap() reads the detail from there
       for (const q of Z ? Z.have : [[0, 0]]) {
-        const t = await download(Z ? linksFor(zoneMid(Z, q), Z.size) : linksFor(M.at, ...M.size), 'Opening the shared city', `Asking OpenStreetMap for the streets${Z ? `, part ${files.length + 1} of ${Z.have.length}` : ''}. This can take ${Math.max(...M.size) > 1450 ? 'a minute or two' : 'ten seconds'}.`);
-        if (t === null) throw new Error('The map servers do not answer right now. Wait a minute and try again.'); files.push(t);
+        const t = await download(Z ? linksFor(zoneMid(Z, q), Z.size) : linksFor(M.at, ...M.size), tr('Opening the shared city'), Z ? tr('Asking OpenStreetMap for the streets, file {0} of {1}. This can take a minute or two.', files.length + 1, Z.have.length) : Math.max(...M.size) > 1450 ? tr('Asking OpenStreetMap for the streets. This can take a minute or two.') : tr('Asking OpenStreetMap for the streets. This can take ten seconds.'));
+        if (t === null) throw new Error(tr('The map servers do not answer right now. Wait a minute and try again.')); files.push(t);
       }
-      await show('Reading streets, junctions and buildings.', .3);
+      await show(tr('Reading streets, junctions and buildings.'), .3);
       map = await build(Z ? files : files[0], {side: M.side, name, flow: M.flow, ...(Z ? {detail: 'all', zones: Z} : M.detail === 'main' ? {detail: 'main'} : {})}, () => {});
     } else map = JSON.parse(await own(`data/${s.city}.json`));
-    await show('Putting the changes on the map.', .8);
+    await show(tr('Putting the changes on the map.'), .8);
     const Z = map.zoned || M && M.detail !== 'main' && M.size[0] < 5200 && Math.abs(M.size[0] - M.size[1]) < M.size[0] * .03 && {at: M.at, size: Math.round(M.size[0] / 10) * 10, have: [[0, 0]]};      // it can grow later
     if (Z) map.zoned = Z;                         // before whole(), which takes a copy
     const moved = T.carryPlan(T.mapOfMarks(s.marks || {}, M ? M.at : undefined), T.whole(map), s.plan); moved.plan.form = 2;
@@ -1855,12 +1878,28 @@ async function openShared(text) {
     const q = s.set || {}; if (Object.hasOwn(T.TIMES, q.time) || /^day:\w+$/.test(q.time)) opt.time = q.time; if (q.volume >= .4 && q.volume <= 2) opt.volume = q.volume; if (['off', 'rare', 'often'].includes(q.accidents)) opt.accidents = q.accidents; if ([5, 10, 15].includes(q.pace)) opt.pace = q.pace;
     busy = null; gift = null; shutGift(); listMaps(); await open(key); tab = changed(plan) ? 'plan' : 'city'; render();
     const lost = moved.all - moved.kept;
-    toast(`${name} is open${lost ? `. ${lost} of its ${moved.all} changes no longer fit, because the streets on OpenStreetMap are different now` : changed(plan) ? ', with all its changes' : ''}. ${info.lost ? 'This browser would not save it, so it is gone when you close the page.' : 'It is saved under My maps.'}`);
-  } catch (e) { busy = null; giftNote = e.message || 'The shared city could not be opened.'; screen = 'gift'; sel = null; render(); }
+    toast(`${lost ? tr('{0} is open. {1} of its {2} changes no longer fit, because the streets on OpenStreetMap are different now.', named(name), lost, moved.all) : changed(plan) ? tr('{0} is open, with all its changes.', named(name)) : tr('{0} is open.', named(name))} ${info.lost ? tr('This browser would not save it, so it is gone when you close the page.') : tr('It is saved under My maps.')}`);
+  } catch (e) { busy = null; giftNote = e.message || tr('The shared city could not be opened.'); screen = 'gift'; sel = null; render(); }
 }
 const giftIn = () => location.hash.startsWith(HASH) && openShared(location.hash.slice(HASH.length));
 $('share').addEventListener('click', share); addEventListener('hashchange', giftIn);
 
-bar(); listMaps(); open(FILES.includes(opt.city) || mine[opt.city] ? opt.city : 'london').then(giftIn); requestAnimationFrame(frame);
+// ---- languages ----
+// Writes everything in the language that was chosen, or in the browser's when that is left to it. opt.lang: a key of T.LANGS or 'auto'.
+const tables = {en: {}}; let asked = 0;             // translations that are here already; number of the latest speak()
+async function speak() {
+  const turn = ++asked; let k = Object.hasOwn(T.LANGS, opt.lang) ? opt.lang : T.guess();
+  try { tables[k] = tables[k] || JSON.parse(await own(`lang/${k}.json`)); } catch { k = 'en'; }
+  if (turn !== asked) return;
+  T.setLang(k, tables[k]); document.documentElement.lang = k;
+  if (k === 'en' && opt.lang in T.LANGS && opt.lang !== 'en') toast('That language did not load, so the page is in English.');
+  for (const e of document.querySelectorAll('[data-tr]')) { e.dataset.en ??= e.textContent; e.textContent = tr(e.dataset.en); }
+  for (const e of document.querySelectorAll('[data-tr-label]')) { e.dataset.enLabel ??= e.getAttribute('aria-label'); e.setAttribute('aria-label', tr(e.dataset.enLabel)); }
+  const box = $('lang'); box.replaceChildren(new Option(T.LANGS[T.guess()] + ' (auto)', 'auto'), ...Object.entries(T.LANGS).map(([k, l]) => new Option(l, k))); box.value = Object.hasOwn(T.LANGS, opt.lang) ? opt.lang : 'auto';
+  // what was made in the other language
+  tried = null; if (draft) draft.why = check(level, draft.plan, base); if (pave && pave.pts.length) paved();
+  bar(); listMaps(); view.dirty = true; for (const n of view.names || []) n.w = undefined; if (sim) { render(); stats(); }
+}
+speak().then(() => { open(FILES.includes(opt.city) || mine[opt.city] ? opt.city : 'london').then(giftIn); requestAnimationFrame(frame); });
 window.lab = {get s() { return {plan, net, sim, joins, draft, view, sel, result, tried, busy}; }, choose, edit, takeMap};
 }
