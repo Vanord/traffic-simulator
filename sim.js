@@ -119,6 +119,19 @@ function hourOf(day, h) {
 // How busy the whole map is at each hour, compared with midday.
 const busyBy = day => Array.from({length: 24}, (_, h) => hourOf(day, h).busy);
 
+// A day may say itself how much traffic there is: amount: [[minute it starts, percent], ...], the first one at 0. Each lasts until the next one,
+// the last one until midnight. 100 is the map's traffic at midday. hours then only decides where people go, not how many there are.
+const MOST = 500, LONGEST = 96;                                 // the highest percentage and the most times of a day
+const amountAt = (A, minute) => { let v = A[0][1]; for (const [m, x] of A) if (m <= minute) v = x; return v; };
+// Puts a list of times in order: whole minutes, each once, from 0:00 on. Before the first time the last one still counts, as it runs on past midnight.
+// null when there is nothing usable in it.
+function tidyAmount(list) {
+  const by = new Map(); if (!Array.isArray(list)) return null;
+  for (const x of list) { if (!Array.isArray(x) || x[0] === null || x[1] === null) continue; const m = Math.round(+x[0]), v = +x[1]; if (m >= 0 && m < 1440 && isFinite(v)) by.set(m, Math.round(clamp(v, 0, MOST))); }
+  const A = [...by].sort((a, b) => a[0] - b[0]).slice(0, LONGEST); if (!A.length) return null;
+  if (A[0][0]) A.unshift([0, A.at(-1)[1]]); return A;
+}
+
 // Chance per second that something breaks down somewhere on the map.
 const ACCIDENTS = {off: 0, rare: 1 / 600, often: 1 / 150};
 
@@ -1079,7 +1092,9 @@ class Demand {
     if (this._day !== day || this._hour !== this.hour) { this._day = day; this._hour = this.hour; this._now = hourOf(day, this.hour); }
     return this._now;
   }
-  get rate() { return (this.base.level.flow || 3000) * this.now.busy * this.settings.volume; }    // vehicles per hour, before any area
+  // How much traffic there is now, compared with midday.
+  get busy() { const A = this.settings.day?.amount; return A ? amountAt(A, this.clock / 60) / 100 : this.now.busy; }
+  get rate() { return (this.base.level.flow || 3000) * this.busy * this.settings.volume; }    // vehicles per hour, before any area
   // The trips that start in the next dt seconds. most is the highest factor of any area or street at the edge: that many more trips are drawn, and one()
   // throws away the surplus elsewhere. That way areas raise traffic without changing the other trips.
   *trips(dt) {
@@ -1683,5 +1698,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {BUILD, extend, reseat, shape, project, WHY, KINDS, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {BUILD, extend, reseat, shape, project, WHY, KINDS, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);

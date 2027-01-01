@@ -23,3 +23,9 @@ ok('a kind of one’s own',Math.abs(own[18].in-200)<20&&Math.abs(own[21].out-200
 const a={name:'x',kind:'own1',pts:sq(40,30,70),out:1,in:1},fixed=T.countArea(b,{...S(null),time:'evening',areas:[a],kinds:{own1:{name:'x',peak:200,stay:0,hours:Array(24).fill(50)}}},a);ok('and without a day',fixed.in===100&&fixed.out===100,fixed.in);
 // the whole day on the streets
 const r=T.measure(l,null,7,S(T.DAYS.weekday,{from:3,pace:l.big?12:4,areas:[]}),0);ok('a whole day runs through',r.hours.length===24&&r.hours.every(h=>isFinite(h.held))&&r.hours[3].held<r.hours[17].held,'held up: '+r.hours.map(h=>h.held.toFixed(0)).join(' '));
+// times of one's own: the amount follows them to the minute, whatever the places say
+{const A=T.tidyAmount([[465,250],[0,50],[510,200],[300,80],[420,125],[540,100]]),per=[[0,300],[300,420],[420,465],[465,510],[510,540],[540,1440]];
+ const D=new T.Demand(b,5,S({name:'x',hours:T.WEEKDAY,amount:A},{pace:1})),n=A.map(()=>0);for(let s=0;s<86400;s++){const i=A.findLastIndex(x=>x[0]<=s/60);n[i]+=D.rate/3600;D.clock=s+1}
+ const f=l.flow||3000;ok('own times, to the minute',A.every(([,v],i)=>Math.abs(n[i]/(f*v/100*(per[i][1]-per[i][0])/60)-1)<.01),n.map(x=>x.toFixed(0)).join(' '));
+ const r=run(S({name:'x',hours:T.WEEKDAY,amount:[[0,100],[465,250],[510,0]]},{pace:1})).by;ok('no traffic at 0%, more at 250%',r[10].n===0&&r[23].n===0&&r[7].n>r[6].n*1.2&&r[6].n>0,r.map(o=>o.n).join(' '));
+ ok('times in order, once each, from midnight',JSON.stringify(T.tidyAmount([[600,900],[60,-5],[60,20],['x',3],null,[1440,9]]))==='[[0,500],[60,20],[600,500]]'&&T.tidyAmount([])===null&&T.tidyAmount('x')===null);}

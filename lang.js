@@ -47,7 +47,7 @@ function said(text) {
 }
 
 // Names that the page gives by itself are kept in English in plans and maps, and translated when they are shown. OWN: names that always have a number.
-const OWN = [later('Area'), later('New road')], FIXED = [later('My place'), later('My day'), later('My map'), later('New road'), later('London, Bank'), later('Paris, Opéra'), later('New York, Midtown')];
+const OWN = [later('Area'), later('New road')], FIXED = [later('My place'), later('My day'), later('My traffic times'), later('My map'), later('New road'), later('London, Bank'), later('Paris, Opéra'), later('New York, Midtown')];
 // A name as people should see it: translated if the page made it up, else as it is.
 function named(name) {
   if (!name || code === 'en') return name;
