@@ -8,7 +8,7 @@ console.log(process.argv[2],Object.keys(plan.nodes).length,'nodes',Object.keys(p
 const same=T.carryPlan(l,J(l),plan);ok('unchanged map keeps all',JSON.stringify(same.plan)===JSON.stringify(plan),same.kept+'/'+same.all);
 // renumber, turn round, shift
 const f=J(l),N=l.nodes.map((_,i)=>(i*7+3)%l.nodes.length),uniq=new Set(N).size===N.length;const nn=uniq?N:l.nodes.map((_,i)=>l.nodes.length-1-i);f.nodes=[];nn.forEach((k,i)=>f.nodes[k]=J(l.nodes[i]));
-const R=l.roads.map((_,i)=>l.roads.length-1-i);f.roads=[];l.roads.forEach((r,i)=>{const q=J(r);q.a=nn[r.a];q.b=nn[r.b];if(i%2){[q.a,q.b]=[q.b,q.a];q.pts.reverse();q.lanes.reverse();if(q.bus)q.bus.reverse()}f.roads[R[i]]=q});f.bus_lines=[];
+const R=l.roads.map((_,i)=>l.roads.length-1-i);f.roads=[];l.roads.forEach((r,i)=>{const q=J(r);q.a=nn[r.a];q.b=nn[r.b];if(i%2){[q.a,q.b]=[q.b,q.a];q.pts.reverse();q.lanes.reverse();if(q.bus)q.bus.reverse();if(q.only)q.only.reverse()}f.roads[R[i]]=q});f.bus_lines=[];
 const l2={...J(l),bus_lines:[]},c=T.carryPlan(l2,f,plan);ok('renumbered map keeps all',c.kept===c.all,c.kept+'/'+c.all);
 const w=(L,p)=>{const x=new T.Network(L,p);return x.links.filter(k=>k.road.id>=0).map(k=>[...[k.lanes[0].pts[0],k.lanes[0].pts.at(-1)].flat().map(v=>Math.round(v)),k.n,Math.round(k.speed*10),k.bus?1:0,(k.zones||[]).map(z=>z.kmh).join(),(k.bumps||[]).length,k.out.map(o=>k.joins.get(o).map(a=>a.length).join('')).sort().join('|')].join()).sort()};
 const A=w(l2,plan),B=w(f,c.plan);let diff=0;A.forEach((x,i)=>{if(!B.includes(x))diff++});ok('and drives the same',diff===0,diff+' of '+A.length+' links differ');
