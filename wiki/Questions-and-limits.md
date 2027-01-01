@@ -4,7 +4,7 @@ No. The streets are real, but the amount of traffic, the light timings and some 
 
 ### What is not simulated?
 
-Pedestrians, cyclists and parked cars. Trams and trains are missing too.
+Cyclists and parked cars. People on foot appear only at [crossings with lights](Traffic-lights#crossings-for-people-on-foot). Trams and trains are missing too.
 
 ### Which vehicles are there?
 

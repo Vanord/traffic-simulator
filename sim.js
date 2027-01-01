@@ -14,6 +14,11 @@ const DT = 0.1, LANE = 3.2, GAP = 2, HEADWAY = 1.2, BRAKE = 2.8, PATIENCE = 15, 
 const AMBER = 3, ALL_RED = 2, GREEN = 18, CROSSING = 3, U_TURN = 2.75, SHORT = 21, STUCK = 60, DOME = 2, ROUND = 3.7, BUS_EVERY = 480, DWELL = 12;
 // EASE: how gently drivers brake for a lower speed limit or a bump, m/s². BUMP: speed over a bump, and for long vehicles.
 const EASE = 1.5, BUMP = 5.5, BUMP_LONG = 4.2;
+// Crossings with lights for people on foot, called walks here. WALK: what a new one is set to, in seconds. delay: from pressing the button until the
+// lights begin to change. rest: from the end of one green for people to the start of the next, at least. green: how long that green is. every: how often
+// somebody comes, on average. HALF: half the width of a crossing. WAIT_LINE: from its middle to the line where vehicles wait. PACE: walking speed, m/s.
+// ALL_STOP: seconds between red for vehicles and green for people. MIN_GO: vehicles always get at least this long. WALK_MOST: the largest values.
+const WALK = {delay: 5, rest: 30, green: 8, every: 60}, WALK_MOST = {delay: [0, 120], rest: [5, 300], green: [4, 60], every: [3, 3600]}, HALF = 1.5, WAIT_LINE = 3, PACE = 1.3, ALL_STOP = 1, MIN_GO = 5;
 // Traffic that only passes through prefers main roads. To these drivers, streets up to rank LOCAL feel twice as long (SHUN more of the real
 // time), streets slower than CALM (m/s) feel longer too, and every bump feels like JOLT more seconds. Queues count as they are, so a jam on
 // the main road still sends them through the small streets. All of these are estimates.
@@ -411,6 +416,7 @@ function reseat(old, fresh, plan) {
   for (const i in plan.roads) if (old.roads[i]) {
     for (const d in plan.roads[i].limits || {}) for (const [m, kmh] of plan.roads[i].limits[d]) { const q = spot(+i, d, m); if (q) { const e = entry(q[0]), L = e.limits || (e.limits = {}); (L[d] || (L[d] = [])).push([q[1], kmh]); } }
     for (const m of plan.roads[i].bumps || []) { const q = spot(+i, 0, m); if (q) { const e = entry(q[0]); (e.bumps || (e.bumps = [])).push(q[1]); } }
+    for (const w of plan.roads[i].walks || []) { const q = spot(+i, 0, w.at); if (q) { const e = entry(q[0]); (e.walks || (e.walks = [])).push({...w, at: q[1]}); } }
   }
   for (const i in plan.roads) if (old.roads[i]) for (const f of ['arrows', 'joins', 'extra', 'first', 'exits']) for (const d in plan.roads[i][f] || {}) {
     const end = +d ? 'a' : 'b', j = touch(+i, old.roads[i][end], end), v = plan.roads[i][f][d]; if (j === undefined) continue;
@@ -434,6 +440,7 @@ function reseat(old, fresh, plan) {
 //         roads: {id: {lanes: [there, back], kmh, bus: [bool, bool], noLorry, arrows: {dir: [mask per lane]},
 //                      only: [bool, bool],                     this whole direction is for buses. The streets of a map can have it too
 //                      bumps: [m, ...],                        speed bumps across the whole street, m metres along its points
+//                      walks: [{at: m, delay, rest, green, every}],    crossings with lights for people on foot, see WALK
 //                      limits: {dir: [[m, kmh], ...]},         speed signs along the street, m metres after its start in the direction of travel
 //                      extra: {dir: {kerb: m, mid: m}},        one more lane on that side for the last m metres before the junction, or one fewer when m is negative
 //                      joins: {dir: {lane: ['<link key>:<lane>', ...]}},   lanes without joins choose for themselves
@@ -454,7 +461,7 @@ class Network {
     this.roads = level.roads.map((r, i) => {
       const e = plan.roads[i] || {};
       return {id: i, key: 'r' + i, a: r.a, b: r.b, pts: r.pts, name: r.name, cls: r.cls, level: r.level, lanes: !r.gone && e.lanes || r.lanes,
-        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!e.noLorry, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, exits: e.exits || {}, extra: e.extra, limits: e.limits || {}, bumps: e.bumps || [], trim: [0, 0],
+        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!e.noLorry, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, exits: e.exits || {}, extra: e.extra, limits: e.limits || {}, bumps: e.bumps || [], walks: e.walks || [], trim: [0, 0],
         root: r.root ?? i, at: r.at || [0, 0], built: r.built, split: r.split};
     }).filter(r => r.lanes[0] + r.lanes[1] > 0);
     // A point where just two stretches meet is no junction: vehicles drive on, and only the number of lanes may change.
@@ -481,6 +488,7 @@ class Network {
     this.chains = new Map();                                     // the same for whole streets, also over the junctions of drawn roads
     for (const l of this.links) if (l.road.id >= 0) { const k = l.road.root + '<>'[1 - l.dir]; if (!this.chains.has(k)) this.chains.set(k, []); this.chains.get(k).push(l); }
     for (const p of this.chains.values()) p.sort((a, b) => a.abs - b.abs);
+    this._walks();
     this._connect();
     this._lanes();
     this._signals();
@@ -591,7 +599,7 @@ class Network {
       const steps = Math.max(3, Math.ceil(sweep / .22)), pts = [];
       for (let k = 0; k <= steps; k++) { const t = a.t + dir * sweep * k / steps; pts.push([c[0] + R * Math.cos(t), c[1] + R * Math.sin(t)]); }
       const road = {id: -1, key: 'o' + n.id + ':' + a.r.id, a: a.node.id, b: b.node.id, pts, name: 'Roundabout', cls: 'ring', level: a.r.level, lanes: [spec.lanes, 0],
-        kmh: 26, bus: [false, false], only: [false, false], noLorry: false, limits: {}, bumps: [], arrows: {}, joins: {0: n.joins?.[a.r.id]}, trim: [0, 0], ring: n.id, arm: a.r.id, ends: [a.w, b.w]};
+        kmh: 26, bus: [false, false], only: [false, false], noLorry: false, limits: {}, bumps: [], walks: [], arrows: {}, joins: {0: n.joins?.[a.r.id]}, trim: [0, 0], ring: n.id, arm: a.r.id, ends: [a.w, b.w]};
       this.roads.push(road); ring.roads.push(road);
     });
   }
@@ -675,6 +683,22 @@ class Network {
     l.travel = l.free = slow + (l.zones ? l.zones.reduce((t, z, i) => t + ((l.zones[i + 1]?.pos ?? l.length) - z.pos) / z.v, l.zones[0].pos / l.speed) : l.length / l.speed);
     l.shun = r.ring !== undefined ? 0 : l.free * ((l.rank <= LOCAL ? SHUN : 0) + clamp(CALM * l.free / l.length - 1, 0, 1.5) / 2) + (l.bumps ? l.bumps.length * JOLT : 0);
   }
+  // The crossings with lights. walk = {road, k: which one of the plan, p: its middle, d: the way the street runs, w: the width of the street, live: lights and
+  // people, see Sim._walk}. link.walks = [{walk, at: [metres along each lane]}] in driving order, or undefined when there are none.
+  _walks() {
+    this.walks = [];
+    for (const r of this.roads) r.walks.forEach((e, k) => {
+      const P = this.level.roads[r.id].pts, c = lengths(P), L = c[c.length - 1], [from, rest] = r.span || [0, 0]; if (e.at < from || e.at >= L - rest) return;
+      const m = lengths(r.mid), long = m[m.length - 1], s = project(sample(P, c, e.at), r.mid).s; if (s < 2 || s > long - 2) return;      // swallowed by a junction that has grown
+      const p = sample(r.mid, m, s), walk = {road: r, k, p, d: unit(p, sample(r.mid, m, s + 1)), w: (r.lanes[0] + r.lanes[1]) * LANE, ...WALK, ...e, live: null}; this.walks.push(walk);
+      walk.clear = (walk.w + 1.6) / PACE;                        // who steps off at the last moment still gets across
+      const red = AMBER + ALL_STOP + walk.green + walk.clear, round = Math.max(walk.rest + walk.green, walk.delay + walk.every + red), wait = (red + 4) ** 2 / (2 * round);      // an estimate, for choosing a way
+      for (const d of [0, 1]) { const l = this.byKey.get(r.keys ? r.keys[d] : r.key + (d ? '<' : '>')); if (!l || l.road !== r) continue; (l.walks || (l.walks = [])).push({walk, at: l.lanes.map(q => project(p, q.pts).s)}); l.travel = l.free += wait; l.shun += wait / 2; }
+    });
+    for (const l of this.links) if (l.walks) l.walks.sort((a, b) => a.at[0] - b.at[0]);
+  }
+  // What the lights at a crossing show to vehicles: 0 red, 1 amber, 2 green.
+  walkLight(walk) { const f = walk.live?.phase || 0; return f ? f === 1 ? 1 : 0 : 2; }
   // The limit at pos metres along a link, in m/s.
   limitAt(l, pos) { let v = l.speed; if (l.zones) for (const z of l.zones) { if (z.pos > pos) break; v = z.v; } return v; }
   // The limit that somebody sees who leaves the link at its end, in km/h.
@@ -1024,7 +1048,10 @@ class Network {
       for (const [leg, m] of b.stops) if (place[leg] !== undefined) {
         const all = this.along(...b.legs[leg]); let k = all.length - 1; while (k && all[k].s0 > m) k--;
         const l = all[k];
-        if (l.length > 14) line.stops.push([place[leg] + k, clamp(m - l.s0, 12.5, Math.max(12.5, l.length - 1.5))]);
+        if (l.length <= 14) continue;
+        let at = clamp(m - l.s0, 12.5, Math.max(12.5, l.length - 1.5));
+        for (const w of l.walks || []) if (at > w.at[0] - WAIT_LINE && at < w.at[0] + HALF + 12) at = w.at[0] - WAIT_LINE - .5;      // no bus stops on top of a crossing
+        line.stops.push([place[leg] + k, Math.max(at, 1)]);
       }
       line.stops.sort((a, b) => a[0] - b[0] || a[1] - b[1]); this.buses.push(line);
     });
@@ -1098,7 +1125,7 @@ function check(level, plan, base, gaps) {
 class Demand {
   // base: the network without a plan, so that trips don't depend on it. entries and exits are at the edge of the map.
   constructor(base, seed, settings) {
-    this.base = base; this.rng = random(seed); this.settings = settings; this.due = 0;
+    this.base = base; this.seed = seed; this.rng = random(seed); this.settings = settings; this.due = 0;
     this.clock = (settings.from || 0) * 3600; this.hold = false;  // seconds since midnight, used only when settings.day is there. hold: the clock stands still
     this.shares = TYPES.map(t => t.share);
     this.entries = base.links.filter(l => base.nodes[l.from].gate && !l.only); this.entryW = this.entries.map(l => DEMAND[l.rank]);
@@ -1344,7 +1371,51 @@ class Sim {
     this._read(net);
   }
   // reserved: for every junction, the vehicles that may cross it now or are crossing it.
-  _read(net) { this.net = net; this.reserved = net.nodes.map(() => []); }
+  _read(net) {
+    this.net = net; this.reserved = net.nodes.map(() => []);
+    for (const w of net.walks) if (!w.live) { const draw = random(Math.round(w.p[0] * 10) * 73856093 ^ Math.round(w.p[1] * 10) * 19349663 ^ this.demand.seed * 83492791); w.live = {phase: 0, t: MIN_GO, since: Infinity, pressed: null, folk: [], draw, due: draw() * w.every, came: 0, over: 0, waited: 0}; }
+  }
+  // The lights and the people at a crossing, for one step. live.phase: 0 vehicles go, 1 amber, 2 all stop, 3 people have green, 4 the last ones get across.
+  // t: seconds in this phase. since: seconds since people last had green. pressed: seconds since somebody pressed the button, or null.
+  // folk: {at: when they came, side: the kerb they start from, y: where on the crossing, go: metres walked, or null while they wait}.
+  // People have random numbers of their own, which depend on the place, so they change nothing about the trips.
+  _walk(w) {
+    const q = w.live; q.t += DT; if (q.phase !== 3) q.since += DT; if (q.pressed !== null) q.pressed += DT;
+    if ((q.due -= DT) <= 0) {
+      q.due = -Math.log(1 - q.draw()) * w.every; q.came++; q.folk.push({at: this.now, side: q.draw() < .5 ? 0 : 1, y: q.draw() * 2 - 1, go: null});
+      if (q.phase !== 3 && q.pressed === null) q.pressed = 0;
+    }
+    const to = f => { q.phase = f; q.t = 0; };
+    if (q.phase === 0) { if (q.pressed !== null && q.pressed >= w.delay && q.t >= MIN_GO && q.since >= w.rest - AMBER - ALL_STOP) to(1); }
+    else if (q.phase === 1) { if (q.t >= AMBER) to(2); }
+    else if (q.phase === 2) { if (q.t >= ALL_STOP) { to(3); q.pressed = null; } }
+    else if (q.phase === 3) { if (q.t >= w.green) { to(4); q.since = 0; } }
+    else if (q.t >= w.clear) to(0);
+    for (const f of q.folk) { if (f.go !== null) f.go += PACE * DT; else if (q.phase === 3) { f.go = 0; q.over++; q.waited += this.now - f.at; } }
+    if (q.folk.length && q.folk[0].go > w.w + 1.6) q.folk.shift();
+  }
+  // How far c may still drive before it has to wait in front of a crossing. Infinity when nothing keeps it. ahead: the vehicle in front in the same lane, if
+  // there is one. A vehicle that is too close to stop drives on, and nobody stops on the crossing itself when the traffic behind it stands.
+  _held(c, l, ahead) {
+    const near = d => d >= 0 && c.v * c.v / 8 <= d;
+    for (const w of l.walks || []) {
+      const at = w.at[c.lane], d = at - WAIT_LINE - c.pos; if (!near(d)) continue;
+      if (this.net.walkLight(w.walk) !== 2) return d;
+      const rear = ahead ? ahead.pos - ahead.length : 0; if (ahead && rear > at - WAIT_LINE && ahead.v < 2 && rear < at + HALF + c.length + GAP) return d;
+    }
+    if (!ahead && c.granted && c.next?.walks) {                  // the one just after the junction
+      const w = c.next.walks[0], d = l.lanes[c.lane].len - c.pos + c.granted.length + w.at[c.nextLane] - WAIT_LINE; if (near(d) && this.net.walkLight(w.walk) !== 2) return d;
+    }
+    return Infinity;
+  }
+  // Is there room for c between the junction and a crossing behind it that is red? If not, it would wait on the junction.
+  _roomBefore(to, j, c) {
+    const w = to.walks[0]; if (this.net.walkLight(w.walk) === 2) return true;
+    const k = to.lanes[j], line = w.at[j] - WAIT_LINE; let used = k.used; for (const o of k.cars) if (o.pos > line) used -= o.length + GAP;
+    return used + c.length <= line;
+  }
+  // Takes back leave to cross the junction, because a crossing in front of it turned red first.
+  _revoke(c, l) { const r = this.reserved[l.to], k = r.indexOf(c); if (k >= 0) r.splice(k, 1); c.next.lanes[c.nextLane].used -= c.length + GAP; c.granted = null; }
   // One step of DT seconds: signals, new trips, buses, waiting vehicles, then everybody moves.
   step() {
     const net = this.net;
@@ -1354,6 +1425,7 @@ class Sim {
       if (n.next === null && n.clock >= n.greens[n.now]) n.next = this._nextStep(n);
       if (n.clock >= n.greens[n.now] + AMBER + ALL_RED) { n.clock = 0; n.now = n.next; n.next = null; }
     }
+    for (const w of net.walks) this._walk(w);
     const second = Math.floor(this.now) !== Math.floor(this.now - DT);
     if (second) { this._skipEmptyGreens(); this._measure(); this._accidents(); }
     for (const t of this.demand.trips(DT)) this._spawn(t);
@@ -1463,12 +1535,16 @@ class Sim {
     c.next = this._hop(c, l, c.lane);
     const k = l.lanes[c.lane], list = k.cars;
     if (!this._room(l, c.lane, c)) return false;
+    for (const w of at && l.walks || []) if (at > w.at[c.lane] - WAIT_LINE && at - c.length < w.at[c.lane] + HALF) at = w.at[c.lane] - WAIT_LINE - .3;      // nobody pulls out onto a crossing
     at = Math.min(Math.max(at, c.length), k.len - .5);
     let w = list.findIndex(o => o.pos < at); if (w < 0) w = list.length;
     if (w > 0 && list[w - 1].pos - list[w - 1].length - GAP < at) return false;
     if (w < list.length && at - c.length - GAP - list[w].v * 2.5 < list[w].pos) return false;
+    const line = at > c.length || !l.walks ? null : l.walks[0].at[c.lane] - WAIT_LINE, shut = line !== null && this.net.walkLight(l.walks[0].walk) !== 2;      // a red crossing close to the edge of the map
+    if (shut && line < at) return false;
     c.pos = at; c.v = w < list.length || at > c.length ? 0 : this.net.limitAt(l, at) * .6;
     if (w > 0) c.v = Math.min(c.v, list[w - 1].v);
+    if (shut) c.v = Math.min(c.v, Math.sqrt(4 * (line - at)));
     list.splice(w, 0, c); k.used += c.length + GAP; c.link = l; c.entered = this.now; this.count++;
     if (c.line) this._skipStops(c);
     this._plan(c);
@@ -1481,11 +1557,12 @@ class Sim {
     const lane = l.lanes[i], list = lane.cars, L = lane.len;
     for (let q = 0; q < list.length;) {
       const c = list[q]; let gap = 1000, lead = 0;
-      const halt = this._toStop(c);
+      const halt = this._toStop(c), held = l.walks || c.next && c.next.walks ? this._held(c, l, list[q - 1]) : Infinity; c.held = held < L - c.pos;
+      if (c.held && c.granted) this._revoke(c, l);
       if (q > 0) { const a = list[q - 1]; gap = a.pos - a.length - c.pos; lead = a.v; }
       else if (c.next) {
         const d = L - c.pos;
-        if (halt < 0 && !c.granted && !c.frozen && d < (l.eases ? 70 : c.v * c.v / (2 * BRAKE) + c.v * .6 + 3)) this._ask(c, l, d);
+        if (halt < 0 && !c.held && !c.granted && !c.frozen && d < (l.eases ? 70 : c.v * c.v / (2 * BRAKE) + c.v * .6 + 3)) this._ask(c, l, d);
         if (c.granted) {
           const ahead = c.next.lanes[c.nextLane].cars;
           if (ahead.length) { const a = ahead[ahead.length - 1]; gap = d + c.granted.length + a.pos - a.length; lead = a.v; }
@@ -1496,6 +1573,7 @@ class Sim {
         } else gap = d + GAP - .5;
       }
       if (halt >= 0 && halt + GAP - .5 < gap) { gap = halt + GAP - .5; lead = 0; }
+      if (held + GAP - .5 < gap) { gap = held + GAP - .5; lead = 0; }
       if (c.pos >= 0) c.behind = null;
       for (let b = c.behind, k = 0; b && b.turn && c.turn && b.turn.a === c.turn.a && b.turn.i === c.turn.i && k < 9; b = b.behind, k++) {
         const g = b.turn.length + b.pos - b.length - c.turn.length - c.pos; if (g < gap) { gap = g; lead = b.v; }
@@ -1515,6 +1593,7 @@ class Sim {
       c.v = Math.max(0, c.v + Math.max(c.accel * (1 - x * x * x * x - y * y), -8) * DT);
       c.v = Math.min(c.v, Math.max(0, gap - .4) / DT);
       if (q === 0 && c.next && !c.granted) c.v = Math.min(c.v, Math.max(0, L - c.pos - .2) / DT);   // never past a closed stop line
+      if (held < Infinity) c.v = Math.min(c.v, Math.max(0, held - .2) / DT);
       if (c.frozen) { if (this.now > c.frozen) c.frozen = 0; else c.v = 0; }
       c.pos += c.v * DT; this.driven += c.v * DT;
       if (!c.next && (c.pos >= L || c.dest && c.dest[0] === 'r' && !c.line && c.pos > (c.door || (c.door = c.spot && c.spot.at ? this._along(l, c.spot, .25, .85) : l.length * .6)))) {
@@ -1570,6 +1649,7 @@ class Sim {
     const open = net.nodes[l.to].widen;                          // only the number of lanes changes here, so a queue may stand across it
     const round = l.road.ring !== undefined && to.road.ring !== undefined;   // going on round: close up behind the next vehicle, never wait for a whole free stretch
     if (!open && !round && !this._room(to, c.nextLane, c)) return;
+    if (!open && to.walks && !this._roomBefore(to, c.nextLane, c)) return;
     if (to.road.ring !== undefined && l.road.ring === undefined) {   // keep a roundabout from filling up and locking
       let used = 0, len = 0; for (const o of net.rings[to.road.ring].links) for (const k of o.lanes) { used += k.used; len += k.len; }
       if (used + c.length + GAP > len * .7 && used > 0) return;
@@ -1609,7 +1689,7 @@ class Sim {
       if (f === l) continue;
       for (let i = 0; i < f.n; i++) {
         const o = f.lanes[i].cars[0];
-        if (!o || !o.next || o.granted || o.frozen || net.light(f, o.next) !== 2) continue;
+        if (!o || !o.next || o.granted || o.frozen || o.held || net.light(f, o.next) !== 2) continue;
         const d = f.lanes[i].len - o.pos;
         if (d > Math.max(o.v, 2) * (mini ? 2 : 3)) continue;
         const u = net.turn(f, i, o.next, o.nextLane), stuck = o.wait > FAIR && o.wait > c.wait && d < 3 && l.road.ring === undefined;   // on a roundabout nobody stops to let others in, or all would stand
@@ -1688,6 +1768,7 @@ class Sim {
     for (const l of old.links) { const t = net.byKey.get(l.key); if (t && t.road.root === l.road.root) { t.travel = l.travel; t.loss = l.loss; t.flow = l.flow; t.sumLoss = l.sumLoss; t.sumRun = l.sumRun; } }
     for (const n of net.nodes) { const o = old.nodes[n.id]; if (o && spot(n, o) && !n.ringNode && o.phases.length === n.phases.length) { n.now = o.now; n.clock = o.clock; n.next = o.next; } }
     for (const b of net.buses) { const o = old.buses.find(o => o.index === b.index); if (o) b.due = o.due; }
+    for (const w of net.walks) { const o = old.walks.find(o => o.road.root === w.road.root && dist(o.p, w.p) < .5); if (o) w.live = o.live; }
     this._read(net); this.count = 0;
     for (const c of cars) {
       const l = moved(c.link, Math.max(c.pos, 0)), p = c.prev && end(c.prev);
@@ -1770,5 +1851,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {RANKS, BUILD, extend, reseat, shape, project, WHY, KINDS, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {RANKS, BUILD, extend, reseat, shape, project, WHY, KINDS, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);

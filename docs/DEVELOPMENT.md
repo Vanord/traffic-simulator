@@ -9,7 +9,7 @@ A traffic simulator that runs in the browser.
 - Add a city: `tools/fetch_osm.py`, `tools/fetch_map.py`, `tools/build_level.py` (usage at the top of each), add `"flow"` (vehicles per hour at midday), then add it to `FILES` in `app.js` and to the city list in `index.html`.
 - Stress test: `node tests/stress.js data/london.json 2400` rebuilds every junction and checks that no vehicles overlap.
 - Lane test: `node tests/lanes.js data/london.json` draws random lane connections and checks that vehicles follow them.
-- Not modelled: pedestrians, cyclists, parked cars. Traffic volumes and light timings are estimates.
+- Not modelled: cyclists and parked cars. Pedestrians exist only at crossings with lights. Traffic volumes and light timings are estimates.
 
 ## Big maps (3 km and more)
 
@@ -189,6 +189,17 @@ A traffic simulator that runs in the browser.
 - `Network._signs` turns them into `link.zones` and `link.bumps`. Vehicles brake early and gently (`EASE`) in `Sim._move`. Everything that compares a speed with the limit has to use `limitAt(link, metres)`.
 - `reseat` and `carryPlan` keep both where they stand when streets are cut, renumbered or turned round.
 - On the page a sign or bump is a "post". `mark` is the chosen one, `haul` the one being dragged, and `ghostOf` says what the map shows before the click. Setting the limit of the whole street leaves its signs alone.
+
+## Crossings with lights
+
+- In a plan: `roads[id].walks = [{at, delay, rest, green, every}]`. `at` is in metres along the points of the street, the rest in seconds. `WALK` in `sim.js` has the values of a new one and says what each means, `WALK_MOST` the limits.
+- `Network._walks` turns them into `net.walks`, and into `link.walks` with the place along each lane. A crossing that a grown junction swallows stays in the plan but is left out.
+- `Sim._walk` runs the button: somebody comes, presses, and after `delay` vehicles get amber, if the last green for people ended long enough ago (`rest`). People get green `AMBER + ALL_STOP` seconds after the change begins. After that green, `walk.clear` lets the last ones get across. Nobody waiting means no red. Vehicles always get at least `MIN_GO` seconds.
+- `walk.live` holds the lights and the people. `Sim.adopt` keeps it for a crossing that stays in its place. People have random numbers of their own, drawn from the place and the seed, so the trips stay the same whatever the plan.
+- `Sim._held` is how far a vehicle may drive before it has to wait there, also for a crossing just after the next junction. Vehicles don't stop on the crossing when a queue stands behind it. While it is red, `_roomBefore` keeps vehicles from waiting on the junction in front of it, and `_revoke` takes back a turn that was granted already.
+- On the page a crossing is a post like a bump (`kind: 'walk'`), and `walkHtml` is its panel. At junctions, "Add a step for people on foot" adds an ordinary empty step, and `View.walkers` draws people there for show.
+- The importer does not make crossings. It only uses `crossing=traffic_signals` to find lights at junctions, as before.
+- Check: `node tests/walks.js data/london.json`.
 
 ## Directions that only buses may use
 
