@@ -47,11 +47,12 @@ function said(text) {
 }
 
 // Names that the page gives by itself are kept in English in plans and maps, and translated when they are shown. OWN: names that always have a number.
-const OWN = [later('Area'), later('New road')], FIXED = [later('My place'), later('My day'), later('My map'), later('New road')];
+const OWN = [later('Area'), later('New road')], FIXED = [later('My place'), later('My day'), later('My map'), later('New road'), later('London, Bank'), later('Paris, Opéra'), later('New York, Midtown')];
 // A name as people should see it: translated if the page made it up, else as it is.
 function named(name) {
   if (!name || code === 'en') return name;
   const copy = name.match(/^Copy of (.+?)( \d+)?$/); if (copy) return tr('Copy of {0}', named(copy[1])) + (copy[2] || '');
+  const lent = name.match(/^(.+) \(shared\)$/); if (lent) return tr('{0} (shared)', named(lent[1]));
   const [, base, n = ''] = name.match(/^(.*?)( \d+)?$/), is = L => L.includes(base);
   return (n && is([...OWN, ...Object.values(T.KINDS).map(k => k.name)]) || is(FIXED) || !n && is(Object.values(T.DAYS).map(d => d.name))) ? tr(base) + n : name;
 }
