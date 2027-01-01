@@ -6,6 +6,10 @@ What changed in each version of City traffic lab, for the people who use it. The
 
 Finished changes that are not on the website yet.
 
+Nothing yet.
+
+## 1.2 (1 January 2027)
+
 ### New
 
 - **Delete any street, or only a part of it, and draw it again.** This works on built-in and imported maps. Split a street to choose the part. A new road between the two ends becomes part of the same street. ([#22](https://github.com/Vanord/traffic-simulator/pull/22))
@@ -18,6 +22,12 @@ Finished changes that are not on the website yet.
 - At junctions where a street bends, every way on now has a light of its own. Before, two ways to the same side shared one button. Your saved lights keep working. ([#20](https://github.com/Vanord/traffic-simulator/pull/20))
 - The arrows for lanes show the letters of the streets they lead to. ([#20](https://github.com/Vanord/traffic-simulator/pull/20))
 - The **+** and **−** buttons that add or remove a lane before a junction now work on every street. On some they did nothing useful. ([#21](https://github.com/Vanord/traffic-simulator/pull/21))
+
+### Good to know
+
+- Your saved plans and the links that you shared keep working. Lights and roundabout lanes that you set up before stay as they are.
+- Maps that you imported before need "Import again" to lose the needless junctions. Your changes move over to the fresh map.
+- The translations of the new texts have not been checked by native speakers yet.
 
 ## 1.1 (1 January 2027)
 
