@@ -28,6 +28,7 @@ node tests/days.js - data/london.json
 node tests/built.js data/london.json
 node tests/posts.js data/london.json
 node tests/whole.js data/london.json
+node tests/lights.js data/london.json
 ```
 
 There is no test runner. Each script prints its counts: overlaps, `bad` and `nan` should be 0, and no line should say `FAIL`. They take up to a minute each, so run the ones for what you changed. `big.js` and `carry.js` need an imported map saved as JSON. Also open the page and try the change, because nothing tests `app.js` and `view.js`.

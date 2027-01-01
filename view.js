@@ -91,7 +91,7 @@ class View {
       if (n.gate || n.widen || n.end) continue;
       if (one && !l.out.some(o => on(o.road, r) && !o.road.lanes[1 - o.dir])) out.push({kind: 'entry', p: beside(k.len - 1, 2), road: r.id, rank: 3});
       if (l.phase < 0 && !n.ringNode && !n.dome) { const set = l.sign !== 'auto', kind = set ? l.sign : net.givesWay(l) ? 'yield' : null; if (kind) out.push({kind, p: beside(k.len - 3, 2), node: n.origin, rank: set ? 0 : 4}); }
-      if (n.ringNode || n.dome) out.push({kind: 'yield', p: beside(k.len - 3, 2), node: n.origin, rank: 4});
+      if (l.phase < 0 && (n.ringNode || n.dome)) out.push({kind: 'yield', p: beside(k.len - 3, 2), node: n.origin, rank: 4});
     }
     return out.sort((a, b) => a.rank - b.rank);
   }
@@ -269,6 +269,18 @@ class View {
     g.lineWidth = .7; g.stroke(stop); g.lineWidth = .5; g.setLineDash([.7, .5]); g.stroke(give); g.setLineDash([]);
     g.lineWidth = .3; g.stroke(arrows);
   }
+  // Lights of an approach where turns have a green of their own: every lane shows one for each way it leads, in the order the driver sees them.
+  turnLights(g, l, w, dye) {
+    const net = this.net, e = l.end;
+    l.lanes.forEach((k, i) => {
+      const P = k.pts[k.pts.length - 1], ways = new Map(); for (const b of l.out) if (l.lanesTo.get(b)?.includes(i)) { const m = net.heading(l, b); ways.set(m, Math.max(ways.get(m) || 0, net.light(l, b))); }
+      const list = [...ways].sort((a, b) => a[0] - b[0]), wide = (W - .5) / list.length, at = (f, s) => [P[0] + e[0] * f - e[1] * s, P[1] + e[1] * f + e[0] * s];
+      list.forEach(([m, s], j) => {
+        const c = (j - (list.length - 1) / 2) * wide; g.strokeStyle = dye[s]; g.lineWidth = w; g.beginPath(); g.moveTo(...at(0, c - wide / 2 + .1)); g.lineTo(...at(0, c + wide / 2 - .1)); g.stroke();
+        if (this.cam.z > 5) { const lean = m === 1 ? -1 : m === 4 ? 1 : 0; g.lineWidth = .4; g.beginPath(); g.moveTo(...at(.9, c)); g.lineTo(...at(lean ? 2.3 : 2.9, c + lean)); g.stroke(); }      // a stroke that leans the way it is for
+      });
+    });
+  }
   // One lane arrow at p in direction d. mask as in sim.js: 1 left, 2 straight, 4 right.
   arrow(q, p, d, mask) {
     const at = (f, s) => [p[0] + d[0] * f - d[1] * s, p[1] + d[1] * f + d[0] * s];
@@ -333,7 +345,9 @@ class View {
     }
     g.globalAlpha = 1;
     if (z > .7) for (const l of net.links) if (l.phase >= 0 && this.sees(l.road.box)) {
-      const s = net.light(l), w = Math.max(.9, 3 / z); g.strokeStyle = ['#ff3b30', '#ffb300', '#35d45c'][s]; g.lineWidth = w;
+      const w = Math.max(.9, 3 / z), dye = ['#ff3b30', '#ffb300', '#35d45c']; g.lineWidth = w;
+      if (l.turnLights && z > 2) { this.turnLights(g, l, w, dye); continue; }
+      const s = net.light(l, l.road.ring !== undefined ? l.out.find(b => b.road.ring !== undefined) : undefined); g.strokeStyle = dye[s];
       const p = l.lanes[0].pts, q = l.lanes[l.n - 1].pts, A = p[p.length - 1], B = q[q.length - 1], e = l.end, h = 1.3 * net.side;
       g.beginPath(); g.moveTo(A[0] - e[1] * h, A[1] + e[0] * h); g.lineTo(B[0] + e[1] * h, B[1] - e[0] * h); g.stroke();
     }
