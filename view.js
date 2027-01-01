@@ -2,12 +2,16 @@
 (function () {
 'use strict';
 const T = Traffic, W = T.LANE;
-// Colours for the light and the dark theme. The second line of each holds the building uses.
+// Colours for the light and the dark theme. The second line of each holds the building uses, the third what lies on top:
+// the middle of a roundabout (island), zones that are not imported yet, place names with the glow behind them, and the edge of street names.
+// A new drawing that needs a colour for each theme gets it here and reads it from view.tints.
 const LOOK = {
   light: {ground: '#efebe2', water: '#9fcbe6', park: '#a9d18e', path: '#e0dace', side: '#d3cdc0', kerb: '#4a505c', road: '#666d7a', tunnel: '#a3a8b0', pavement: '#dcd7cb', mark: '#dfe2e6', edge: .22,
-    office: '#b5c6e0', shop: '#f6b98a', home: '#f5df8e', health: '#f08a8f', school: '#c9a7e8', civic: '#8fcfc4', transport: '#a8a4b8', parking: '#9fb0ea', lot: '#c9ccd6', other: '#dcd6ca'},
+    office: '#b5c6e0', shop: '#f6b98a', home: '#f5df8e', health: '#f08a8f', school: '#c9a7e8', civic: '#8fcfc4', transport: '#a8a4b8', parking: '#9fb0ea', lot: '#c9ccd6', other: '#dcd6ca',
+    island: '#8fbd72', zone: '#c2c5c9', zoneEdge: '#f3f4f5', zoneText: '#14181c', place: '#22262e', glow: '#ffffffe0', streetEdge: '#3b414b'},
   dark: {ground: '#20252b', water: '#1f4259', park: '#35522f', path: '#2b3138', side: '#343b43', kerb: '#0c0f12', road: '#59606b', tunnel: '#3a4048', pavement: '#2f363e', mark: '#c3c8ce', edge: .3,
-    office: '#3b4d6b', shop: '#7a5134', home: '#6d6130', health: '#7a3b40', school: '#594173', civic: '#2f6059', transport: '#4b485a', parking: '#46548c', lot: '#3d424d', other: '#3a3f45'}};
+    office: '#3b4d6b', shop: '#7a5134', home: '#6d6130', health: '#7a3b40', school: '#594173', civic: '#2f6059', transport: '#4b485a', parking: '#46548c', lot: '#3d424d', other: '#3a3f45',
+    island: '#456b3d', zone: '#363b41', zoneEdge: '#555c64', zoneText: '#f1f3f4', place: '#fff', glow: '#14181ce0', streetEdge: '#14181c'}};
 const USES = {office: 'Offices', shop: 'Shops, food, hotels', home: 'Homes', health: 'Hospitals', school: 'Schools', civic: 'Civic, culture', transport: 'Stations', parking: 'Car parks', other: 'Other', park: 'Parks'};
 // line: a path through the points. add: the same, added to a path that exists.
 const line = (p, close) => { const q = new Path2D(); add(q, p, close); return q; };
@@ -27,6 +31,7 @@ class View {
     this.dirty = true; if (this.level) this.clampCam();
   }
   get dark() { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
+  get tints() { return LOOK[this.dark ? 'dark' : 'light']; }
   // From the screen to metres on the map, and back.
   world(px, py) { const c = this.cam; return [(px - this.w / 2) / c.z + c.x, (py - this.h / 2) / c.z + c.y]; }
   screen(p) { const c = this.cam; return [(p[0] - c.x) * c.z + this.w / 2, (p[1] - c.y) * c.z + this.h / 2]; }
@@ -208,7 +213,7 @@ class View {
   apply(g) { const c = this.cam, k = c.z * this.dpr; g.setTransform(k, 0, 0, k, (this.w / 2 - c.x * c.z) * this.dpr, (this.h / 2 - c.y * c.z) * this.dpr); }
   // Draws the map, from the bottom up: land, water, parks, buildings, then streets by level (the deepest tunnel first, the highest bridge last), then places and roundabouts.
   ground() {
-    const g = this.g, K = LOOK[this.dark ? 'dark' : 'light'], z = this.cam.z, s = this.level.size, net = this.net;
+    const g = this.g, K = this.tints, z = this.cam.z, s = this.level.size, net = this.net;
     const t0 = performance.now(), cv = this.cv[0]; this.look();
     this.K = K; this.dirty = false; this.shot = {...this.cam}; cv.style.transform = '';
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = K.ground; g.fillRect(0, 0, this.cv[0].width, this.cv[0].height);
@@ -241,10 +246,10 @@ class View {
     if (!this.city) for (const id in net.rings) {
       const r = net.rings[id], q = r.r - r.half;
       g.beginPath(); g.arc(r.x, r.y, q - .4, 0, 7); g.fillStyle = K.park; g.fill(); g.lineWidth = .8; g.strokeStyle = K.mark; g.stroke();
-      g.beginPath(); g.arc(r.x, r.y, q * .4, 0, 7); g.fillStyle = this.dark ? '#456b3d' : '#8fbd72'; g.fill();
+      g.beginPath(); g.arc(r.x, r.y, q * .4, 0, 7); g.fillStyle = K.island; g.fill();
     }
     g.restore();
-    for (const q of [...this.free, ...this.gaps]) { g.fillStyle = this.dark ? '#363b41' : '#c2c5c9'; g.fillRect(q.b[0], q.b[1], q.b[2] - q.b[0], q.b[3] - q.b[1]); g.strokeStyle = this.dark ? '#555c64' : '#f3f4f5'; g.lineWidth = 2 / z; g.strokeRect(q.b[0], q.b[1], q.b[2] - q.b[0], q.b[3] - q.b[1]); }
+    for (const q of [...this.free, ...this.gaps]) { g.fillStyle = K.zone; g.fillRect(q.b[0], q.b[1], q.b[2] - q.b[0], q.b[3] - q.b[1]); g.strokeStyle = K.zoneEdge; g.lineWidth = 2 / z; g.strokeRect(q.b[0], q.b[1], q.b[2] - q.b[0], q.b[3] - q.b[1]); }
     this.cost = performance.now() - t0;
   }
   // where a drawn road just ends: the kerb and the pavement run round the end
@@ -301,7 +306,7 @@ class View {
         const s = this.screen([p.x, p.y]), size = p.k > 2 ? 19 : p.k > 1 ? 15 : 13; if (s[0] < 0 || s[1] < 0 || s[0] > this.w || s[1] > this.h) continue;
         g.font = `${p.k > 1 ? 700 : 600} ${size}px Overpass, Arial, sans-serif`; const w = g.measureText(p.name).width / 2 + 8;
         if (put.some(q => Math.abs(q[0] - s[0]) < q[2] + w && Math.abs(q[1] - s[1]) < 24)) continue;
-        put.push([s[0], s[1], w]); g.lineWidth = 4; g.strokeStyle = this.dark ? '#14181ce0' : '#ffffffe0'; g.strokeText(p.name, s[0], s[1]); g.fillStyle = this.dark ? '#fff' : '#22262e'; g.fillText(p.name, s[0], s[1]);
+        put.push([s[0], s[1], w]); g.lineWidth = 4; g.strokeStyle = this.tints.glow; g.strokeText(p.name, s[0], s[1]); g.fillStyle = this.tints.place; g.fillText(p.name, s[0], s[1]);
       }
     }
     if (z > 1.1) {
@@ -311,7 +316,7 @@ class View {
         if (n.w === undefined || n.size !== size) { n.w = g.measureText(T.named(n.name)).width; n.size = size; }
         const p = this.screen(n.p);
         if (n.w > n.L * z - 6 || p[0] < -90 || p[1] < -90 || p[0] > this.w + 90 || p[1] > this.h + 90) continue;
-        g.save(); g.translate(p[0], p[1]); g.rotate(n.t); g.strokeStyle = this.dark ? '#14181c' : '#3b414b'; const text = T.named(n.name); g.strokeText(text, 0, 1); g.fillStyle = '#fff'; g.fillText(text, 0, 1); g.restore();
+        g.save(); g.translate(p[0], p[1]); g.rotate(n.t); g.strokeStyle = this.tints.streetEdge; const text = T.named(n.name); g.strokeText(text, 0, 1); g.fillStyle = '#fff'; g.fillText(text, 0, 1); g.restore();
       }
     }
   }
@@ -448,7 +453,7 @@ class View {
       const p = this.screen([(v[0] + v[2]) / 2, (v[1] + v[3]) / 2]), on = over && over.i === q.i && over.j === q.j, text = w > 110 && h > 84, y = p[1] - (text ? 20 : 0);
       g.beginPath(); g.arc(p[0], y, on ? 19 : 16, 0, 7); g.fillStyle = on ? '#003a70' : '#00539f'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
       g.beginPath(); g.moveTo(p[0] - 7, y); g.lineTo(p[0] + 7, y); g.moveTo(p[0], y - 7); g.lineTo(p[0], y + 7); g.lineWidth = 3; g.stroke();
-      if (text) { g.font = '700 14px Overpass, Arial, sans-serif'; g.fillStyle = this.dark ? '#f1f3f4' : '#14181c'; g.fillText(T.tr('Import'), p[0], y + 32); g.fillText(T.tr('surrounding zone'), p[0], y + 49); }
+      if (text) { g.font = '700 14px Overpass, Arial, sans-serif'; g.fillStyle = this.tints.zoneText; g.fillText(T.tr('Import'), p[0], y + 32); g.fillText(T.tr('surrounding zone'), p[0], y + 49); }
     }
     this.apply(g);
   }

@@ -16,6 +16,7 @@ Finished changes that are not on the website yet.
 - **Choose what an area is right on the map.** Press **Draw an area** and pick a school, shops, homes or one of your own kinds of place from the coloured buttons before you draw. Click an area later to change it the same way. ([#26](https://github.com/Vanord/traffic-simulator/pull/26))
 - **Car parks with a type and a number of places.** Draw an area and choose **Car park**. Then say what it is for (general, hospital, shops, airport or train station) and how many places it has, such as 40. Cars fill it and leave it, and when it is full, drivers go on to the next one. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
 - **Imported maps mark their car parks** with a P and a picture of their type. Click one to use it in your plan. Press **Import this map again** to get this on a map that you have already. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
+- **Switch between the light and the dark theme** with the moon or sun at the top. Your choice is kept in this browser. Until you press it, the page follows your device, as before. ([#30](https://github.com/Vanord/traffic-simulator/pull/30))
 
 ### Better
 

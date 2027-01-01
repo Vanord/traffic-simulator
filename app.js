@@ -14,7 +14,7 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1), choices = L => L.map(([
 // What check() in sim.js and faulty() in import.js find wrong, in the chosen language.
 const check = (...a) => said(T.check(...a)), faulty = text => said(T.faulty(text));
 const view = new View(stage, $('ground'), $('live'));
-const opt = {city: 'london', time: 'morning', volume: 1, accidents: 'off', speed: 4, pace: 5, ...store.get('ctl-options')};
+const opt = {city: 'london', time: 'morning', volume: 1, accidents: 'off', speed: 4, pace: 5, theme: 'auto', ...store.get('ctl-options')};
 if (![5, 10, 15].includes(opt.pace)) opt.pace = 5;
 if (!T.TIMES[opt.time] && !/^day:\w+$/.test(opt.time)) opt.time = 'morning';
 // map: the map as it is saved. level: the same with the roads of the plan drawn into it, see extend() in sim.js. base: its network as it is today. plan: the person's changes (see Network in sim.js). net: the network with the plan.
@@ -508,7 +508,6 @@ function render() {
 }
 function busyHtml() { if (busy.plain) return `<h2>${busy.title}</h2><p class="soft">${busy.plain}</p><progress max="1" ${busy.value === undefined ? '' : `value="${busy.value}"`}></progress>${busy.quits ? '<p style="margin-top:14px"><button data-do="stop">' + tr('Cancel') + '</button></p>' : ''}`; return `<h2>${busy.title}</h2><p class="soft">${tr('Running the same trips through each layout, {0}.', busy.note)}</p><progress id="bar" max="1" value="0"></progress><p style="margin-top:14px"><button data-do="stop">${tr('Cancel')}</button></p>`; }
 function homeHtml() {
-  const K = LOOK[view.dark ? 'dark' : 'light'];
   return `${tabsHtml()}${brokenHtml()}<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? tr('Import a map, or manage my maps') : tr('Import my own map')}</button>${mine[opt.city] ? `<div class="${mine[opt.city].city ? '' : 'pair'}" style="margin-bottom:14px">${mine[opt.city].city ? '' : `<button data-do="again" data-v="${esc(opt.city)}">${tr('Import this map again')}</button>`}<button data-do="dropmap" data-v="${esc(opt.city)}">${tr('Remove this map')}</button></div>${view.free?.length ? `<p class="soft">${tr('Click a grey zone round the map to add it, with all its streets or only its larger roads. With fewer roads the map can grow further.')}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">${tr('Remove the zone added last')}</button>` : ''}` : ''}<h2>${tr('Where it jams now')}</h2><ul class="list" id="jams"></ul>
   <p class="soft" style="margin-top:10px">${tr('Click any junction or street on the map to change it.')}</p>
   <h3>${tr('New roads')}</h3><p class="soft">${tr('Draw a local road, a link to a car park or a highway, straight or curved.')}</p><button class="full" data-do="newroad">${tr('Draw a new road')}</button>
@@ -521,7 +520,7 @@ function homeHtml() {
   <label for="volume" class="row"><span>${tr('Amount of traffic')}</span><b id="vol">${Math.round(opt.volume * 100)}%</b></label><input type="range" id="volume" min="0.4" max="2" step="0.1" value="${opt.volume}">
   <div class="row"><label for="accidents">${tr('Breakdowns and crashes')}</label>${pickOne('accidents', [['off', tr('Off')], ['rare', tr('Rare')], ['often', tr('Often')]], opt.accidents)}</div>
   <p class="soft">${level.notes?.length ? esc(level.notes.map(said).join(' ')) + ' ' : ''}${tr('Streets, lights and bus lines come from OpenStreetMap. The amount of traffic, light timings and some lane counts are estimates, and there are no pedestrians, cyclists or parked cars. So read results as better or worse, not as a forecast.')}</p>
-  <details><summary>${tr('Map colours')}</summary><div class="key">${Object.entries(USES).map(([k, l]) => `<span><i style="background:${K[k]}"></i>${tr(l)}</span>`).join('')}</div></details>`;
+  <details><summary>${tr('Map colours')}</summary><div class="key">${Object.entries(USES).map(([k, l]) => `<span><i style="background:light-dark(${LOOK.light[k]},${LOOK.dark[k]})"></i>${tr(l)}</span>`).join('')}</div></details>`;
 }
 // The two halves of the home panel. The number of changes shows on the tab, so that nobody has to look for them.
 function tabsHtml() { const n = places.reduce((s, x) => s + x.items.length, 0); return seg('tab', [['city', tr('City')], ['plan', tr('My plan') + (n ? ` (${n})` : '')]], tab, 'tabs'); }
@@ -1637,8 +1636,17 @@ $('play').onclick = () => { running = !running; bar(); };
 $('undo').onclick = () => { if (pave) return unpave(); if (pen) { if (pen.pts.length) pen.pts.pop(); else pen = null; render(); return; } if (draft) { draft = null; joins = null; render(); return; } if (undo.length && !busy) { redo.push(plan); use(undo.pop()); } };
 $('redo').onclick = () => { if (redo.length && !busy && !pen && !pave) { undo.push(plan); use(redo.pop()); } };
 $('lang').onchange = e => { opt.lang = e.target.value; saveOpt(); speak(); };
+$('theme').onclick = () => { const to = view.dark ? 'light' : 'dark'; opt.theme = to === (NIGHT.matches ? 'dark' : 'light') ? 'auto' : to; saveOpt(); theme(); };
 $('speed').onclick = e => { if (e.target.dataset.s) { opt.speed = +e.target.dataset.s; saveOpt(); bar(); if ($('watch')) $('watch').textContent = watchText(); } };
 $('city').onchange = e => { if (busy) { e.target.value = opt.city; return toast(tr('Wait for the test to finish, or cancel it.')); } if (e.target.value === 'import') { e.target.value = opt.city; showImport(); } else open(e.target.value); };
+const NIGHT = matchMedia('(prefers-color-scheme: dark)');      // whether the device itself is set to dark
+// Shows the chosen theme. 'auto' follows the device, and the button goes back to it when it picks what the device has anyway.
+function theme() {
+  const root = document.documentElement; if (['light', 'dark'].includes(opt.theme)) root.dataset.theme = opt.theme; else delete root.dataset.theme;
+  themed();
+}
+// The button shows the theme it leads to: a moon for dark, a sun for light.
+function themed() { const b = $('theme'), text = view.dark ? tr('Switch to the light theme') : tr('Switch to the dark theme'); b.title = text; b.setAttribute('aria-label', text); view.dirty = true; }
 function bar() { $('play').textContent = running ? tr('Pause') : tr('Play'); for (const b of $('speed').children) b.setAttribute('aria-pressed', +b.dataset.s === opt.speed); }
 addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !level) return;
@@ -1660,8 +1668,8 @@ for (const how of ['keydown', 'keyup']) addEventListener(how, e => {  // Ctrl tu
 });
 addEventListener('blur', () => { if (joins) joins.less = false; });
 stage.addEventListener('contextmenu', e => { if (e.ctrlKey || pull) e.preventDefault(); });   // Ctrl and click opens a menu on a Mac
-new MutationObserver(() => { view.dirty = true; }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { view.dirty = true; });
+new MutationObserver(themed).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+NIGHT.addEventListener('change', themed);
 
 const FILES = ['london', 'paris', 'newyork'];
 // Opens a built-in city or one of the person's maps. turn: if another one is opened meanwhile, this one gives up.
@@ -2151,7 +2159,7 @@ async function speak() {
   const box = $('lang'); box.replaceChildren(new Option(T.LANGS[T.guess()] + ' (auto)', 'auto'), ...Object.entries(T.LANGS).map(([k, l]) => new Option(l, k))); box.value = Object.hasOwn(T.LANGS, opt.lang) ? opt.lang : 'auto';
   // what was made in the other language
   tried = null; if (draft) draft.why = check(level, draft.plan, base); if (pave && pave.pts.length) paved();
-  bar(); listMaps(); view.dirty = true; for (const n of view.names || []) n.w = undefined; if (sim) { render(); stats(); }
+  bar(); themed(); listMaps(); for (const n of view.names || []) n.w = undefined; if (sim) { render(); stats(); }
 }
 speak().then(() => { open(FILES.includes(opt.city) || mine[opt.city] ? opt.city : 'london').then(giftIn); requestAnimationFrame(frame); });
 window.lab = {get s() { return {plan, net, sim, joins, draft, view, sel, result, tried, busy}; }, choose, edit, takeMap};
