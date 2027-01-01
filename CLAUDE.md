@@ -12,6 +12,7 @@ A traffic simulator that runs in the browser on real OpenStreetMap streets. Peop
 - `index.html`: the page and all its styles. The scripts load in the order sim, import, lang, view, app, and share the global `Traffic`.
 - `data/`: the three built-in cities, made with the scripts in `tools/`. Don't edit them by hand.
 - `docs/DEVELOPMENT.md`: how each feature works, and the format of maps and plans. Read the section on a feature before changing it, and update it afterwards.
+- `wiki/`: the guide for visitors, in English. `.github/workflows/wiki.yml` copies it to the GitHub wiki when it reaches `main`. Update the page on a feature when you change what people see.
 
 ## Run and test
 

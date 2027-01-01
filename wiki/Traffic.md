@@ -1,0 +1,30 @@
+Every vehicle has a reason to drive, such as work, school or shopping, or it only passes through. The **City** tab shows the shares under **Where they are going**.
+
+What you set on this page is traffic, not a change to the streets. Tests use the same traffic for today and for your plan.
+
+## All traffic at once
+
+Under **Traffic** in the **City** tab:
+
+- **Amount of traffic** goes from 40% to 200%.
+- **Breakdowns and crashes** can be off, rare or often.
+
+## Traffic from one area
+
+![An area in Paris marked as a school](images/area.jpg)
+
+1. Press **Draw an area** and click the corners of the outline.
+2. Click the green dot, or press **Close outline**.
+3. Move the sliders for **Vehicles setting out from here** and **Vehicles coming here**.
+
+Drag the blue corners later to change the shape.
+
+To try something that isn't there yet, choose a kind under **What is here**: a housing estate, offices or a factory, a school, shops or a supermarket, fast food, a restaurant or café, a pub or bar, or a hospital. The area then gets the typical traffic of such a place, at its size and at this time of day, in place of what the map shows there. You can also make [a kind of your own](Time-of-day#your-own-kinds-of-place), such as a stadium.
+
+## Traffic at the edge of the map
+
+Main roads bring traffic in from outside the map. To change it, choose a road under **Traffic at the edge of the map** in the **City** tab, or click a street that leaves the map. Set **Vehicles coming in** and **Vehicles leaving** separately, from nothing to ten times the usual amount.
+
+To double the through traffic on a highway, double it at both of its ends.
+
+If more vehicles want to come in than the street can take, they wait outside. A red label shows how many.
