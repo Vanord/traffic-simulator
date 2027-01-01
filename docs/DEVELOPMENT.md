@@ -72,6 +72,18 @@ A traffic simulator that runs in the browser.
 - Vehicles that enter and leave at the edge of the map have the reason `pass` (Passing through) and nothing else.
 - A drawn area can be marked with a `kind` (`KINDS` in `sim.js`). It then gets that kind's typical traffic, scaled by its size, on top of the normal traffic; places the map has inside it are ignored. `out` and `in` multiply the typical traffic. The typical numbers are estimates, change them in `KINDS`. Check: `node tests/kinds.js - data/paris.json`.
 
+## Car parks
+
+- A drawn area of the kind `parking` also has `use`, its type (`LOTS` in `sim.js`: general, hospital, shop, airport, rail), and `places`. The type decides what its trips are for and whose hours it follows (`like`). The traffic is `places` times `turn`, whatever the size of the outline. All these numbers are estimates.
+- `Sim.lots` counts the cars in each one. It starts as full as is typical for the time of day (`taken`). Nobody leaves an empty car park. Who finds it full drives on (`_park`) to the nearest one within 800 m (`WALK_ON`) of the same type or a general one that has a free place, or else leaves the map.
+- `Demand` draws the same trips for every plan, but a trip out of an empty car park is dropped, and that depends on how many cars got there. So two plans can differ by a few vehicles.
+- A car park is known by its outline (`lotKey`). It keeps its cars when the plan changes, unless its outline, type or number of places does.
+- The importer puts car parks in `level.parking`: `{use, places, guess, name, x, y, pts}`. `guess` marks a number worked out from the area and the levels. The type comes from the tags and the name, then from the grounds around it, then from the nearest station, airport, hospital or large shop. Places along a street are left out. Lanes inside a car park (`service=parking_aisle`) are not drawn as streets.
+- Car parks of the map only have a sign, and no traffic of their own, so the traffic of old maps stays as it is. "Use this car park" (`takeLot` in `app.js`) makes one an area. Maps wider than 12 km don't ask for car parks, and maps of 1.5 to 12 km only for those with an outline of more than 200 m.
+- The built-in cities have no `parking`. Older saved maps get it with "Import again".
+- A car park at the end of a drawn road (`park: true`) is something else: it has no type and no number of places.
+- Check: `node tests/parking.js data/london.json`.
+
 ## Traffic at the edge of the map
 
 - In a plan: `edges: [{at: [x, y], in, out}]`, where 1 is the usual amount. `at` is the place where a street leaves the map. Like areas, they are traffic and not a change of the streets: they reach the simulation through `settings.edges`, tests use them for today and for the plan, and they are not in the list of changes.
@@ -236,5 +248,6 @@ A traffic simulator that runs in the browser.
 ## The menu on the map, and signs
 
 - `menu()` in `app.js` fills `#menu`, the round buttons at the bottom of the map, on every `render()`. It offers only what is possible with what is chosen now. The buttons use the same `data-do` actions as the panel (`press`), and `sub` is the part that is open.
+- `kindDots` in `menu()` lists what an area can be, in the colours of `WHY`. It shows before the first corner of a new area (`pen.kind` keeps the choice) and for a chosen area. While the corners are drawn it is hidden, to keep the map clear. `markArea` serves these dots and the list in the panel.
 - `View.posts` decides where signs stand: speed limits where they change, no entry, no lorries, give way and stop. `View.drawSigns` leaves out signs that would overlap. The pictures are in `SIGN` in `app.js`.
 - `brush` is the sign that the next click on a street puts up. Signs are ordinary changes to the plan (`kmh`, `noLorry`, `signs`).

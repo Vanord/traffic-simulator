@@ -13,10 +13,18 @@ Finished changes that are not on the website yet.
 - To get the exact levels from OpenStreetMap on a map that you have already, press **Import this map again**. Until then every bridge is on level +1 and every tunnel on −1. ([#NN](https://github.com/Vanord/traffic-simulator/pull/NN))
 - **Crossings with lights for people on foot.** Put one anywhere along a street, drag it to move it, and watch people press the button and cross. You choose how long after the button the lights change, how long people have green, and how soon they can get green again. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
 - **A step for people on foot at junctions with lights**, added with one button. Every street with a light waits while people cross. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
+- **Choose what an area is right on the map.** Press **Draw an area** and pick a school, shops, homes or one of your own kinds of place from the coloured buttons before you draw. Click an area later to change it the same way. ([#26](https://github.com/Vanord/traffic-simulator/pull/26))
+- **Car parks with a type and a number of places.** Draw an area and choose **Car park**. Then say what it is for (general, hospital, shops, airport or train station) and how many places it has, such as 40. Cars fill it and leave it, and when it is full, drivers go on to the next one. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
+- **Imported maps mark their car parks** with a P and a picture of their type. Click one to use it in your plan. Press **Import this map again** to get this on a map that you have already. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
+
+### Better
+
+- The lanes inside car parks no longer look like streets on imported maps, and car park buildings are no longer coloured as stations. Maps that you have already need **Import this map again**. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
 
 ### Good to know
 
 - How many people come to a crossing is a guess that you can change. The maps don't bring crossings of their own yet.
+- How many cars come to a car park in an hour is an estimate from its type and its places. Where the map doesn't say how many places there are, that is an estimate too.
 
 ## 1.2 (1 January 2027)
 

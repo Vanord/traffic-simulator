@@ -5,10 +5,10 @@ const T = Traffic, W = T.LANE;
 // Colours for the light and the dark theme. The second line of each holds the building uses.
 const LOOK = {
   light: {ground: '#efebe2', water: '#9fcbe6', park: '#a9d18e', path: '#e0dace', side: '#d3cdc0', kerb: '#4a505c', road: '#666d7a', tunnel: '#a3a8b0', pavement: '#dcd7cb', mark: '#dfe2e6', edge: .22,
-    office: '#b5c6e0', shop: '#f6b98a', home: '#f5df8e', health: '#f08a8f', school: '#c9a7e8', civic: '#8fcfc4', transport: '#a8a4b8', other: '#dcd6ca'},
+    office: '#b5c6e0', shop: '#f6b98a', home: '#f5df8e', health: '#f08a8f', school: '#c9a7e8', civic: '#8fcfc4', transport: '#a8a4b8', parking: '#9fb0ea', lot: '#c9ccd6', other: '#dcd6ca'},
   dark: {ground: '#20252b', water: '#1f4259', park: '#35522f', path: '#2b3138', side: '#343b43', kerb: '#0c0f12', road: '#59606b', tunnel: '#3a4048', pavement: '#2f363e', mark: '#c3c8ce', edge: .3,
-    office: '#3b4d6b', shop: '#7a5134', home: '#6d6130', health: '#7a3b40', school: '#594173', civic: '#2f6059', transport: '#4b485a', other: '#3a3f45'}};
-const USES = {office: 'Offices', shop: 'Shops, food, hotels', home: 'Homes', health: 'Hospitals', school: 'Schools', civic: 'Civic, culture', transport: 'Stations', other: 'Other', park: 'Parks'};
+    office: '#3b4d6b', shop: '#7a5134', home: '#6d6130', health: '#7a3b40', school: '#594173', civic: '#2f6059', transport: '#4b485a', parking: '#46548c', lot: '#3d424d', other: '#3a3f45'}};
+const USES = {office: 'Offices', shop: 'Shops, food, hotels', home: 'Homes', health: 'Hospitals', school: 'Schools', civic: 'Civic, culture', transport: 'Stations', parking: 'Car parks', other: 'Other', park: 'Parks'};
 // line: a path through the points. add: the same, added to a path that exists.
 const line = (p, close) => { const q = new Path2D(); add(q, p, close); return q; };
 const add = (q, p, close) => { p.forEach((a, i) => i ? q.lineTo(a[0], a[1]) : q.moveTo(a[0], a[1])); if (close) q.closePath(); };
@@ -56,6 +56,7 @@ class View {
     this.water = new Path2D(); level.water.forEach(p => add(this.water, p, true));
     this.park = new Path2D(); level.green.forEach(p => add(this.park, p, true));
     this.paths = new Path2D(); level.paths.forEach(p => add(this.paths, p));
+    this.lots = new Path2D(); (level.parking || []).forEach(o => add(this.lots, o.pts, true));
     this.sides = new Path2D(); level.side_streets.forEach(p => add(this.sides, p));
   }
   // far: streets in the view of a whole city. names: street names with place and angle. box: the frame of a street or junction, to skip what is out of sight.
@@ -215,6 +216,7 @@ class View {
     g.save(); g.beginPath(); g.rect(s[0], s[1], s[2] - s[0], s[3] - s[1]); g.clip();
     g.globalAlpha = .62; for (const u in this.zones) { g.fillStyle = K[u] || K.other; g.fill(this.zones[u]); } g.globalAlpha = 1;
     g.fillStyle = K.water; g.fill(this.water); g.fillStyle = K.park; g.fill(this.park);
+    g.fillStyle = K.lot; g.fill(this.lots); g.strokeStyle = T.WHY.parking.color; g.lineWidth = Math.max(.6, 1 / z); g.stroke(this.lots);
     g.strokeStyle = K.path; g.lineWidth = 3.5; g.stroke(this.paths); g.strokeStyle = K.side; g.lineWidth = 5; g.stroke(this.sides);
     for (const u in this.shapes) { g.fillStyle = K[u] || K.other; g.fill(this.shapes[u]); g.strokeStyle = `rgba(0,0,0,${K.edge})`; g.lineWidth = .5; g.stroke(this.shapes[u]); }
     if (this.city) for (const [i, w, col] of [[2, 1.4, K.tunnel], [1, z > .2 ? 1.8 : 1.1, K.road], [0, z > .2 ? 4.4 : 3, K.pavement], [0, z > .2 ? 3 : 2, K.kerb]]) { g.lineWidth = w / z; g.strokeStyle = col; g.stroke(this.far[i]); }
@@ -271,6 +273,23 @@ class View {
     }
     g.lineCap = 'butt';
   }
+  // Signs on the car parks of the map and on drawn ones: a P, and for a type other than general its picture in its colour. In pixels, so they stay readable.
+  // L: [{use, p: [x, y], size: metres across, sel, lot: its number on the map}]. The ones drawn are kept for lotAt.
+  badges(g, L) {
+    const z = this.cam.z, R = 11; this.shown = []; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = g.lineCap = 'round';
+    for (const o of L) {
+      if (!o.sel && o.size * z < 34) continue;
+      const p = this.screen(o.p), pic = o.use !== 'general', w = pic ? 2 * R : R; if (p[0] < -30 || p[1] < -30 || p[0] > this.w + 30 || p[1] > this.h + 30 || this.shown.some(q => Math.abs(q.x - p[0]) < 48 && Math.abs(q.y - p[1]) < 26)) continue;
+      const box = (x, k, col) => { g.fillStyle = col; g.fillRect(x, p[1] - R, k, 2 * R); };
+      g.fillStyle = o.sel ? '#f2b705' : '#fff'; g.beginPath(); g.roundRect(p[0] - w - 2.5, p[1] - R - 2.5, 2 * w + 5, 2 * R + 5, 4); g.fill(); box(p[0] - w, 2 * R, '#00539f');
+      g.fillStyle = '#fff'; g.font = '800 17px Overpass, Arial, sans-serif'; g.fillText('P', p[0] - w + R, p[1] + 1);
+      if (pic) { box(p[0], 2 * R, T.WHY[T.LOTS[o.use].why].color); g.save(); g.translate(p[0] + 2, p[1] - 9); g.scale(.75, .75); g.strokeStyle = '#14181c'; g.lineWidth = 2.6; g.stroke(new Path2D(T.pictures[o.use])); g.restore(); }
+      this.shown.push({x: p[0], y: p[1], w, lot: o.lot});
+    }
+    this.apply(g);
+  }
+  // The car park of the map whose sign is under the pointer, or undefined.
+  lotAt(x, y) { return (this.shown || []).find(o => o.lot !== undefined && Math.abs(o.x - x) < o.w + 4 && Math.abs(o.y - y) < 15)?.lot; }
   // Names of districts and streets. They are drawn in pixels, so that they stay readable at every zoom.
   labels(g) {
     const z = this.cam.z;
@@ -374,6 +393,7 @@ class View {
       for (const p of l.lanes) { g.beginPath(); p.pts.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.stroke(); }
     }
     if (extra.areas) this.outlines(g, extra.areas, extra.pen);
+    if (extra.lots) this.badges(g, extra.lots);
     if (extra.route) this.route(g, extra.route);
     this.marks(g, extra); this.labels(g); this.apply(g); if (extra.joins) this.curves(g, extra.joins); if (extra.ways) this.ways(g, extra.ways);
     const a = this.rect.slice(0, 2), b = this.rect.slice(2), big = Math.max(1, 1.5 / z);
@@ -450,10 +470,10 @@ class View {
   // drawn areas, and the one being drawn
   outlines(g, areas, pen) {
     const w = 1 / this.cam.z;
-    for (const a of areas) { const q = line(a.pts, true); g.fillStyle = (a.kind ? T.WHY[a.kind].color : '#2f8fe8') + (a.kind ? a.sel ? '80' : '66' : a.sel ? '40' : '26'); g.fill(q, 'evenodd'); g.strokeStyle = '#fff'; g.lineWidth = (a.sel ? 6 : 4) * w; g.stroke(q); g.strokeStyle = '#00539f'; g.lineWidth = (a.sel ? 3.5 : 2) * w; g.stroke(q); }
+    for (const a of areas) { const q = line(a.pts, true); g.fillStyle = (a.kind ? T.WHY[a.use ? T.LOTS[a.use].why : a.kind].color : '#2f8fe8') + (a.kind ? a.sel ? '80' : '66' : a.sel ? '40' : '26'); g.fill(q, 'evenodd'); g.strokeStyle = '#fff'; g.lineWidth = (a.sel ? 6 : 4) * w; g.stroke(q); g.strokeStyle = '#00539f'; g.lineWidth = (a.sel ? 3.5 : 2) * w; g.stroke(q); }
     if (!pen || !pen.pts.length) return;
     const P = pen.at ? [...pen.pts, pen.close ? pen.pts[0] : pen.at] : pen.pts;
-    if (P.length > 2) { g.fillStyle = '#2f8fe830'; g.fill(line(P, true), 'evenodd'); }
+    if (P.length > 2) { g.fillStyle = pen.color ? pen.color + '66' : '#2f8fe830'; g.fill(line(P, true), 'evenodd'); }
     g.strokeStyle = '#fff'; g.lineWidth = 6 * w; g.stroke(line(P)); g.strokeStyle = '#00539f'; g.lineWidth = 3.5 * w; g.stroke(line(P));
   }
   // Handles for the corners of the chosen area and of the one being drawn. The first corner is green: clicking it closes the outline.
@@ -552,6 +572,7 @@ class View {
     const net = this.net, w = Math.max(1, 3 / this.cam.z);
     for (const [s, col] of [[extra.hover, '#ffffffc0'], [extra.sel, '#fff']]) {
       if (!s) continue;
+      if (s.lot !== undefined) { const o = this.level.parking?.[s.lot]; if (o) { const q = line(o.pts, true); g.lineWidth = w * 1.6; g.strokeStyle = '#fff'; g.stroke(q); g.lineWidth = w; g.strokeStyle = '#00539f'; g.stroke(q); } continue; }
       g.lineWidth = w; g.strokeStyle = col;
       if (s.node !== undefined) { const n = this.level.nodes[s.node], r = net.rings[s.node]; if (extra.joins && s === extra.sel) continue; g.beginPath(); g.arc(n.x, n.y, r ? Math.max(r.r + r.half + 3, 12 / this.cam.z) : Math.max(11, 16 / this.cam.z), 0, 7); g.stroke(); g.strokeStyle = '#00539f'; g.lineWidth = w * .5; g.stroke(); }
       else { const X = this.roads.filter(x => x.r.id === s.road); g.globalAlpha = .5; g.strokeStyle = s === extra.sel ? '#2f8fe8' : '#fff'; if (X.length) for (const x of X) { g.lineWidth = Math.max(x.w, 4 / this.cam.z); g.stroke(x.path); } else { g.lineWidth = 3; g.setLineDash([3, 3]); g.stroke(line(this.level.roads[s.road].pts)); g.setLineDash([]); } g.globalAlpha = 1; }

@@ -13,13 +13,27 @@ Under **Traffic** in the **City** tab:
 
 ![An area in Paris marked as a school](images/area.jpg)
 
-1. Press **Draw an area** and click the corners of the outline.
-2. Click the green dot, or press **Close outline**.
-3. Move the sliders for **Vehicles setting out from here** and **Vehicles coming here**.
+1. Press **Draw an area**. The menu on the map shows what the area can be, each in its own colour: a school, shops, homes and so on. Choose one, or leave it at **As on the map**.
+2. Click the corners of the outline.
+3. Click the green dot, or press **Close outline**.
+4. Move the sliders for **Vehicles setting out from here** and **Vehicles coming here**.
 
 Drag the blue corners later to change the shape.
 
-To try something that isn't there yet, choose a kind under **What is here**: a housing estate, offices or a factory, a school, shops or a supermarket, fast food, a restaurant or café, a pub or bar, or a hospital. The area then gets the typical traffic of such a place, at its size and at this time of day, in place of what the map shows there. You can also make [a kind of your own](Time-of-day#your-own-kinds-of-place), such as a stadium.
+To try something that isn't there yet, choose a kind in the menu on the map, before or after drawing, or under **What is here** in the panel: a housing estate, offices or a factory, a school, shops or a supermarket, fast food, a restaurant or café, a pub or bar, or a hospital. The area then gets the typical traffic of such a place, at its size and at this time of day, in place of what the map shows there. You can also make [a kind of your own](Time-of-day#your-own-kinds-of-place), such as a stadium.
+
+## Car parks
+
+![A car park with 40 places for a train station](images/car-park.jpg)
+
+Choose **Car park** as the kind of an area. Then set:
+
+- **Type of car park:** general, hospital, shops, airport or train station. It decides what the trips are for and when they happen.
+- **Parking places:** for example 40. More places bring more traffic. The label on the map shows how many are taken.
+
+When all places are taken, drivers go on to the nearest car park of the same type, or a general one, within 800 m. If there is none, they leave the map.
+
+Imported maps show the car parks of OpenStreetMap with a **P** and a picture of their type. The type is worked out from the map, and so is the number of places when nobody has entered it there. Click the sign and press **Use this car park** to give it traffic and to change both. A map that you imported earlier needs **Import this map again** first. The built-in cities don't show car parks, but you can draw them there.
 
 ## Traffic at the edge of the map
 
