@@ -260,7 +260,7 @@ class View {
         const p = a.pts[a.pts.length - 1], q = b.pts[b.pts.length - 1];
         const seg = [[p[0] - e[1] * h * s, p[1] + e[0] * h * s], [q[0] + e[1] * h * s, q[1] - e[0] * h * s]];
         if (l.phase >= 0 || l.sign === 'stop') add(stop, seg); else if (n.ringNode || n.dome || !n.widen && net.givesWay(l)) add(give, seg);
-        if ((l.n > 1 || l.masks || l.first) && l.length > 18 && this.cam.z > 1.6 && !n.ringNode && !n.widen) l.lanes.forEach((k, i) => this.arrow(arrows, T.sample(k.pts, k.cum, k.len - 5), l.end, l.shown[i]));
+        if ((l.goes || (l.n > 1 || l.masks) && !n.ringNode) && l.length > 18 && this.cam.z > 1.6 && !n.widen) l.lanes.forEach((k, i) => this.arrow(arrows, T.sample(k.pts, k.cum, k.len - 5), l.end, l.shown[i]));
       }
       if (one && r.ring === undefined && l.length > 30) l.lanes.forEach(k => { const p = T.sample(k.pts, k.cum, k.len / 2), q = T.sample(k.pts, k.cum, k.len / 2 + 1); this.arrow(arrows, p, T.unit(p, q), 2); });
     }
@@ -436,22 +436,28 @@ class View {
       this.bow(g, [...part(p, Math.max(0, p.len - far), p.len), ...net.turn(l, i, b, j).pts.slice(1, -1), ...part(q, 0, Math.min(q.len, far))], w, dye(on), true);
     }
   }
-  // where every lane may go. J = {from: [{l, i, p, color, fixed}], to: [{b, j, p}], net, active, over, at}
+  // where every lane may go. J = {from: [{l, i, p, color, fixed, enters, goes}], to: [{b, j, p}], net, active, over, at}
+  // enters: the lane leads into a roundabout. goes: the streets by which it may leave it, or null. J.way draws the line to one of them.
   curves(g, J) {
     const w = Math.max(.45, 2.4 / this.cam.z), arrow = (t, ...how) => this.bow(g, t.pts, w, ...how);
     const rows = J.from.slice().sort((a, b) => (a === J.active) - (b === J.active));
     for (const f of rows) {
-      g.globalAlpha = J.active && J.active !== f ? .16 : f.fixed ? 1 : .85;
+      g.globalAlpha = J.active && J.active !== f ? .16 : f.fixed || f.goes ? 1 : .85;
+      if (f.enters && J.active === f) {                          // all the way round to its exits
+        if (!f.lines) f.lines = (f.l.goes?.[f.i] || J.net.exitsFrom(f.l).filter(x => x.road !== f.l.road)).map(x => J.way(f, x)).filter(Boolean);
+        for (const t of f.lines) arrow(t, f.color, true, !f.goes); continue;
+      }
       for (const b of f.l.out) {
         const to = f.l.joins.get(b)[f.i]; if (!to.length) continue;
         // a lane that chooses for itself gets one dashed arrow per street, not one per lane
-        for (const j of f.fixed ? to : [to.reduce((x, y) => Math.abs(y - f.i) < Math.abs(x - f.i) ? y : x)]) arrow(J.net.turn(f.l, f.i, b, j), f.color, f.fixed || J.active === f, !f.fixed);
+        for (const j of f.fixed ? to : [to.reduce((x, y) => Math.abs(y - f.i) < Math.abs(x - f.i) ? y : x)]) arrow(J.net.turn(f.l, f.i, b, j), f.color, f.fixed || J.active === f, !f.fixed && !f.goes);
       }
     }
     g.globalAlpha = 1;
     if (J.active && J.at) {
       const p0 = J.active.p, e = J.active.l.end, over = J.over;
-      if (over) arrow(J.net.turn(J.active.l, J.active.i, over.b, over.j), '#fff', true, false);
+      const to = over && (over.b.from === J.active.l.to ? J.net.turn(J.active.l, J.active.i, over.b, over.j) : J.way(J.active, over.b));
+      if (to) arrow(to, '#fff', true, false);
       else { const h = T.dist(p0, J.at) * .4; g.strokeStyle = '#fff'; g.lineWidth = w; g.beginPath(); g.moveTo(...p0); g.quadraticCurveTo(p0[0] + e[0] * h, p0[1] + e[1] * h, J.at[0], J.at[1]); g.stroke(); }
     }
   }
@@ -471,7 +477,7 @@ class View {
       g.stroke(); g.lineCap = 'butt';
     }
     const r = Math.max(1.15, 7 / this.cam.z), dot = (p, k, fill, rim) => { g.beginPath(); g.arc(p[0], p[1], r * k, 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = r * .32; g.strokeStyle = rim; g.stroke(); };
-    for (const t of J.to) { if (J.active && (t.b.road === J.active.l.road || t.b.from !== J.active.l.to)) continue; dot(t.p, J.over === t ? 1.35 : J.active ? 1.1 : .75, J.over === t ? '#fff' : '#14181c', '#fff'); }
+    for (const t of J.to) { if (J.active && !J.fits(J.active, t)) continue; dot(t.p, J.over === t ? 1.35 : J.active ? 1.1 : .75, J.over === t ? '#fff' : J.active?.goes?.includes(t.b.road.id) ? J.active.color : '#14181c', '#fff'); }
     for (const f of J.from) { g.globalAlpha = J.active && J.active !== f ? .4 : 1; dot(f.p, J.active === f || J.hover === f ? 1.35 : 1, f.color, '#fff'); }
     g.globalAlpha = 1;
   }

@@ -373,6 +373,7 @@ function reseat(old, fresh, plan) {
     for (const f of ['signs', 'joins']) if (e[f]) { const q = {}; for (const a in e[f]) { const j = arm(+a, +n); if (j !== undefined) q[j] = f === 'joins' ? refs(e[f][a]) : e[f][a]; } e[f] = q; }
     out.nodes[k] = e;
   }
+  const outs = (o, n) => Object.fromEntries(Object.entries(o).map(([l, list]) => [l, list.map(a => arm(a, n)).filter(j => j !== undefined)]).filter(x => x[1].length));      // the streets by which a lane may leave the roundabout at junction n
   const entry = j => out.roads[j] || (out.roads[j] = {});
   for (const root of new Set(Object.keys(plan.roads).filter(i => old.roads[i]).map(i => rootOf(old, +i)))) for (const j of P.get(root) || []) {
     const s = from(fresh, j) + full(fresh, j) / 2, list = O.get(root), i = list.find(i => s >= from(old, i) && s <= from(old, i) + full(old, i)) ?? list[list.length - 1], e = plan.roads[i];
@@ -384,9 +385,9 @@ function reseat(old, fresh, plan) {
     for (const d in plan.roads[i].limits || {}) for (const [m, kmh] of plan.roads[i].limits[d]) { const q = spot(+i, d, m); if (q) { const e = entry(q[0]), L = e.limits || (e.limits = {}); (L[d] || (L[d] = [])).push([q[1], kmh]); } }
     for (const m of plan.roads[i].bumps || []) { const q = spot(+i, 0, m); if (q) { const e = entry(q[0]); (e.bumps || (e.bumps = [])).push(q[1]); } }
   }
-  for (const i in plan.roads) if (old.roads[i]) for (const f of ['arrows', 'joins', 'extra', 'first']) for (const d in plan.roads[i][f] || {}) {
+  for (const i in plan.roads) if (old.roads[i]) for (const f of ['arrows', 'joins', 'extra', 'first', 'exits']) for (const d in plan.roads[i][f] || {}) {
     const end = +d ? 'a' : 'b', j = touch(+i, old.roads[i][end], end), v = plan.roads[i][f][d]; if (j === undefined) continue;
-    entry(j)[f] = {...entry(j)[f], [d]: f === 'joins' ? refs(v) : v};
+    entry(j)[f] = {...entry(j)[f], [d]: f === 'joins' ? refs(v) : f === 'exits' ? outs(v, old.roads[i][end]) : v};
   }
   return out;
 }
@@ -409,7 +410,8 @@ function reseat(old, fresh, plan) {
 //                      limits: {dir: [[m, kmh], ...]},         speed signs along the street, m metres after its start in the direction of travel
 //                      extra: {dir: {kerb: m, mid: m}},        one more lane on that side for the last m metres before the junction, or one fewer when m is negative
 //                      joins: {dir: {lane: ['<link key>:<lane>', ...]}},   lanes without joins choose for themselves
-//                      first: {dir: [lane, ...]}}}}            lanes into a roundabout that leave it at the first exit only
+//                      exits: {dir: {lane: [road, ...]}},      lanes into a roundabout: the streets by which they may leave it. Others may use every exit
+//                      first: {dir: [lane, ...]}}}}            the same for the first exit only. Older plans have it, the page now writes exits
 // plan.built holds the roads people drew, see extend(). Numbers of nodes and roads count in the map that extend() makes.
 // control: 'priority', 'lights', 'mini' (a painted circle that everybody drives round) or 'ring'.
 // Arrow masks: 1 left, 2 straight, 4 right.
@@ -425,7 +427,7 @@ class Network {
     this.roads = level.roads.map((r, i) => {
       const e = plan.roads[i] || {};
       return {id: i, key: 'r' + i, a: r.a, b: r.b, pts: r.pts, name: r.name, cls: r.cls, level: r.level, lanes: e.lanes || r.lanes,
-        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!e.noLorry, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, extra: e.extra, limits: e.limits || {}, bumps: e.bumps || [], trim: [0, 0],
+        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!e.noLorry, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, exits: e.exits || {}, extra: e.extra, limits: e.limits || {}, bumps: e.bumps || [], trim: [0, 0],
         root: r.root ?? i, at: r.at || [0, 0], built: r.built, split: r.split};
     }).filter(r => r.lanes[0] + r.lanes[1] > 0);
     // A point where just two stretches meet is no junction: vehicles drive on, and only the number of lanes may change.
@@ -505,7 +507,7 @@ class Network {
         const mid = (s0 + k.s) / 2, ext = [0, 1].map(d => { const has = side => at.find(x => x.d === d && x.side === side && (d ? mid < x.s : mid > x.s))?.by || 0; return {kerb: has('kerb'), mid: has('mid')}; });
         if (r.lanes.some((n, d) => n && n + ext[d].kerb + ext[d].mid < 1)) { this.error = 'At least one lane has to stay open all the way.'; for (const e of ext) e.kerb = e.mid = 0; }
         const first = i === 0, last = i === all.length - 1, mark = (a, z) => a ? '' : z ? '+' : '~' + i, only = o => Object.fromEntries([0, 1].filter(d => (d ? first : last) && o[d]).map(d => [d, o[d]]));
-        out.push({...r, a: prev, b: to, pts: cut(r.pts, s0, k.s), lanes: r.lanes.map((n, d) => n ? n + ext[d].kerb + ext[d].mid : 0), bus: r.bus.map((b, d) => b && !ext[d].kerb), arrows: only(r.arrows), joins: only(r.joins), first: only(r.first),
+        out.push({...r, a: prev, b: to, pts: cut(r.pts, s0, k.s), lanes: r.lanes.map((n, d) => n ? n + ext[d].kerb + ext[d].mid : 0), bus: r.bus.map((b, d) => b && !ext[d].kerb), arrows: only(r.arrows), joins: only(r.joins), first: only(r.first), exits: only(r.exits),
           trim: [0, 0], ext, keys: [r.key + '>' + mark(first, last), r.key + '<' + mark(last, first)], span: [s0, L - k.s]});
         prev = to; s0 = k.s;
       });
@@ -728,13 +730,13 @@ class Network {
       }
       l.out = l.out.filter(b => l.joins.get(b).some(j => j.length));
     }
-    this._firsts();
+    this._exits();
     for (const l of this.links) {
       const every = l.every;
       l.lanesTo = new Map(l.out.map(b => [b, every.filter(i => l.joins.get(b)[i].length)]));
       l.shown = every.map(i => l.out.reduce((m, o) => l.lanesTo.get(o).includes(i) ? m | this.heading(l, o) : m, 0));
       if (l.masks && !l.byHand) l.shown = l.masks.map(m => m & l.possible);
-      if (l.road.ring === undefined && this.nodes[l.to].ringNode) l.shown = every.map(i => l.first?.[i] ? this.side < 0 ? 1 : 4 : 7);
+      if (l.road.ring === undefined && this.nodes[l.to].ringNode) l.shown = every.map(i => l.goes?.[i] ? l.goes[i].reduce((m, x) => x.road === l.road ? m : m | this.heading(l, x), 0) || (this.side < 0 ? 4 : 1) : 7);
     }
     this._into();
     // the same network lane by lane, for finding the way
@@ -742,50 +744,57 @@ class Network {
     for (const l of this.links) { l.base = this.states; this.states += l.n; for (let i = 0; i < l.n; i++) this.owner.push(l); }
     this.back = Array.from({length: this.states}, () => []);
     for (const l of this.links) for (const b of l.out) l.joins.get(b).forEach((to, i) => {
-      if (!l.first?.[i]) { for (const j of to) this.back[b.base + j].push([l, i]); return; }
-      const via = [b]; let on = to;                              // straight to the first exit: from this lane there is no other way
-      for (let o = b; on.length;) {
-        const outs = this.exits(o);
-        if (outs.length) { for (const x of outs) for (const k of new Set(on.flatMap(j => o.joins.get(x)[j]))) this.back[x.base + k].push([l, i, via]); break; }
-        const n = o.out[0], was = o; if (!n || via.includes(n)) break;
-        on = [...new Set(on.flatMap(j => was.joins.get(n)[j]))].filter(j => n.quits[j]); via.push(o = n);
+      if (!l.goes?.[i]) { for (const j of to) this.back[b.base + j].push([l, i]); return; }
+      for (const x of l.goes[i]) {                               // straight to each of its exits: from this lane there is no other way
+        const R = this.lanesFor(x), via = []; let on = to.filter(j => R.get(b)?.[j]);
+        for (let o = b; on.length;) {
+          via.push(o);
+          if (x.from === o.to) { for (const k of new Set(on.flatMap(j => o.joins.get(x)[j]))) this.back[x.base + k].push([l, i, via, x]); break; }
+          const n = this.onward(o); on = [...new Set(on.flatMap(j => o.joins.get(n)[j]))].filter(j => R.get(n)[j]); o = n;
+        }
       }
     });
   }
-  // The streets that a stretch of a roundabout leads out to.
+  // The streets that a stretch of a roundabout leads out to, and the stretch that comes after it.
   exits(o) { return o.out.filter(b => b.road.ring === undefined); }
-  // Lanes into a roundabout that are for the first exit only. quits: which lanes of a stretch lead to the next way out.
-  _firsts() {
-    this.anyFirst = false;
+  onward(o) { return o.out.find(b => b.road.ring !== undefined); }
+  // Every exit of the roundabout at the end of link l, in the order in which one passes them.
+  exitsFrom(l) { const all = [], seen = new Set(); for (let o = this.onward(l); o && !seen.has(o); o = this.onward(o)) { seen.add(o); all.push(...this.exits(o)); } return all; }
+  // For every stretch of a roundabout: which of its lanes lead to exit x, when the lanes are as the plan has them.
+  lanesFor(x) {
+    if (x.lanesFor) return x.lanesFor;
+    const R = x.lanesFor = new Map(), before = n => this.nodes[n].in.find(l => l.road.ring !== undefined); let o = before(x.from);
+    if (!o || !o.out.includes(x)) return R;
+    R.set(o, o.every.map(j => o.joins.get(x)[j].length > 0));
+    for (let p = before(o.from); p && !R.has(p); o = p, p = before(p.from)) { const J = p.joins.get(o), ok = R.get(o); R.set(p, p.every.map(j => !!J && J[j].some(k => ok[k]))); }
+    return R;
+  }
+  // Lanes into a roundabout that may leave it only by some streets. l.goes: for every lane the links of those exits, or null for all of them.
+  _exits() {
+    this.anyExits = false;
     for (const l of this.links) {
-      const f = l.road.ring === undefined && this.nodes[l.to].ringNode && l.road.first[l.dir];
-      l.first = f && f.some(i => i < l.n) ? l.every.map(i => f.includes(i)) : null;
-      if (!l.first) continue;
-      this.anyFirst = true;
-      const quits = (o, seen) => {
-        if (o.quits || seen.includes(o)) return o.quits || o.every.map(() => false);
-        const outs = this.exits(o), on = o.out[0], next = outs.length || !on ? null : quits(on, [...seen, o]);
-        return o.quits = o.every.map(j => next ? o.joins.get(on)[j].some(k => next[k]) : outs.some(x => o.joins.get(x)[j].length > 0));
-      };
-      for (const b of l.out) {
-        const q = quits(b, []), J = l.joins.get(b);
-        l.joins.set(b, J.map((to, i) => {
-          if (!l.first[i] || !to.length) return to;
-          const good = to.filter(j => q[j]);
-          if (!good.length) { this.error = this.error || 'The lane for the first exit leads into a lane of the roundabout that does not leave there.'; l.first[i] = false; return to; }
-          return good;
-        }));
-      }
+      l.goes = null; if (l.road.ring !== undefined || !this.nodes[l.to].ringNode) continue;
+      const own = l.road.exits[l.dir], first = l.road.first[l.dir]; if (!own && !first) continue;
+      const all = this.exitsFrom(l), goes = l.every.map(i => { const q = all.filter(x => own?.[i] ? own[i].includes(x.road.id) : first?.includes(i) && x.from === all[0].from); return q.length ? q : null; });
+      if (!goes.some(Boolean)) continue;
+      l.goes = goes; this.anyExits = true;
+      for (const b of l.out) l.joins.set(b, l.joins.get(b).map((to, i) => {
+        if (!goes[i] || !to.length) return to;
+        if (goes[i].some(x => !to.some(j => this.lanesFor(x).get(b)?.[j]))) this.error = this.error || 'A lane into the roundabout leads to a lane inside it that does not reach its exit.';
+        return to.filter(j => goes[i].some(x => this.lanesFor(x).get(b)?.[j]));
+      }));
     }
   }
-  // The way on from a stretch of a roundabout for somebody who has to take the first exit.
-  leave(r, o, lane) {
-    const from = lane === undefined ? o.every : [lane]; let best, low = Infinity;
-    for (const b of this.exits(o)) if (r.bus || !b.only) for (const i of from) for (const j of o.joins.get(b)[i]) if (r.cost[b.base + j] < low) { low = r.cost[b.base + j]; best = b; }
-    return best || (this.exits(o).length ? undefined : o.out[0]);
+  // Shares the exits between the lanes of link l, as on a turbo roundabout: the first ones for the lane at the kerb, the last ones and the way
+  // back for the lane at the middle. The result is for plan.roads[id].exits.
+  shareExits(l) {
+    const all = this.exitsFrom(l), X = [...new Set(all.filter(x => x.road !== l.road && (!x.only || l.only)).map(x => x.road.id))], back = all.some(x => x.road === l.road) ? [l.road.id] : [], m = X.length, n = l.n;
+    return Object.fromEntries(l.every.map(i => [i, m < n ? [X[Math.floor(i * m / n)]] : X.filter((_, k) => Math.floor(k * n / m) === i)]).map(([i, L]) => [i, i === n - 1 ? [...L, ...back] : L]));
   }
-  // Does a vehicle that follows route r come out of link l in a lane for the first exit only?
-  quitting(r, l) { return !!l.first?.[this.bestLane(r, l)]; }
+  // The way on from stretch o of a roundabout for somebody who has to leave it by exit x.
+  leave(x, o) { if (o.out.includes(x)) return x; const on = this.onward(o); return on && this.lanesFor(x).get(on)?.some(Boolean) ? on : undefined; }
+  // The exit that a vehicle on route r takes when it comes out of lane i of link l, if that lane is only for some exits. Otherwise null, and it may choose on the way round.
+  exitOf(r, l, i = this.bestLane(r, l)) { return l.goes?.[i] && r.exit.get(l.base + i) || null; }
   // Lights. They go through steps, and every step says who has green: n.steps = [{<road>: 7 or [<road>, …]}], 7 for everybody from that
   // street, a list for those on the way to these streets. A plan can also hold arrow masks, from before there were lists. They can't tell
   // two ways on apart that bend to the same side, so greens() turns them into lists. Without steps in the plan they are made here. n.phases: the links with a green in each step. l.post: the junction whose lights
@@ -937,11 +946,12 @@ class Network {
   }
   // The best way to dest from every lane of the whole map at once: a Dijkstra search backwards from the destination. cost is in seconds and
   // counts today's queues, so drivers avoid jams. pass: for traffic that only passes through, which keeps to main roads. The result is shared by everybody going there and renewed when it is older than keep seconds.
+  // exit: for lanes into a roundabout that are only for some exits, the one to take.
   // Only a bus gets a way into a direction for buses only. Somebody who is in one already, because it was just made one, still finds the way out.
   route(dest, now, lorry, pass, bus) {
     bus = bus || !this.anyOnly; const key = dest + (lorry ? 'L' : '') + (pass ? 'P' : '') + (bus ? '' : 'C'), old = this.routes.get(key);
     if (old && now - old.at < old.keep) return old;
-    const N = this.states, next = new Array(N).fill(undefined), cost = new Float64Array(N).fill(Infinity);
+    const N = this.states, next = new Array(N).fill(undefined), exit = new Map(), cost = new Float64Array(N).fill(Infinity);
     // The heap is two plain lists, costs and states, because this search is where a large map spends most of its time.
     const H = [], Q = []; let n = 0;
     const push = (c, s) => { let i = n++; while (i) { const p = i - 1 >> 1; if (H[p] <= c) break; H[i] = H[p]; Q[i] = Q[p]; i = p; } H[i] = c; Q[i] = s; };
@@ -955,9 +965,9 @@ class Network {
     while (n) {
       const c = H[0], s = Q[0]; drop();
       const l = this.owner[s]; if (c > cost[s] || l.only && !bus) continue;
-      for (const [p, i, via] of this.back[s]) { let k = c + time[p.id]; if (via) for (const o of via) k += time[o.id]; const q = p.base + i; if (k < cost[q]) { cost[q] = k; next[q] = via ? via[0] : l; push(k, q); } }
+      for (const [p, i, via, x] of this.back[s]) { let k = c + time[p.id]; if (via) for (const o of via) k += time[o.id]; const q = p.base + i; if (k < cost[q]) { cost[q] = k; next[q] = via ? via[0] : l; if (via) exit.set(q, x); push(k, q); } }
     }
-    const r = {at: now, next, cost, bus, keep: this.level.big ? (110 + this.routes.size * 37 % 90) * (this.level.span > 10500 ? 2.5 : 1) : 30};   // big maps take turns, so that nothing hitches. On huge ones trips are long and a jam matters later
+    const r = {at: now, next, cost, exit, bus, keep: this.level.big ? (110 + this.routes.size * 37 % 90) * (this.level.span > 10500 ? 2.5 : 1) : 30};   // big maps take turns, so that nothing hitches. On huge ones trips are long and a jam matters later
     this.routes.set(key, r);
     return r;
   }
@@ -974,10 +984,10 @@ class Network {
         if (!l) return;                                          // closed in this direction: go round it
         let at = line.links[line.links.length - 1];
         if (at && !at.out.includes(l)) {
-          const way = this.route('r' + road, 0, false, false, true), seen = new Set(); let quit = false;
-          const next = l => { const q = l.road.ring === undefined ? this.quitting(way, l) : quit; return l.road.ring !== undefined && q && this.leave(way, l) || this.nextLink(way, l); };
+          const way = this.route('r' + road, 0, false, false, true), seen = new Set(); let quit = null;
+          const next = l => { const q = l.road.ring === undefined ? this.exitOf(way, l) : quit; return l.road.ring !== undefined && q && this.leave(q, l) || this.nextLink(way, l); };
           const via = [];
-          while (at && next(at) && next(at) !== l && !seen.has(at)) { seen.add(at); const to = next(at); if (at.road.ring === undefined) quit = this.quitting(way, at); at = to; via.push(at); }
+          while (at && next(at) && next(at) !== l && !seen.has(at)) { seen.add(at); const to = next(at); if (at.road.ring === undefined) quit = this.exitOf(way, at); at = to; via.push(at); }
           if (!at || next(at) !== l) return;
           line.links.push(...via);
         }
@@ -1285,7 +1295,8 @@ function findTargets(level, streets) {
 // ---- vehicles on the move ----
 // A vehicle c: link, lane and pos (metres along the lane, of its front) say where it is. pos is negative while it is still on the turn that
 // leads into its lane. next, nextLane: where it goes after this link. granted: the turn it may make. turn: the turn it is still on.
-// behind: the vehicle it followed into the junction. door: where on its last street it stops. quit: takes the first exit of the roundabout.
+// behind: the vehicle it followed into the junction. door: where on its last street it stops. quit: the exit it has to take,
+// when it came onto the roundabout in a lane that is only for some exits.
 // lane.used is the length taken by vehicles in a lane, including those that were granted a turn into it.
 class Sim {
   constructor(net, demand) {
@@ -1356,8 +1367,8 @@ class Sim {
     for (let s = 0; s < seconds; s++) for (const t of this.demand.trips(1)) {
       const c = this._car(t); let left = seconds - s, street = t.entry ? 0 : this._start(t, c).dest.slice(1), l = t.entry ? this._inlet(t) : this._first(street, t.dir, t.type), k = 0;
       if (!l) continue;
-      const way = this._way(c); let lane = net.bestLane(way, l), quit = false;
-      while (l && lane >= 0 && left > l.free * slow + 6 && k++ < 2000) { left -= l.free * slow + 6; const n = l.road.ring !== undefined && quit && net.leave(way, l, lane) || way.next[l.base + lane]; if (!n) { l = null; break; } if (l.road.ring === undefined) quit = !!l.first?.[lane]; const to = l.joins.get(n)?.[lane] || []; let best = -1; for (const j of to) if (!(quit && n.quits && !n.quits[j]) && (best < 0 || way.cost[n.base + j] < way.cost[n.base + best])) best = j; l = n; lane = best; }
+      const way = this._way(c); let lane = net.bestLane(way, l), quit = null;
+      while (l && lane >= 0 && left > l.free * slow + 6 && k++ < 2000) { left -= l.free * slow + 6; const n = l.road.ring !== undefined && quit && net.leave(quit, l) || way.next[l.base + lane]; if (!n) { l = null; break; } if (l.road.ring === undefined) quit = net.exitOf(way, l, lane); const to = l.joins.get(n)?.[lane] || []; let best = -1; for (const j of to) if (!(quit && n.road.ring !== undefined && !net.lanesFor(quit).get(n)?.[j]) && (best < 0 || way.cost[n.base + j] < way.cost[n.base + best])) best = j; l = n; lane = best; }
       if (!l || lane < 0 || l.road.ring !== undefined) continue;
       const lanes = l.every.filter(i => way.cost[l.base + i] < way.cost[l.base + lane] + 4), i = lanes[Math.floor(r() * lanes.length)], q = l.lanes[i];
       if (!this._room(l, i, c)) continue;
@@ -1374,7 +1385,7 @@ class Sim {
   // The link after l for this vehicle: null at the end of its trip, undefined when there is no way on.
   _hop(c, l, lane, quit = c.quit) {
     if (c.line) { const i = c.line.links.indexOf(l, c.leg); return i < 0 ? undefined : i === c.line.links.length - 1 ? null : c.line.links[i + 1]; }
-    const r = this._way(c), out = quit && l.road.ring !== undefined && this.net.leave(r, l, lane); if (out) return out;
+    const r = this._way(c), out = quit && l.road.ring !== undefined && this.net.leave(quit, l); if (out) return out;
     const n = lane === undefined ? undefined : r.next[l.base + lane];
     return n === undefined ? this.net.nextLink(r, l) : n;        // in a lane that leads elsewhere, drivers squeeze across
   }
@@ -1386,8 +1397,11 @@ class Sim {
       const next = this._hop(c, l), good = next && l.lanesTo.get(next), street = l.road.ring === undefined && this._exit(c, l, true);
       return can.find(i => (!good || good.includes(i)) && (!street || this._suits(l, i, c, street))) ?? can.find(i => !good || good.includes(i)) ?? can[0];
     }
-    if (from && from.road.ring !== undefined && c.quit && l.quits) { const good = can.filter(i => l.quits[i]); if (good.length) can = good; }
-    const cost = this._way(c).cost; let low = Infinity;
+    const way = this._way(c), cost = way.cost, quit = l.road.ring !== undefined && from && (from.road.ring !== undefined ? c.quit : this.net.exitOf(way, from, lane));
+    if (quit) { const good = can.filter(i => this.net.lanesFor(quit).get(l)?.[i]); if (good.length) can = good; }
+    // who has an exit to take keeps to one lane all the way round: the kerb lane stays at the kerb, the lane at the middle goes to the inside
+    if (quit && (from.road.ring !== undefined || from.n > 1)) { const own = from.road.ring !== undefined ? lane : Math.round(lane * (l.n - 1) / (from.n - 1)); if (can.includes(own)) return own; }
+    let low = Infinity;
     for (const i of can) low = Math.min(low, cost[l.base + i]);
     let lanes = low < Infinity ? can.filter(i => cost[l.base + i] < low + 4) : can;
     if (l.bus && !isBus(c.type) && lanes.length > 1) lanes = lanes.filter(i => i);
@@ -1395,12 +1409,10 @@ class Sim {
     for (const i of lanes) if (l.lanes[i].used < l.lanes[best].used) best = i;
     return best;
   }
-  // Buses follow their line, so they stay out of a first exit lane that is not going their way.
+  // Buses follow their line, so they stay out of a lane into a roundabout that is not for their exit.
   _suits(l, i, c, street) {
     if (this.net.nodes[l.to].widen) { const n = this._hop(c, l); return !n || (l.joins.get(n)?.[i] || []).some(j => this._suits(n, j, c, street)); }
-    if (!l.first?.[i]) return true;
-    let o = l.out[0]; for (let k = 0; o && k < 12 && !this.net.exits(o).length; k++) o = o.out[0];
-    return !!o && this.net.exits(o).includes(street);
+    return !l.goes?.[i] || l.goes[i].includes(street);
   }
   // Does c fit in the lane? An empty lane always takes one vehicle, however short it is.
   _room(l, i, c) { const k = l.lanes[i]; return k.used <= .01 || k.used + c.length + GAP <= k.len; }
@@ -1408,7 +1420,7 @@ class Sim {
   _enter(c, l, at) {
     c.next = this._hop(c, l);
     if (c.next === undefined) return false;
-    c.lane = at && !this.net.anyFirst ? 0 : this._best(c, l);      // pull out into the kerb lane, unless that may be a lane for the wrong exit
+    c.lane = at && !this.net.anyExits ? 0 : this._best(c, l);      // pull out into the kerb lane, unless that may be a lane for the wrong exit
     c.next = this._hop(c, l, c.lane);
     const k = l.lanes[c.lane], list = k.cars;
     if (!this._room(l, c.lane, c)) return false;
@@ -1494,7 +1506,7 @@ class Sim {
     c.prev = l; c.prevLane = i; c.turn = c.granted; c.granted = null;
     c.pos -= lane.len + c.turn.length;
     c.link = c.next; c.lane = c.nextLane; c.link.lanes[c.lane].cars.push(c);
-    c.quit = !c.line && c.link.road.ring !== undefined && (l.road.ring !== undefined ? c.quit : !!l.first?.[i]);
+    c.quit = !c.line && c.link.road.ring !== undefined && (l.road.ring !== undefined ? c.quit : l.goes && this.net.exitOf(this._way(c), l, i)) || null;
     c.entered = this.now; c.wait = 0; c.halted = false;
     if (c.line) { c.leg++; this._skipStops(c); }
     this._chooseNext(c);
@@ -1537,8 +1549,8 @@ class Sim {
   // Where a vehicle on a roundabout, or about to enter it, is going to leave it.
   _exit(c, l, past) {                                            // past: only the first street after a roundabout counts
     if (c.line) { let i = c.line.links.indexOf(l, c.leg); if (past) while (i >= 0 && i < c.line.links.length && c.line.links[i].road.ring === undefined) i++; for (; i >= 0 && i < c.line.links.length; i++) if (c.line.links[i].road.ring === undefined) return c.line.links[i]; return null; }
-    const way = this._way(c), quit = c.link.road.ring !== undefined ? c.quit : c.link.first?.[c.lane];
-    for (let k = 0; l && k < 12; k++) { if (l.road.ring === undefined) return l; l = quit && this.net.leave(way, l) || this.net.nextLink(way, l); }
+    const way = this._way(c), quit = c.link.road.ring !== undefined ? c.quit : this.net.exitOf(way, c.link, c.lane);
+    for (let k = 0; l && k < 12; k++) { if (l.road.ring === undefined) return l; l = quit && this.net.leave(quit, l) || this.net.nextLink(way, l); }
     return null;
   }
   // Nobody may enter who could end up standing on the roundabout: the street they leave by needs room for them
@@ -1574,7 +1586,8 @@ class Sim {
   // After a long wait, take another way that also leads there and has room.
   _otherWay(c, l) {
     const cost = this._way(c).cost;
-    for (const o of l.out) if (o !== c.next && (!o.only || isBus(c.type)) && l.joins.get(o)[c.lane].length && !(c.quit && o.road.ring !== undefined)) {
+    if (c.quit) return;                                          // its lane was only for that exit
+    for (const o of l.out) if (o !== c.next && (!o.only || isBus(c.type)) && l.joins.get(o)[c.lane].length) {
       const j = this._best(c, o, l, c.lane);
       if (cost[o.base + j] < Infinity && this._room(o, j, c)) { c.next = o; return; }
     }
@@ -1639,7 +1652,7 @@ class Sim {
     this._read(net); this.count = 0;
     for (const c of cars) {
       const l = moved(c.link, Math.max(c.pos, 0)), p = c.prev && end(c.prev);
-      c.granted = null; c.wait = 0; c.halted = false; c.door = 0;
+      c.granted = null; c.wait = 0; c.halted = false; c.door = 0; if (c.quit) c.quit = net.byKey.get(c.quit.key) || null;
       if (l && !same(c.link)) { c.pos += c.link.abs - l.abs; c.lane = slide(c.lane, c.link, l); }
       if (p) c.prevLane = slide(c.prevLane, c.prev, p);
       if (!l || c.lane >= l.n) continue;

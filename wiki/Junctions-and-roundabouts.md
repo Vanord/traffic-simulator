@@ -32,8 +32,14 @@ With **Give way**, the larger street normally has priority. To change that, choo
 
 Vehicles only enter when the street they want to leave by has room for them, so that they don't block the circle.
 
-### A lane for the first exit only
+### Choose the exits for each lane
 
-Under **Approaches**, each grey box is one lane going in, as the driver sees it. Press the arrow to keep that lane for the **first exit only**. Press the circle to open it to every exit again.
+On a turbo roundabout every lane leads to certain exits, so drivers choose their lane before they enter and keep to it.
+
+- **On the map:** click the coloured dot of a lane that enters, then the white rings of the exits it may use. The lines show the way round. Click an exit again to take it away.
+- **In the panel:** under **Approaches**, each grey box is one lane going in, as the driver sees it. Press the letters of the exits it may use, or the circle for every exit.
+- **Share the exits like a turbo roundabout** does it for all streets with two or more lanes. The lane at the kerb gets the first exits, the lane at the middle the later ones.
+
+This works best with two lanes inside. Vehicles stay in their lane until just before their exit.
 
 [[Lanes]] explains how to draw which lane leads where.

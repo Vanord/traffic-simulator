@@ -93,9 +93,13 @@ A traffic simulator that runs in the browser.
 - Zones under 1.5 km keep their buildings, larger ones show land use.
 - Measured on 8 zones of Warsaw (2,830 junctions, 2,850 vehicles): building takes about a minute, a street edit about 2 seconds, and the simulation runs about 40 times faster than real time.
 
-## Lanes for the first exit only
+## Exits for each lane into a roundabout
 
-- `plan.roads[id].first = {dir: [lanes]}` marks lanes into a roundabout. In the route search (`Network._lanes`, `back`) such a lane leads straight to the first street where one can leave, so only traffic going there picks it. `c.quit` keeps a vehicle to it while it is on the roundabout. City buses follow their line and avoid the lane when it does not suit them.
+- `plan.roads[id].exits = {dir: {lane: [roads]}}` keeps a lane into a roundabout for some exits, named by their street, as on a turbo roundabout. Lanes that are not listed may use every exit. `first = {dir: [lanes]}` is the older form for the first exit only. Plans and links with it still work, and the page turns it into `exits` when somebody changes the lanes there.
+- `Network._exits` fills `link.goes[lane]` with the links of those exits. In the route search (`Network._lanes`, `back`) such a lane leads straight to each of its exits, so only traffic going there picks it. `route().exit` says which one to take, and `c.quit` keeps a vehicle to it while it is on the roundabout. `lanesFor(x)` tells which lanes inside lead to exit x.
+- Vehicles with an exit to take stay in one lane inside and move to the kerb only to leave (`Sim._best`). City buses follow their line and avoid a lane that does not suit them.
+- "Share the exits like a turbo roundabout" is `Network.shareExits`. On the map, a lane that enters can be sent to an exit (`leads`, `flipExit`, `roundWay` in `app.js`).
+- `node tests/exits.js data/london.json` makes turbo roundabouts and checks that nobody takes a wrong exit. `tests/first-exit.js` does the same for the older form.
 - `across()` in `app.js` warns when another street runs over the circle of a roundabout without joining it.
 - A file that is broken, incomplete or for another place is named in the panel (`T.faulty`, `say` in `takeZones`). A zone file added on the import page joins the open map when it is next to it (`zoneOf`).
 

@@ -9,6 +9,8 @@ Finished changes that are not on the website yet.
 - Setting up lights is easier: every button in a step shows the street it leads to, and its arrow points the same way as on the map. Point at a button to see that way on the map. ([#20](https://github.com/Vanord/traffic-simulator/pull/20))
 - At junctions where a street bends, every way on now has a light of its own. Before, two ways to the same side shared one button. Your saved lights keep working. ([#20](https://github.com/Vanord/traffic-simulator/pull/20))
 - The arrows for lanes show the letters of the streets they lead to. ([#20](https://github.com/Vanord/traffic-simulator/pull/20))
+- **Choose the exits for each lane into a roundabout**, as on a turbo roundabout. Click the dot of a lane and then its exits, or let the page share them between the lanes. Lanes that you kept for the first exit stay as they are. ([#21](https://github.com/Vanord/traffic-simulator/pull/21))
+- The **+** and **−** buttons that add or remove a lane before a junction now work on every street. On some they did nothing useful. ([#21](https://github.com/Vanord/traffic-simulator/pull/21))
 
 ## 1.1 (1 January 2027)
 
