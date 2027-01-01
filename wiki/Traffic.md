@@ -22,6 +22,19 @@ Drag the blue corners later to change the shape.
 
 To try something that isn't there yet, choose a kind in the menu on the map, before or after drawing, or under **What is here** in the panel: a housing estate, offices or a factory, a school, shops or a supermarket, fast food, a restaurant or café, a pub or bar, or a hospital. The area then gets the typical traffic of such a place, at its size and at this time of day, in place of what the map shows there. You can also make [a kind of your own](Time-of-day#your-own-kinds-of-place), such as a stadium.
 
+## Car parks
+
+![A car park with 40 places for a train station](images/car-park.jpg)
+
+Choose **Car park** as the kind of an area. Then set:
+
+- **Type of car park:** general, hospital, shops, airport or train station. It decides what the trips are for and when they happen.
+- **Parking places:** for example 40. More places bring more traffic. The label on the map shows how many are taken.
+
+When all places are taken, drivers go on to the nearest car park of the same type, or a general one, within 800 m. If there is none, they leave the map.
+
+Imported maps show the car parks of OpenStreetMap with a **P** and a picture of their type. The type is worked out from the map, and so is the number of places when nobody has entered it there. Click the sign and press **Use this car park** to give it traffic and to change both. A map that you imported earlier needs **Import this map again** first. The built-in cities don't show car parks, but you can draw them there.
+
 ## Traffic at the edge of the map
 
 Main roads bring traffic in from outside the map. To change it, choose a road under **Traffic at the edge of the map** in the **City** tab, or click a street that leaves the map. Set **Vehicles coming in** and **Vehicles leaving** separately, from nothing to ten times the usual amount.
