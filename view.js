@@ -237,10 +237,10 @@ class View {
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
       const size = T.clamp(z * 4.2, 13, 17); g.font = `600 ${size}px Overpass, Arial, sans-serif`; g.lineWidth = 4;
       for (const n of this.names) {
-        if (n.w === undefined || n.size !== size) { n.w = g.measureText(n.name).width; n.size = size; }
+        if (n.w === undefined || n.size !== size) { n.w = g.measureText(T.named(n.name)).width; n.size = size; }
         const p = this.screen(n.p);
         if (n.w > n.L * z - 6 || p[0] < -90 || p[1] < -90 || p[0] > this.w + 90 || p[1] > this.h + 90) continue;
-        g.save(); g.translate(p[0], p[1]); g.rotate(n.t); g.strokeStyle = this.dark ? '#14181c' : '#3b414b'; g.strokeText(n.name, 0, 1); g.fillStyle = '#fff'; g.fillText(n.name, 0, 1); g.restore();
+        g.save(); g.translate(p[0], p[1]); g.rotate(n.t); g.strokeStyle = this.dark ? '#14181c' : '#3b414b'; const text = T.named(n.name); g.strokeText(text, 0, 1); g.fillStyle = '#fff'; g.fillText(text, 0, 1); g.restore();
       }
     }
   }
@@ -361,7 +361,7 @@ class View {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.textAlign = 'center'; g.textBaseline = 'middle';
     const plate = (p, text, fill) => { g.font = '800 14px Overpass, Arial'; const w = Math.max(26, g.measureText(text).width + 14); g.fillStyle = fill; g.beginPath(); g.roundRect(p[0] - w / 2, p[1] - 13, w, 26, 13); g.fill(); g.fillStyle = '#fff'; g.fillText(text, p[0], p[1] + 1); };
     const out = new Map(); for (const w of sim.waiting) if (net.nodes[w.link.from].gate) out.set(w.link, (out.get(w.link) || 0) + 1);
-    for (const [l, n] of out) if (n > (this.city ? 25 : 3)) { const p = this.screen(l.lanes[0].pts[0]); plate([T.clamp(p[0], 40, this.w - 40), T.clamp(p[1], 16, this.h - 16)], n + ' waiting', '#c8201a'); }
+    for (const [l, n] of out) if (n > (this.city ? 25 : 3)) { const p = this.screen(l.lanes[0].pts[0]); plate([T.clamp(p[0], 40, this.w - 40), T.clamp(p[1], 16, this.h - 16)], T.tr('{0} waiting', n), '#c8201a'); }
     // inside: keep the whole label in view while its place is
     const put = []; for (const t of extra.tags || []) { let p; for (const q of t.at) { p = this.screen(q); if (!put.some(o => T.dist(o, p) < 28)) break; } if (t.inside && p[0] > 0 && p[0] < this.w) { const h = t.text.length * 4 + 14; p = [T.clamp(p[0], h, this.w - h), p[1]]; } put.push(p); plate(p, t.text, '#00539f'); }
   }
@@ -373,7 +373,7 @@ class View {
       const p = this.screen([(v[0] + v[2]) / 2, (v[1] + v[3]) / 2]), on = over && over.i === q.i && over.j === q.j, text = w > 110 && h > 84, y = p[1] - (text ? 20 : 0);
       g.beginPath(); g.arc(p[0], y, on ? 19 : 16, 0, 7); g.fillStyle = on ? '#003a70' : '#00539f'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
       g.beginPath(); g.moveTo(p[0] - 7, y); g.lineTo(p[0] + 7, y); g.moveTo(p[0], y - 7); g.lineTo(p[0], y + 7); g.lineWidth = 3; g.stroke();
-      if (text) { g.font = '700 14px Overpass, Arial, sans-serif'; g.fillStyle = this.dark ? '#f1f3f4' : '#14181c'; g.fillText('Import', p[0], y + 32); g.fillText('surrounding zone', p[0], y + 49); }
+      if (text) { g.font = '700 14px Overpass, Arial, sans-serif'; g.fillStyle = this.dark ? '#f1f3f4' : '#14181c'; g.fillText(T.tr('Import'), p[0], y + 32); g.fillText(T.tr('surrounding zone'), p[0], y + 49); }
     }
     this.apply(g);
   }
