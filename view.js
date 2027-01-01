@@ -288,6 +288,7 @@ class View {
     const g = this.l, z = this.cam.z, net = this.net;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.cv[1].width, this.cv[1].height); this.apply(g);
     g.lineCap = 'butt'; g.lineJoin = 'round';
+    if (extra.place) this.place(g, extra.place);
     if (extra.delta) {
       for (const x of this.roads) { const d = extra.delta[x.r.root] || 0; if (Math.abs(d) < .3) continue; g.strokeStyle = d > 0 ? '#e0261d' : '#1677e0'; g.globalAlpha = T.clamp(.35 + Math.abs(d) / 6, 0, .9); g.lineWidth = Math.max(x.w, 3 / z); g.stroke(x.path); }
       g.globalAlpha = 1;
@@ -444,6 +445,19 @@ class View {
     for (const t of J.to) { if (J.active && (t.b.road === J.active.l.road || t.b.from !== J.active.l.to)) continue; dot(t.p, J.over === t ? 1.35 : J.active ? 1.1 : .75, J.over === t ? '#fff' : '#14181c', '#fff'); }
     for (const f of J.from) { g.globalAlpha = J.active && J.active !== f ? .4 : 1; dot(f.p, J.active === f || J.hover === f ? 1.35 : 1, f.color, '#fff'); }
     g.globalAlpha = 1;
+  }
+  // A green line round a whole street or a junction (one of the places from changes() in app.js). It is drawn under the traffic. Seen from
+  // far away it keeps a size one can find.
+  place(g, P) {
+    const px = 1 / this.cam.z, [x0, y0, x1, y1] = P.box; let q = new Path2D(), wide = 0;
+    if (P.roads) for (const i of P.roads) { const r = this.level.roads[i]; add(q, r.pts); wide = Math.max(wide, (r.lanes[0] + r.lanes[1]) * W, ...this.roads.filter(x => x.r.id === i).map(x => x.w)); }
+    else { const s = Math.max(x1 - x0, 36 * px); q.roundRect((x0 + x1 - s) / 2, (y0 + y1 - s) / 2, s, s, s / 5); }
+    wide = P.roads ? Math.max(wide + 3, 10 * px) : 0;
+    g.save(); g.lineCap = g.lineJoin = 'round';
+    for (const [more, col] of [[12, '#fff'], [9, '#1e9e4a']]) { g.strokeStyle = col; g.lineWidth = wide + more * px; g.stroke(q); }
+    // For a street, the inside of the thick line is taken out again, and a light green put there. That leaves the outline.
+    if (wide) { g.globalCompositeOperation = 'destination-out'; g.lineWidth = wide; g.stroke(q); g.globalCompositeOperation = 'source-over'; g.strokeStyle = '#1e9e4a59'; g.stroke(q); } else { g.fillStyle = '#1e9e4a40'; g.fill(q); }
+    g.restore();
   }
   // What the pointer is over, what is chosen, and streets the plan closes.
   marks(g, extra) {
