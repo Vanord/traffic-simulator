@@ -178,7 +178,7 @@ A traffic simulator that runs in the browser.
 - A drawn road makes a junction with every street on its own `level` that it crosses. Its ends join a street on any level; where streets lie over each other, the one on its own level comes first, then the one closest to the ground. Drawn roads from older plans have no `level` but maybe `over: true`. They keep their old meaning: with `over` on level 1 and joining only at the ends, without it on the ground and joining only streets there.
 - Any other street gets an entry `{id, type: 'level', level, pts: [start, between, end], of}` in `plan.built`, which finds its stretch like a deleted street does. Its pieces have `road.lifted`. It is refused when the street would then run into another one on the same level. `setLevel` in `app.js` decides which of the two ways is used.
 - One level is 6 m (`LEVEL`): 5.3 m of free height under a new bridge (British standard CD 127) plus the deck. `slopeOf` works out how steep a street gets, also to clear the streets that it crosses. Above 8% (`STEEP`, the limit in CD 109) the page warns but does not refuse. Only streets that people drew or moved are checked, because the land itself is not flat. Slopes don't change how fast vehicles drive.
-- `view.js` draws level by level, writes the number on bridges and tunnels (`badges`), and makes vehicles faint where they are under a bridge (`covers`).
+- `view.js` draws level by level, writes the number on bridges and tunnels (`levelBadges`), and makes vehicles faint where they are under a bridge (`covers`).
 - Check: `node tests/levels.js data/london.json`.
 
 ## Streets in one piece, and splits

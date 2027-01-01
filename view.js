@@ -94,11 +94,11 @@ class View {
   }
   covered(p, list) { return list.some(o => o.ends.every(e => T.dist(e, p) > 20) && T.project(p, o.line).d < o.half); }
   // The number of the level on every bridge and tunnel, such as +1 or −2.
-  badges(g) {
-    const z = this.cam.z; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${11 / z}px Overpass, Arial`;
+  levelBadges(g) {
+    const z = this.cam.z, put = []; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${11 / z}px Overpass, Arial`;
     for (const {r} of this.roads) if (r.level && r.ring === undefined && this.sees(r.box)) {
       const c = T.lengths(r.mid), L = c[c.length - 1]; if (L * z < 40) continue;
-      const p = T.sample(r.mid, c, L * (L * z < 150 ? .5 : .2)), w = 22 / z, h = 15 / z; g.fillStyle = r.level > 0 ? '#00539f' : '#4b3a78'; g.beginPath(); g.roundRect(p[0] - w / 2, p[1] - h / 2, w, h, 4 / z); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1 / z; g.stroke();
+      const p = T.sample(r.mid, c, L * (L * z < 150 ? .5 : .2)), w = 22 / z, h = 15 / z; if (put.some(q => T.dist(q, p) < w * 1.1)) continue; put.push(p); g.fillStyle = r.level > 0 ? '#00539f' : '#4b3a78'; g.beginPath(); g.roundRect(p[0] - w / 2, p[1] - h / 2, w, h, 4 / z); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1 / z; g.stroke();
       g.fillStyle = '#fff'; g.fillText(T.signed(r.level), p[0], p[1] + .5 / z);
     }
   }
@@ -232,7 +232,7 @@ class View {
       if (z > .9) this.markings(g, K, lv);
     }
     if (z > 2 && this.level.targets) for (const [k, x, y] of this.level.targets) if (x > this.rect[0] && x < this.rect[2] && y > this.rect[1] && y < this.rect[3]) { g.beginPath(); g.arc(x, y, Math.max(1.1, 3.2 / z), 0, 7); g.fillStyle = T.WHY[k].color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = Math.max(.25, 1 / z); g.stroke(); }
-    if (z > 1.1) this.badges(g);
+    if (z > 1.1) this.levelBadges(g);
     if (!this.city) for (const n of this.level.ends || []) this.deadEnd(g, n, K);
     if (!this.city) for (const n of this.level.parks || []) this.carPark(g, n, K);
     if (z > .9) for (const b of this.bumps) if (b.level >= 0) this.bump(g, b, '#2b2f38', '#f2b705');
