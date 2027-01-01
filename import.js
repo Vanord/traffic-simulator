@@ -597,6 +597,7 @@ function carryPlan(old, fresh, plan) {
   const all = put({...out, nodes: {}, roads: {}}, found); let kept = found.length;
   if (!T.check(fresh, all, base)) Object.assign(out, all);       // usually everything still fits together
   else { kept = 0; for (const x of found) { const p = put({...out, nodes: {...out.nodes}, roads: {...out.roads}}, [x]); if (!T.check(fresh, p, base)) { Object.assign(out, p); kept++; } } }
+  for (const k of ['days', 'kinds']) if (plan[k]) out[k] = JSON.parse(JSON.stringify(plan[k]));
   if (plan.areas) out.areas = plan.areas.map(a => ({...a, pts: a.pts.map(p => mv(p).map(Math.round))}));
   return {plan: out, kept: kept + built.length, all: items.length + (plan.built || []).length};
 }

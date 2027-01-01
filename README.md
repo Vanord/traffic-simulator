@@ -14,6 +14,7 @@ Try out fixes for real traffic jams, in your browser. City traffic lab simulates
 - Draw new roads, straight or curved: one-way and two-way streets, dual carriageways and highways, with a car park at the end if you like.
 - See the signs on the map, and put up speed limits, lorry bans, give way and stop signs by clicking a street.
 - Draw an area, mark it as a school, shops and so on, and raise or lower its traffic.
+- Run a whole day, hour by hour: a weekday with schools open or closed, a Saturday, a Sunday or Christmas shopping. Draw your own day and your own kinds of place, and see when it jams.
 - Click a vehicle to see where it is going and why.
 - Import any place from OpenStreetMap, from 600 m to 10 km across, and grow it zone by zone. Imported maps are saved only in your own browser.
 

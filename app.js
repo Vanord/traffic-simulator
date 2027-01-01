@@ -10,8 +10,9 @@ const HOME = window.LAB_HOME ?? /\.github\.io$/.test(location.hostname);      //
 // A file of this site as text. The one-file copy made by tools/pack_home.py carries its files inside the page.
 const own = async f => { const e = document.getElementById('own:' + f); if (e) return e.textContent; const r = await fetch(f); if (!r.ok) throw new Error('map file ' + r.status); return r.text(); };
 const view = new View(stage, $('ground'), $('live'));
-const opt = {city: 'london', time: 'morning', volume: 1, accidents: 'off', speed: 4, ...store.get('ctl-options')};
-if (!T.TIMES[opt.time]) opt.time = 'morning';
+const opt = {city: 'london', time: 'morning', volume: 1, accidents: 'off', speed: 4, pace: 5, ...store.get('ctl-options')};
+if (![5, 10, 15].includes(opt.pace)) opt.pace = 5;
+if (!T.TIMES[opt.time] && !/^day:\w+$/.test(opt.time)) opt.time = 'morning';
 // map: the map as it is saved. level: the same with the roads of the plan drawn into it, see extend() in sim.js. base: its network as it is today. plan: the person's changes (see Network in sim.js). net: the network with the plan.
 // sel: what is chosen, one of {node}, {road}, {car} or {area}. screen: which panel shows when nothing is chosen.
 let map, level, base, plan = blank(), net, sim, undo = [], redo = [], sel = null, hover = null, screen = 'home', running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -21,7 +22,7 @@ let draft = null, joins = null, grip = null, armed = null, fly = null, pull = nu
 // result: the last test. tried: the last "Try every type". busy: a long job, which blocks edits. load: number of the latest open().
 let result = null, tried = null, busy = null, load = 0;
 const cities = {}, SIZES = [[12, 'Small, 24 m'], [16, 'Medium, 32 m'], [22, 'Large, 44 m'], [30, 'Very large, 60 m']];
-const settings = () => ({time: opt.time, volume: opt.volume, accidents: opt.accidents, areas: plan.areas || NONE}), NONE = [];
+const settings = () => ({time: T.TIMES[opt.time] ? opt.time : 'midday', volume: opt.volume, accidents: opt.accidents, areas: plan.areas || NONE, day: dayNow(), kinds: plan.kinds || null, from: sim ? sim.demand.clock / 3600 : 6, pace: 60 / opt.pace}), NONE = [];
 let pave = null, brush = null, sub = null;                         // a road being drawn, a sign to put up, the open part of the menu on the map
 let overZone = null, pen = null, knob = null;                     // an area being drawn, a corner being moved
 // Steps of the sliders for an area.
@@ -64,6 +65,7 @@ function tidy(p) {
   if (p.built && !p.built.length) delete p.built;
   const lv = T.extend(map, p);
   if (p.areas && !p.areas.length) delete p.areas;
+  for (const k of ['days', 'kinds']) if (p[k] && !Object.keys(p[k]).length) delete p[k];
   for (const k of ['nodes', 'roads']) for (const i in p[k]) {
     const e = p[k][i]; if (!lv[k][i]) { if (!lv.wrong) delete p[k][i]; continue; }
     if (e.joins) for (const d in e.joins) { for (const l in e.joins[d]) if (!e.joins[d][l]?.length) delete e.joins[d][l]; if (!Object.keys(e.joins[d]).length) delete e.joins[d]; }
@@ -90,7 +92,7 @@ function use(p) {
   plan = p; if (!sim || streets) net = new T.Network(level, plan); if (sim) { if (streets) sim.adopt(net); Object.assign(sim.demand.settings, settings()); }
   knob = null; if (sel?.area !== undefined && !plan.areas?.[sel.area]) sel = null;
   view.closed = new Set(Object.keys(p.roads).filter(i => p.roads[i].lanes && !p.roads[i].lanes[0] && !p.roads[i].lanes[1]).map(Number));
-  view.setNet(net); store.set('ctl-plan-' + opt.city, plan); result = null; tried = null;
+  view.setNet(net); store.set('ctl-plan-' + opt.city, plan); result = null; tried = null; peaks = null;
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; render();
 }
 const node = (p, n) => p.nodes[n] || (p.nodes[n] = {}), road = (p, i) => p.roads[i] || (p.roads[i] = {});
@@ -145,6 +147,164 @@ function changes() {
 }
 const lanes = n => n + (n === 1 ? ' lane' : ' lanes');
 
+// ---- a whole day, hour by hour ----
+// opt.time is one of T.TIMES, or 'day:' and the key of a day. Ready-made days are in T.DAYS, the person's own in plan.days[key] = {name, hours}.
+// plan.kinds[key] = {name, peak, stay, hours} are kinds of place the person made; areas use them through their kind.
+// dayRow: the kind whose hours are open in the day panel. paint: hours being drawn. peaks: the last "Show when it jams". shownHour: the hour the panel was written for.
+let dayRow = null, paint = null, peaks = null, shownHour = -1, clockHeld = false;
+const allDays = () => ({...T.DAYS, ...plan.days}), dayKey = () => { const k = opt.time.startsWith('day:') ? opt.time.slice(4) : null; return k && (Object.hasOwn(allDays(), k) ? k : 'weekday'); };
+const dayNow = () => { const k = dayKey(); return k && allDays()[k]; }, hourNow = () => sim ? sim.demand.hour : 6;
+const two = n => String(n).padStart(2, '0'), span = h => `${two(h)}:00 to ${two(h + 1)}:00`, clock = s => `${two(Math.floor(s / 3600) % 24)}:${two(Math.floor(s / 60) % 60)}`;
+// The chosen time in words, for the texts about estimates and results.
+const whenText = () => dayNow() ? `${span(hourNow())} on the day “${esc(dayNow().name)}”` : T.TIMES[opt.time].label.toLowerCase();
+// TESTED: minutes of traffic for each hour of the day when a whole day is tested. Small maps are quick enough for more.
+const TESTED = () => level.big ? 5 : 15;
+// What a worker needs to run a test: the whole day from 3:00, when the streets are empty, or the present hour standing still.
+const testSettings = whole => dayNow() && whole ? {settings: {...settings(), from: 3, pace: 60 / TESTED()}, minutes: 0} : {settings: settings(), minutes: level.big ? 10 : 20};
+const ROWS = {work: 'Offices and factories', school: 'Schools', shop: 'Shops', fast: 'Fast food', eat: 'Restaurants and cafés', pub: 'Pubs and bars', hospital: 'Hospitals and doctors', pass: 'Traffic passing through'};
+// PEAKS and STAYS: what can be chosen for a kind of one's own.
+const PEAKS = [10, 20, 50, 100, 150, 200, 300, 400, 600, 800, 1000], STAYS = [[0, 'Right away, like a school run'], [1, 'After 1 hour'], [2, 'After 2 hours'], [3, 'After 3 hours'], [4, 'After 4 hours'], [8, 'After 8 hours']];
+const newKey = (o, base) => { let n = 1; while (o && Object.hasOwn(o, base + n)) n++; return base + n; };
+// The hours of one row on a day. A kind of one's own has usual hours, which a day may replace.
+const hoursOf = (day, k) => day.hours[k] || plan.kinds?.[k]?.hours || T.WEEKDAY[k];
+
+// 24 small bars. series: lists of 24 numbers, the first one grey when there are two. now: the hour to mark.
+function hourChart(series, {now = -1, max = 0, height = 44, label = '', unit = v => Math.round(v), jump = false} = {}) {
+  const m = max || Math.max(1e-6, ...series.flat());
+  return `<div class="hours${series.length > 1 ? ' two' : ''}" style="height:${height}px" ${jump ? '' : `role="img" aria-label="${esc(label)}"`}>${series[0].map((_, h) => `<${jump ? `button data-do="jump" data-v="${h}" aria-label="Go to ${two(h)}:00, ${esc(unit(series.at(-1)[h]))}"` : 'span'} ${h === now ? 'class="now"' : ''} title="${span(h)}: ${esc(series.map(s => unit(s[h])).join(' today, ') + (series.length > 1 ? ' with your plan' : ''))}">${series.map(s => `<i style="height:${Math.min(100, s[h] / m * 100)}%"></i>`).join('')}</${jump ? 'button' : 'span'}>`).join('')}</div><div class="scale" aria-hidden="true">${[0, 6, 12, 18, 24].map(h => `<span>${two(h)}:00</span>`).join('')}</div>`;
+}
+const DAYPICK = () => { const o = (L, g) => `<optgroup label="${g}">${L.map(([k, l]) => `<option value="${k}" ${k === (dayKey() ? 'day:' + dayKey() : opt.time) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`, of = D => Object.entries(D || {}).map(([k, d]) => ['day:' + k, d.name]);
+  return `<select id="time">${o(Object.entries(T.TIMES).map(([k, v]) => [k, v.label]), 'One time, which stays')}${o(of(T.DAYS), 'A whole day')}${plan.days ? o(of(plan.days), 'My days') : ''}</select>`; };
+function timeHtml() {
+  const day = dayNow(); let h = `<h3>Time of day</h3><div class="row"><label for="time">Simulate</label>${DAYPICK()}</div>`;
+  if (!day) return h + '<p class="soft">Choose a whole day to watch the traffic change from hour to hour: a weekday with a school run, a Saturday, Christmas shopping, or a day you make yourself.</p>';
+  const busy = T.busyBy(day), at = sim.demand.clock;
+  h += `<div class="row"><label for="clock">Clock</label><b id="clockNow">${clock(at)}</b></div>${hourChart([busy], {now: hourNow(), label: 'Amount of traffic by hour'})}
+  <input type="range" id="clock" min="0" max="23.75" step="0.25" value="${Math.floor(at / 900) / 4}" aria-valuetext="${clock(at)}"><p class="soft">The bars show how much traffic there is. Drag the slider to go to another hour. After midnight the same day starts again.</p>
+  <div class="row"><label for="pace">One hour takes</label>${pickOne('pace', [[5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes']], opt.pace)}</div><p class="soft"><span id="watch">${watchText()}</span> When an hour is shorter, queues have less time to grow.</p>
+  <button class="full" data-do="day" style="margin-bottom:8px">See or change this day</button><button class="full" data-do="peaks">Show when it jams</button>`;
+  if (peaks) h += `<p style="margin:12px 0 6px"><b>Most vehicles are held up from ${span(peaks.top)}.</b> Click an hour to go there.</p>${hourChart([peaks.held], {now: hourNow(), jump: true, unit: v => Math.round(v) + ' held up'})}`;
+  return h;
+}
+const watchText = () => { const m = Math.round(24 * opt.pace / opt.speed); return `At ${opt.speed}× speed the whole day lasts ${m < 90 ? `about ${m} minutes` : `about ${Math.round(m / 60)} hours`}.`; };
+// The panel for one day. Ready-made days can only be looked at; a copy of them can be changed.
+function dayHtml() {
+  const key = dayKey() || 'weekday', day = allDays()[key], mine = !!plan.days?.[key], own = Object.entries(plan.kinds || {});
+  const row = ([k, name]) => {
+    const H = paint?.key === k ? paint.hours : hoursOf(day, k), open = dayRow === k;
+    return `<li><button class="jam" data-do="dayrow" data-v="${k}" aria-expanded="${open}"><b>${esc(name)}</b>${open ? '' : hourChart([H], {max: 200, height: 34, label: 'By hour'})}</button>${open ? rowHtml(k, H, mine || !T.WEEKDAY[k], mine) : ''}</li>`;
+  };
+  const others = mine ? daysElsewhere() : [];
+  return `<button class="back" data-do="dayback">Back</button><h2>${esc(day.name)}</h2><p class="soft">How busy each kind of place is in every hour. 100% is its busiest hour on an ordinary weekday. These numbers are estimates.</p>
+  ${mine ? `<label for="dayName" class="soft">Name</label><input class="text" id="dayName" maxlength="40" value="${esc(day.name)}" style="margin-bottom:12px"><p>Click a kind of place, then draw its hours with the mouse or a finger.</p>` : '<p>This is a ready-made day. Make a copy to change its hours.</p><p><button class="main" data-do="copyday">Make a copy I can change</button></p>'}
+  <ul class="list">${Object.entries(ROWS).map(row).join('')}</ul><p class="soft" style="margin-top:10px">Homes have no hours of their own. People leave home for these places and go back afterwards.</p>
+  <h3>My own kinds of place</h3><p class="soft">Make a stadium, a market or anything else with its own hours. Then draw an area on the map and choose it under “What is here”.</p>${own.length ? `<ul class="list" style="margin-bottom:10px">${own.map(([k, v]) => row([k, v.name])).join('')}</ul>` : ''}<button class="full" data-do="addkind">Add a kind of place</button>
+  ${mine ? `<h3>This day</h3>${others.length ? `<div class="row"><label for="bring">Take all hours from</label><select id="bring"><option value="">Choose a day</option>${others.map((o, i) => `<option value="${i}">${esc(o.label)}</option>`).join('')}</select></div>` : ''}<div class="pair"><button data-do="copyday">Make a copy</button><button data-do="delday">Delete this day</button></div>` : ''}`;
+}
+function rowHtml(k, H, can, mine) {
+  const own = plan.kinds?.[k], hour = h => Array.from({length: 24}, (_, i) => [i + h, two(i + h) + ':00']);
+  const used = own ? (plan.areas || []).filter(a => a.kind === k).length : 0;
+  let h = `<div class="sheet"><div class="paint${can ? ' can' : ''}" ${can ? `data-key="${k}"` : ''}><em>200%</em><em style="top:50%">100%</em>${hourChart([H], {max: 200, height: 150, label: 'By hour'})}</div><p class="soft" id="paintNow">${can ? 'Draw across the bars to change them.' : 'The busiest hour is ' + span(H.indexOf(Math.max(...H))) + '.'}</p>`;
+  if (!can) return h + '</div>';
+  h += `<div class="set"><label>From ${pickOne('setA', hour(0), 8)}</label><label>to ${pickOne('setB', hour(1), 9)}</label><label>at ${pickOne('setV', Array.from({length: 21}, (_, i) => [i * 10, i * 10 + '%']), 100)}</label><button data-do="sethours">Set</button></div>
+  <div class="row"><label for="rowFrom">Or use the hours of</label><select id="rowFrom"><option value="">Choose</option><option value="closed">Closed all day</option>${own ? mine && plan.days[dayKey()].hours[k] ? '<option value="usual">Its usual hours</option>' : '' : Object.entries(T.DAYS).map(([d, v]) => `<option value="${d}">${v.name}</option>`).join('')}</select></div>`;
+  if (own) h += `<label for="kindName" class="soft">Name</label><input class="text" id="kindName" maxlength="40" value="${esc(own.name)}" style="margin-bottom:8px"><div class="row"><label for="kindPeak">Vehicles arriving in an hour at 100%</label>${pickOne('kindPeak', [...new Set([...PEAKS, own.peak])].sort((a, b) => a - b).map(v => [v, v]), own.peak)}</div>
+  <div class="row"><label for="kindStay">They leave</label>${pickOne('kindStay', STAYS, own.stay)}</div><p class="soft">${mine ? 'The hours you draw here count on this day only.' : 'The hours you draw here count on every day that has no other hours for it.'} ${used ? `${used} ${used === 1 ? 'area on this map uses' : 'areas on this map use'} it.` : 'No area on this map uses it yet.'}</p><button class="full" data-do="delkind">Delete this kind of place</button>`;
+  return h + '</div>';
+}
+// Days the person made on other maps of this browser, and the ready-made ones, to copy the hours from.
+function daysElsewhere() {
+  const out = Object.entries(T.DAYS).map(([, d]) => ({label: d.name, hours: d.hours}));
+  for (const c of [...FILES, ...Object.keys(mine)]) if (c !== opt.city) for (const d of Object.values(cleanDays(store.get('ctl-plan-' + c) || {}).days || {})) out.push({label: `${d.name} (${mine[c]?.name || $('city').querySelector(`[value="${c}"]`)?.text || c})`, hours: d.hours});
+  return out;
+}
+// Changes the hours of a row: on the person's own day, or the usual hours of a kind of their own.
+const setHours = (k, H) => edit(p => { const d = p.days?.[dayKey()]; if (d) { if (H) d.hours[k] = H; else delete d.hours[k]; } else if (p.kinds?.[k] && H) p.kinds[k].hours = H; });
+function copyDay() {
+  if (Object.keys(plan.days || {}).length >= 12) return toast('A map can have 12 days of your own. Delete one first.');
+  const key = newKey(plan.days, 'day'), d = clone(allDays()[dayKey() || 'weekday']), names = new Set(Object.values(allDays()).map(x => x.name)); let n = 1, name;
+  do { name = ('Copy of ' + d.name.replace(/^Copy of | \d+$/g, '')).slice(0, 36) + (n++ > 1 ? ' ' + n : ''); } while (names.has(name));
+  pickTime('day:' + key, () => edit(p => { (p.days || (p.days = {}))[key] = {name, hours: d.hours}; }));
+}
+// A new kind of place, busy from 9:00 to 17:00 until other hours are drawn. area: the area that becomes one.
+function addKind(area) {
+  if (Object.keys(plan.kinds || {}).length >= 12) { render(); return toast('A map can have 12 kinds of your own. Delete one first.'); }
+  const key = newKey(plan.kinds, 'own'); const names = Object.values(plan.kinds || {}).map(k => k.name); let n = 1; while (names.includes('My place' + (n > 1 ? ' ' + n : ''))) n++;
+  const H = Array.from({length: 24}, (_, h) => h > 8 && h < 17 ? 100 : 0);
+  dayRow = key; edit(p => { (p.kinds || (p.kinds = {}))[key] = {name: 'My place' + (n > 1 ? ' ' + n : ''), peak: 100, stay: 0, hours: H}; if (area !== undefined) setKind(p, area, key); });
+}
+// Marks an area as a kind, and renames it unless the person gave it a name.
+function setKind(p, i, kind) {
+  const a = p.areas[i], auto = ['Area', ...Object.values(T.KINDS).map(k => k.name), ...Object.values(p.kinds || {}).map(k => k.name)].includes(a.name.replace(/ \d+$/, '')) || p.kinds?.[a.kind]?.name === a.name;
+  if (kind) a.kind = kind; else delete a.kind; a.out = a.in = 1; if (auto) callArea(p, i);
+}
+// Names an area after what it is, with a number. The first area of a kind of one's own needs no number.
+function callArea(p, i) {
+  const a = p.areas[i], own = p.kinds?.[a.kind], b = own?.name || T.KINDS[a.kind]?.name || 'Area', taken = x => p.areas.some((y, k) => k !== i && y.name === x);
+  let n = 1; if (own && !taken(b)) { a.name = b; return; } while (taken(b + ' ' + n)) n++; a.name = b + ' ' + n;
+}
+// Another time or day. A whole day starts at 6:00, unless one is running already. change: an edit that goes with it.
+function pickTime(time, change) {
+  const was = dayKey(); opt.time = time; peaks = null; if (!was && dayKey()) sim.demand.clock = 6 * 3600;
+  if (change) change(); saveOpt(); render(); stats();
+}
+// Puts the clock on hour h. On a small map five minutes of traffic run at once, so that the streets look like that hour.
+function jump(h) {
+  const D = sim.demand; D.clock = T.clamp(h, 0, 23.99) * 3600; sim.demand.settings.from = h; clockHeld = false;
+  if (!level.big) { D.hold = true; for (let i = 0; i < 3000; i++) sim.step(); D.hold = false; }
+  render(); stats();
+}
+// Runs the plan through the whole day and keeps how many vehicles are held up in each hour.
+async function findPeaks() {
+  const key = opt.time, R = await simulate([plan], 3, 'Looking for the busiest hours', 'for 3 simulated days', true);
+  if (R && key === opt.time) { const held = R[0][0].hours.map((_, h) => mean(R[0].map(x => x.hours[h].held))); peaks = {held, top: held.indexOf(Math.max(...held))}; }
+  render();
+}
+// The days and kinds of a plan from outside, checked: 24 numbers from 0 to 200 for each row.
+function cleanDays(p) {
+  const o = {}, H = a => Array.isArray(a) && a.length === 24 ? a.map(v => Math.round(T.clamp(+v || 0, 0, 200))) : null, name = (v, d) => String(v || d).slice(0, 40);
+  const some = (x, re) => x && typeof x === 'object' ? Object.entries(x).filter(([k, v]) => re.test(k) && v && typeof v === 'object').slice(0, 12) : [];
+  for (const [k, v] of some(p.kinds, /^own\d{1,4}$/)) (o.kinds || (o.kinds = {}))[k] = {name: name(v.name, 'My place'), peak: Math.round(T.clamp(+v.peak || 0, 0, 2000)), stay: Math.round(T.clamp(+v.stay || 0, 0, 23)), hours: H(v.hours) || T.WEEKDAY.shop.slice()};
+  for (const [k, v] of some(p.days, /^day\d{1,4}$/)) { const hours = {}; for (const r in ROWS) hours[r] = H(v.hours?.[r]) || T.WEEKDAY[r].slice(); for (const r in o.kinds) { const q = H(v.hours?.[r]); if (q) hours[r] = q; } (o.days || (o.days = {}))[k] = {name: name(v.name, 'My day'), hours}; }
+  return o;
+}
+// Drawing the bars: every bar the pointer passes gets its height, in steps of 5%.
+function paintAt(e) {
+  const box = panel.querySelector('.paint .hours'), r = box.getBoundingClientRect(), h = T.clamp(Math.floor((e.clientX - r.left) / r.width * 24), 0, 23), v = Math.round(T.clamp(1 - (e.clientY - r.top) / r.height, 0, 1) * 40) * 5;
+  const a = paint.last ?? h; for (let i = Math.min(a, h); i <= Math.max(a, h); i++) { paint.hours[i] = a === h ? v : Math.round((paint.v + (v - paint.v) * Math.abs(i - a) / Math.abs(h - a)) / 5) * 5; box.children[i].firstElementChild.style.height = paint.hours[i] / 2 + '%'; }
+  paint.last = h; paint.v = v; $('paintNow').textContent = `${span(h)}: ${v}%`;
+}
+panel.addEventListener('pointerdown', e => { const box = e.target.closest('.paint[data-key]'); if (!box || e.button) return; e.preventDefault(); const k = box.dataset.key; paint = {key: k, hours: hoursOf(allDays()[dayKey() || 'weekday'], k).slice()}; box.setPointerCapture(e.pointerId); paintAt(e); });
+panel.addEventListener('pointermove', e => { if (paint) paintAt(e); });
+for (const how of ['pointerup', 'pointercancel']) panel.addEventListener(how, () => { if (!paint) return; const q = paint; paint = null; if (how === 'pointerup') setHours(q.key, q.hours); else render(); });
+// What the buttons and fields of this section do. The listeners for the whole panel pass on what they don't know themselves.
+const dayActs = {
+  day: () => { dayRow = null; screen = 'day'; panel.scrollTop = 0; render(); }, dayback: () => { screen = 'home'; panel.scrollTop = 0; render(); }, dayrow: v => { dayRow = dayRow === v ? null : v; render(); },
+  areaday: v => { dayRow = v; screen = 'day'; panel.scrollTop = 0; render(); panel.querySelector('.sheet')?.scrollIntoView({block: 'center'}); },
+  copyday: copyDay, delday: () => { const k = dayKey(); pickTime('day:weekday', () => edit(p => { delete p.days[k]; })); },
+  addkind: () => { addKind(); panel.querySelector('.sheet')?.scrollIntoView({block: 'center'}); },
+  delkind: () => { const k = dayRow; dayRow = null; edit(p => { (p.areas || []).forEach((a, i) => { if (a.kind === k) setKind(p, i, ''); }); delete p.kinds[k]; for (const d of Object.values(p.days || {})) delete d.hours[k]; }); },
+  sethours: () => { const a = +$('setA').value, b = +$('setB').value, v = +$('setV').value, H = hoursOf(allDays()[dayKey() || 'weekday'], dayRow).slice(); if (b <= a) return toast('The second time has to be later than the first.'); for (let h = a; h < b; h++) H[h] = v; setHours(dayRow, H); },
+  peaks: () => { findPeaks(); }, jump: v => jump(+v)};
+function dayChange(t) {
+  if (t.id === 'time') pickTime(t.value);
+  if (t.id === 'clock') jump(+t.value);
+  if (t.id === 'pace') { opt.pace = +t.value; saveOpt(); render(); }
+  if (t.id === 'dayName') { const k = dayKey(); edit(p => { p.days[k].name = t.value.trim().slice(0, 40) || 'My day'; }); }
+  if (t.id === 'bring' && t.value) { const H = clone(daysElsewhere()[t.value].hours), k = dayKey(); edit(p => { for (const r in ROWS) p.days[k].hours[r] = H[r]; }); }
+  if (t.id === 'rowFrom' && t.value) setHours(dayRow, t.value === 'usual' ? null : t.value === 'closed' ? Array(24).fill(0) : T.DAYS[t.value].hours[dayRow].slice());
+  if (t.id === 'kindName') edit(p => { const K = p.kinds[dayRow], was = K.name; K.name = t.value.trim().slice(0, 40) || 'My place'; (p.areas || []).forEach((a, i) => { if (a.kind === dayRow && a.name.replace(/ \d+$/, '') === was) callArea(p, i); }); });
+  if (t.id === 'kindPeak' || t.id === 'kindStay') edit(p => { p.kinds[dayRow][t.id === 'kindPeak' ? 'peak' : 'stay'] = +t.value; });
+}
+// Twice a second: the clock in the panel, and the numbers that belong to an hour when the hour changes.
+function dayStats() {
+  if (!dayNow()) return; const at = sim.demand.clock, el = $('clockNow');
+  if (el && !clockHeld) { el.textContent = clock(at); $('clock').value = at / 3600; }
+  if (shownHour === hourNow()) return; shownHour = hourNow();
+  panel.querySelectorAll('.hours').forEach(box => { if (!box.closest('.sheet,.jam,.still')) [...box.children].forEach((b, h) => b.classList.toggle('now', h === shownHour)); });
+  if (sel?.area !== undefined && screen === 'home' && !pen && !/INPUT|SELECT/.test(panel.contains(document.activeElement) ? document.activeElement.tagName : '')) render();
+}
+
 // ---- the panel ----
 // Building blocks of the panel: a row of buttons, a minus/plus stepper and a list. data-do names the action in the click handler below.
 const seg = (act, items, now, cls = '') => `<div class="seg ${cls}" role="group">${items.map(([v, l, off]) => `<button data-do="${act}" data-v="${v}" aria-pressed="${String(v) === String(now)}" ${off ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
@@ -154,7 +314,7 @@ const pickOne = (id, items, now, more = '') => `<select id="${id}" ${more}>${ite
 function render() {
   if (!sim) return;
   const keep = panel.scrollTop, focus = document.activeElement && panel.contains(document.activeElement) ? [...panel.querySelectorAll('button,select,input')].indexOf(document.activeElement) : -1;
-  panel.innerHTML = busy ? busyHtml() : screen === 'result' ? resultHtml() : screen === 'import' ? importHtml() : screen === 'zone' ? zoneHtml() : pave ? paveHtml() : brush ? brushHtml() : pen ? penHtml() : sel ? sel.area !== undefined ? areaHtml(sel.area) : sel.car ? carHtml(sel.car) : sel.node !== undefined ? nodeHtml(sel.node) : roadHtml(sel.road) : homeHtml();
+  panel.innerHTML = busy ? busyHtml() : screen === 'result' ? resultHtml() : screen === 'import' ? importHtml() : screen === 'zone' ? zoneHtml() : screen === 'day' ? dayHtml() : pave ? paveHtml() : brush ? brushHtml() : pen ? penHtml() : sel ? sel.area !== undefined ? areaHtml(sel.area) : sel.car ? carHtml(sel.car) : sel.node !== undefined ? nodeHtml(sel.node) : roadHtml(sel.road) : homeHtml();
   panel.scrollTop = keep;
   if (focus >= 0) panel.querySelectorAll('button,select,input')[focus]?.focus({preventScroll: true});
   if (!sel && !pen && !pave && !brush && !busy && screen === 'home') { jams(); aims(); }
@@ -168,10 +328,11 @@ function homeHtml() {
   <h3>New roads</h3><p class="soft">Draw a local road, a link to a car park or a highway, straight or curved.</p><button class="full" data-do="newroad">Draw a new road</button>
   <h3>Your plan</h3>${c.length ? `<ul class="list">${c.map(x => `<li class="row" style="margin:0"><button class="jam" data-do="go" data-k="${x.kind}" data-v="${x.id}"><b>${esc(x.name)}</b><br><span class="soft">${esc(x.text)}</span></button><button data-do="drop" data-k="${x.kind}" data-v="${x.id}" aria-label="Remove the change at ${esc(x.name)}">Remove</button></li>`).join('')}</ul>` : '<p class="soft">No changes yet. This is the street layout on the map today.</p>'}
   <p style="margin-top:12px"><button class="main" data-do="test" ${c.length ? '' : 'disabled'}>Test my plan against today</button></p>${c.length ? '<button data-do="clear" class="full">Remove all changes</button>' : ''}
+  ${timeHtml()}
   <h3>Traffic from one area</h3><p class="soft">Draw round a housing estate, a shopping street or any other part of the map, then raise or lower its traffic. You can also mark it as a school, shops, homes and so on.</p>
   ${plan.areas ? `<ul class="list" style="margin-bottom:10px">${plan.areas.map((a, i) => `<li><button class="jam" data-do="go" data-k="area" data-v="${i}"><b>${esc(a.name)}</b><br><span class="soft">${percent(a.out)} setting out, ${percent(a.in)} arriving</span></button></li>`).join('')}</ul>` : ''}<button class="full" data-do="draw">Draw an area</button>
   <h3>Where they are going</h3><div id="aims"></div><label class="check"><input type="checkbox" id="dye" ${opt.dye ? 'checked' : ''}>Colour vehicles by where they are going</label><p class="soft">Click a vehicle to see its destination and the way there.</p>
-  <h3>Traffic</h3><div class="row"><label for="time">Time of day</label>${pickOne('time', Object.entries(T.TIMES).map(([k, v]) => [k, v.label]), opt.time)}</div>
+  <h3>Traffic</h3>
   <label for="volume" class="row"><span>Amount of traffic</span><b id="vol">${Math.round(opt.volume * 100)}%</b></label><input type="range" id="volume" min="0.4" max="2" step="0.1" value="${opt.volume}">
   <div class="row"><label for="accidents">Breakdowns and crashes</label>${pickOne('accidents', [['off', 'Off'], ['rare', 'Rare'], ['often', 'Often']], opt.accidents)}</div>
   <p class="soft">${level.notes?.length ? esc(level.notes.join(' ')) + ' ' : ''}Streets, lights and bus lines come from OpenStreetMap. The amount of traffic, light timings and some lane counts are estimates, and there are no pedestrians, cyclists or parked cars. So read results as better or worse, not as a forecast.</p>
@@ -192,7 +353,7 @@ function penHtml() {
 }
 const counts = new Map();
 function countOf(i) {                            // vehicles an hour in this area, with and without its settings
-  const all = plan.areas, key = JSON.stringify([opt.city, opt.time, opt.volume, all, i]); if (counts.has(key)) return counts.get(key);
+  const all = plan.areas, key = JSON.stringify([opt.city, opt.time, dayNow() && hourNow(), plan.days, plan.kinds, opt.volume, all, i]); if (counts.has(key)) return counts.get(key);
   const flat = all.map((a, k) => k === i ? {...a, out: 1, in: 1} : a), r = {now: T.countArea(base, settings(), all[i], 24000), usual: T.countArea(base, {...settings(), areas: flat}, flat[i], 24000)};
   if (counts.size > 40) counts.clear(); counts.set(key, r); return r;
 }
@@ -201,10 +362,11 @@ function areaHtml(i) {
   const a = plan.areas[i], c = countOf(i), n = v => v < 1 ? 'none' : v < 10 ? 'under 10' : 'about ' + Math.round(v / 10) * 10;
   const like = a.kind ? 'typical is' : 'usually', row = (id, label, v, now, usual) => `<label for="${id}" class="row" style="margin:14px 0 0"><span>${label}</span><b id="${id}Now">${percent(v)}</b></label><input type="range" id="${id}" min="0" max="${STEPS.length - 1}" step="1" value="${STEPS.reduce((b, x, k) => Math.abs(x - v) < Math.abs(STEPS[b] - v) ? k : b, 0)}" aria-valuetext="${percent(v)}"><p class="soft">${n(now)[0].toUpperCase() + n(now).slice(1)} an hour${v === 1 ? '' : `, ${like} ${n(usual)}`}.</p>`;
   return `<button class="back" data-do="back">Back</button><h2>${esc(a.name)}</h2>
-  <div class="row"><label for="areaKind">What is here</label>${pickOne('areaKind', [['', 'As on the map'], ...Object.entries(T.KINDS).map(([k, v]) => [k, v.label])], a.kind || '')}</div>
-  ${a.kind ? `<p class="soft">It gets the typical traffic of this kind of place, at this size and time of day, instead of what the map shows here. 100% is typical.</p>` : ''}${row('areaOut', 'Vehicles setting out from here', a.out, c.now.out, c.usual.out)}${row('areaIn', 'Vehicles coming here', a.in, c.now.in, c.usual.in)}
+  <div class="row"><label for="areaKind">What is here</label>${pickOne('areaKind', [['', 'As on the map'], ...Object.entries(T.KINDS).map(([k, v]) => [k, v.label]), ...Object.entries(plan.kinds || {}).map(([k, v]) => [k, esc(v.name)]), ['new', 'A new kind of place…']], a.kind || '')}</div>
+  ${plan.kinds?.[a.kind] ? `<p class="soft">It gets the traffic you chose for this kind of place, whatever its size. 100% is the number you chose.</p>` : a.kind ? `<p class="soft">It gets the typical traffic of this kind of place, at this size and time of day, instead of what the map shows here. 100% is typical.</p>` : ''}${row('areaOut', 'Vehicles setting out from here', a.out, c.now.out, c.usual.out)}${row('areaIn', 'Vehicles coming here', a.in, c.now.in, c.usual.in)}
+  ${a.kind && a.kind !== 'home' ? `<h3>Its hours</h3><div class="still">${hourChart([hoursOf(dayNow() || T.DAYS.weekday, a.kind)], {max: 200, now: dayNow() ? hourNow() : -1, label: 'By hour'})}</div><button class="full" data-do="areaday" data-v="${a.kind}">See or change its hours</button>` : ''}
   <h3>What these trips are for</h3>${bars(c.now.why, v => Math.round(v) + '/h')}
-  <p class="soft" style="margin-top:12px">These numbers are estimates for ${T.TIMES[opt.time].label.toLowerCase()}${a.kind ? '' : ' from the homes, workplaces, shops and other places inside the outline. If the outline covers a street at the edge of the map, the traffic entering and leaving there counts too'}. Tests of your plan use the same setting for today and for the plan.</p>
+  <p class="soft" style="margin-top:12px">These numbers are estimates for ${whenText()}${a.kind ? '' : ' from the homes, workplaces, shops and other places inside the outline. If the outline covers a street at the edge of the map, the traffic entering and leaving there counts too'}. Tests of your plan use the same setting for today and for the plan.</p>
   <label for="areaName" class="soft">Name</label><input class="text" id="areaName" maxlength="40" value="${esc(a.name)}">
   <p class="soft" style="margin-top:12px">Drag the blue corners on the map to change the shape.</p><button class="full" data-do="noarea">Delete this area</button>`;
 }
@@ -329,8 +491,9 @@ function resultHtml() {
   const bar = (name, k, unit, up) => { const a = R.a[k], b = R.b[k], m = Math.max(a, b, .001); return `<div class="cmp"><b style="text-align:left">${name}</b>${[['Today', a], ['Plan', b]].map(([l, v]) => `<div><span>${l}</span><i style="width:${v / m * 100}%"></i><b>${v < 20 ? v.toFixed(1) : Math.round(v)}${unit}</b></div>`).join('')}</div>`; };
   const list = (rows, cls) => rows.length ? `<ul class="list">${rows.map(x => `<li><button class="jam" data-do="go" data-k="road" data-v="${x.id}"><b>${esc(x.name)}</b><br><span class="${cls}">${Math.abs(x.v).toFixed(1)} ${x.v < 0 ? 'fewer' : 'more'} vehicles held up on average</span></button></li>`).join('')}</ul>` : '<p class="soft">None worth mentioning.</p>';
   return `<button class="back" data-do="back">Back</button><h2>${!R.sure ? 'No clear difference' : R.d < 0 ? `Your plan cuts lost time by ${p}%` : `Your plan adds ${p}% to lost time`}</h2>
-  <p class="soft">${!R.sure ? 'The gap is smaller than the normal ups and downs from one day to the next. ' : ''}Average of ${R.days} simulated days, ${R.big ? 10 : 20} minutes each, with the same trips on both layouts. ${T.TIMES[opt.time].label}, ${Math.round(opt.volume * 100)}% traffic.</p>
-  ${R.big ? bar(`Time lost per ${miles() ? 'mile' : 'km'} driven, within 700 m of your changes`, 'lost', ' s') + bar('Time lost per trip, whole map', 'whole', ' s') : bar('Time lost per trip', 'lost', ' s')}${bar('Average speed', 'kmh', ' ' + unit())}${bar('Trips finished', 'done', '')}${bar('Stuck for over a minute at the end', 'stuck', '')}
+  <p class="soft">${!R.sure ? 'The gap is smaller than the normal ups and downs from one day to the next. ' : ''}Average of ${R.days} simulated days, ${R.hours ? `all 24 hours with ${TESTED()} minutes of traffic for each` : `${R.big ? 10 : 20} minutes each`}, with the same trips on both layouts. ${R.hours ? esc(dayNow().name) : T.TIMES[opt.time].label}, ${Math.round(opt.volume * 100)}% traffic.</p>
+  ${R.hours ? `<h3>Vehicles held up, by hour</h3><div class="still">${hourChart(R.hours, {height: 110, label: 'Vehicles held up by hour, today and with your plan', unit: v => String(Math.round(v))})}</div><p class="key"><span><i style="background:var(--soft)"></i>Today</span><span><i style="background:var(--pick)"></i>Plan</span><span>Tallest bar: ${Math.round(Math.max(...R.hours.flat()))} vehicles</span></p>` : ''}
+  ${R.big ? bar(`Time lost per ${miles() ? 'mile' : 'km'} driven, within 700 m of your changes`, 'lost', ' s') + bar('Time lost per trip, whole map', 'whole', ' s') : bar('Time lost per trip', 'lost', ' s')}${bar('Average speed', 'kmh', ' ' + unit())}${bar('Trips finished', 'done', '')}${bar(R.hours ? 'Most stuck for over a minute at once' : 'Stuck for over a minute at the end', 'stuck', '')}
   <h3>Streets that got better</h3>${list(R.good, 'better')}<h3>Streets that got worse</h3>${list(R.poor, 'worse')}<p class="soft" style="margin-top:12px">On the map, blue streets improved and red ones got worse.${R.big ? ' Only streets within 700 m of your changes are compared.' : ''}</p>`;
 }
 
@@ -346,7 +509,9 @@ async function startWorkers(n) {
 }
 // Runs every plan for a number of days and returns the measurements as [plan][day]. The same day has the same trips for every plan.
 // null: it was cancelled or went wrong.
-async function simulate(plans, days, title, note) {
+// whole: run the whole of the chosen day, if one is chosen.
+async function simulate(plans, days, title, note, whole) {
+  const how = testSettings(whole);
   const jobs = []; plans.forEach((p, k) => { for (let s = 1; s <= days; s++) jobs.push({k, plan: p, seed: s * 7}); });
   const out = plans.map(() => []), part = jobs.map(() => 0);
   let stop, ws = []; const cancelled = new Promise(r => { stop = () => r(null); });
@@ -355,7 +520,7 @@ async function simulate(plans, days, title, note) {
     ws = await startWorkers(Math.min(jobs.length, Math.max(2, Math.min(6, (navigator.hardwareConcurrency || 4) - 1))));
     const work = new Promise((done, fail) => {
       let next = 0, left = jobs.length;
-      const give = w => { if (next < jobs.length) { const j = jobs[next]; w.postMessage({job: next++, plan: j.plan, seed: j.seed, settings: settings(), minutes: level.big ? 10 : 20}); } };
+      const give = w => { if (next < jobs.length) { const j = jobs[next]; w.postMessage({job: next++, plan: j.plan, seed: j.seed, ...how}); } };
       for (const w of ws) {
         w.onerror = e => fail(new Error(e.message || 'the test could not start'));
         w.onmessage = e => {
@@ -385,8 +550,10 @@ function compare(A, B) {                      // the same days side by side: is 
 }
 // Compares the plan with today and shows the result.
 async function test() {
-  const days = level.big ? 4 : 6, secs = level.big ? 600 : 1200, at = spots(plan), R = await simulate([null, plan], days, 'Testing your plan', `for ${days} simulated days`);
+  const days = level.big ? 4 : 6, whole = !!dayNow(), secs = whole ? 1440 * TESTED() : level.big ? 600 : 1200, at = spots(plan), R = await simulate([null, plan], days, 'Testing your plan', `for ${days} simulated days`, true);
   if (R) {
+    const hours = whole && R.map(X => X[0].hours.map((_, h) => mean(X.map(x => x.hours[h].held))));
+    if (whole) for (const X of R) for (const x of X) x.stuck = Math.max(...x.hours.map(o => o.stuck));
     R.forEach((x, k) => { R[k] = focus(x, at); });
     const avg = k => X => mean(X.map(x => x[k])) / (k === 'kmh' && miles() ? MILE : 1), pack = X => Object.fromEntries(['lost', 'kmh', 'done', 'stuck', 'whole'].map(k => [k, avg(k)(X)]));
     const delta = {}, by = new Map();
@@ -396,8 +563,8 @@ async function test() {
       const v = mean(R[1].map(x => x.roads[k] || 0)) / secs - mean(R[0].map(x => x.roads[k] || 0)) / secs; delta[k] = v;
       const key = r.name || 'Unnamed street', o = by.get(key) || {name: key, v: 0, id: i, top: 0}; o.v += v; if (Math.abs(v) > o.top) { o.top = Math.abs(v); o.id = i; } by.set(key, o);
     });
-    const all = [...by.values()].filter(x => Math.abs(x.v) > .5 && x.name !== 'Unnamed street').sort((a, b) => a.v - b.v);
-    result = {big: !!level.big, ...compare(R[0], R[1]), a: pack(R[0]), b: pack(R[1]), days, delta, good: all.filter(x => x.v < 0).slice(0, 3), poor: all.filter(x => x.v > 0).reverse().slice(0, 3)};
+    const all = [...by.values()].filter(x => Math.abs(x.v) > (whole ? .2 : .5) && x.name !== 'Unnamed street').sort((a, b) => a.v - b.v);
+    result = {hours, big: !!level.big, ...compare(R[0], R[1]), a: pack(R[0]), b: pack(R[1]), days, delta, good: all.filter(x => x.v < 0).slice(0, 3), poor: all.filter(x => x.v > 0).reverse().slice(0, 3)};
     screen = 'result'; sel = null; panel.scrollTop = 0; view.cam.z = 0; if (level.big) { const X = at.map(p => p[0]), Y = at.map(p => p[1]); view.cam = {x: (Math.min(...X) + Math.max(...X)) / 2, y: (Math.min(...Y) + Math.max(...Y)) / 2, z: Math.min(view.w / (Math.max(...X) - Math.min(...X) + 1400), view.h / (Math.max(...Y) - Math.min(...Y) + 1400))}; } view.clampCam();
   }
   render();
@@ -462,7 +629,7 @@ const press = ev => {                             // also used by the menu on th
     autolanes: () => { draft = null; edit(p => { if (p.nodes[n]) delete p.nodes[n].joins; for (const a of approaches(n)) if (p.roads[a.i]?.joins) delete p.roads[a.i].joins[a.dir]; }); },
     copy: () => navigator.clipboard.writeText($('code').value).then(() => toast('Plan copied.'), () => { $('code').select(); toast('Press Ctrl+C to copy the selected text.'); }),
     paste: () => loadPlan($('code').value), ...paving(b, v, i)};
-  act[b.dataset.do]();
+  (act[b.dataset.do] || dayActs[b.dataset.do])(v);
 };
 panel.addEventListener('click', press); $('menu').addEventListener('click', press);
 // The way traffic runs in street i: 'both', 0, 1 or 'closed'.
@@ -475,15 +642,13 @@ const setDirs = (i, way) => edit(p => {
 panel.addEventListener('change', ev => {
   const t = ev.target, n = sel?.node, i = sel?.road;
   if (t.id === 'areaOut' || t.id === 'areaIn') { const k = sel.area; edit(p => { p.areas[k][t.id === 'areaOut' ? 'out' : 'in'] = STEPS[t.value]; }); }
-  if (t.id === 'areaKind') {
-    const k = sel.area, auto = /^(Area|Housing|Work|School|Shops|Fast food|Restaurant|Pub|Hospital) \d+$/;
-    edit(p => { const a = p.areas[k]; if (t.value) a.kind = t.value; else delete a.kind; a.out = a.in = 1; if (auto.test(a.name)) { const b = t.value ? T.KINDS[t.value].name : 'Area'; let n = 1; while (p.areas.some((x, i) => i !== k && x.name === b + ' ' + n)) n++; a.name = b + ' ' + n; } });
-  }
+  if (t.id === 'areaKind') { const k = sel.area; if (t.value === 'new') { addKind(k); dayActs.areaday(dayRow); } else edit(p => setKind(p, k, t.value)); }
   if (t.id === 'areaName') { const k = sel.area; edit(p => { p.areas[k].name = t.value.trim().slice(0, 40) || 'Area ' + (k + 1); }); }
   if (t.id === 'dye') { opt.dye = t.checked; saveOpt(); }
   if (t.id === 'file' && t.files[0]) takeFiles(t.files);
   if (['side', 'span', 'detail'].includes(t.id)) { want[t.id] = t.value; want.link = null; render(); }
-  if (t.id === 'time' || t.id === 'accidents') { opt[t.id] = t.value; saveOpt(); }
+  if (t.id === 'accidents') { opt.accidents = t.value; saveOpt(); }
+  dayChange(t);
   if (t.id === 'size') edit(p => control(p, n, 'ring', {ring: {...ringOf(p, n), r: +t.value}}));
   if (t.id === 'split') edit(p => { const e = node(p, n); e.control = 'lights'; e.split = t.checked || undefined; delete e.greens; });
   if (t.dataset.sign) edit(p => { const e = node(p, n); e.signs = {...e.signs}; if (t.value === 'auto') delete e.signs[t.dataset.sign]; else e.signs[t.dataset.sign] = t.value; });
@@ -498,6 +663,7 @@ panel.addEventListener('change', ev => {
 panel.addEventListener('input', ev => {
   if (ev.target.id === 'areaOut' || ev.target.id === 'areaIn') $(ev.target.id + 'Now').textContent = percent(STEPS[ev.target.value]);
   if (ev.target.id === 'where' || ev.target.id === 'mapname') { want[ev.target.id] = ev.target.value; if (want.link) { want.link = null; $('ways')?.remove(); } }
+  if (ev.target.id === 'clock') { clockHeld = true; $('clockNow').textContent = clock(ev.target.value * 3600); }
   if (ev.target.id === 'volume') { opt.volume = +ev.target.value; $('vol').textContent = Math.round(opt.volume * 100) + '%'; saveOpt(); } });
 function saveOpt() { store.set('ctl-options', opt); if (sim) Object.assign(sim.demand.settings, settings()); }
 function cleanPlan(p) {                         // text from outside: keep only what the simulator knows
@@ -525,7 +691,8 @@ function cleanPlan(p) {                         // text from outside: keep only 
     if (e.first) { q.first = {}; for (const d of [0, 1]) if (Array.isArray(e.first[d])) q.first[d] = [...new Set(e.first[d])].filter(l => Number.isInteger(l) && l >= 0 && l < 7).sort(); }
     if (e.joins) { q.joins = {}; for (const d of [0, 1]) if (e.joins[d]) { q.joins[d] = {}; for (let l = 0; l < 5; l++) if (Array.isArray(e.joins[d][l])) q.joins[d][l] = e.joins[d][l].filter(okRef).slice(0, 20); } }
   }
-  if (Array.isArray(p.areas)) o.areas = p.areas.slice(0, 20).map((a, i) => ({...(Object.hasOwn(T.KINDS, a?.kind) ? {kind: a.kind} : {}), name: String(a?.name || 'Area ' + (i + 1)).slice(0, 40), out: T.clamp(+a?.out || 0, 0, 10), in: T.clamp(+a?.in || 0, 0, 10), pts: (Array.isArray(a?.pts) ? a.pts : []).slice(0, 60).filter(q => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1])).map(q => [Math.round(q[0]), Math.round(q[1])])})).filter(a => a.pts.length > 2);
+  Object.assign(o, cleanDays(p));
+  if (Array.isArray(p.areas)) o.areas = p.areas.slice(0, 20).map((a, i) => ({...(Object.hasOwn(T.KINDS, a?.kind) || Object.hasOwn(o.kinds || {}, a?.kind) ? {kind: a.kind} : {}), name: String(a?.name || 'Area ' + (i + 1)).slice(0, 40), out: T.clamp(+a?.out || 0, 0, 10), in: T.clamp(+a?.in || 0, 0, 10), pts: (Array.isArray(a?.pts) ? a.pts : []).slice(0, 60).filter(q => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1])).map(q => [Math.round(q[0]), Math.round(q[1])])})).filter(a => a.pts.length > 2);
   return tidy(o);
 }
 async function loadPlan(text) {
@@ -871,7 +1038,7 @@ $('in').onclick = () => view.zoom(1.5); $('out').onclick = () => view.zoom(1 / 1
 $('play').onclick = () => { running = !running; bar(); };
 $('undo').onclick = () => { if (pave) return unpave(); if (pen) { if (pen.pts.length) pen.pts.pop(); else pen = null; render(); return; } if (draft) { draft = null; joins = null; render(); return; } if (undo.length && !busy) { redo.push(plan); use(undo.pop()); } };
 $('redo').onclick = () => { if (redo.length && !busy && !pen && !pave) { undo.push(plan); use(redo.pop()); } };
-$('speed').onclick = e => { if (e.target.dataset.s) { opt.speed = +e.target.dataset.s; saveOpt(); bar(); } };
+$('speed').onclick = e => { if (e.target.dataset.s) { opt.speed = +e.target.dataset.s; saveOpt(); bar(); if ($('watch')) $('watch').textContent = watchText(); } };
 $('city').onchange = e => { if (busy) { e.target.value = opt.city; return toast('Wait for the test to finish, or cancel it.'); } if (e.target.value === 'import') { e.target.value = opt.city; showImport(); } else open(e.target.value); };
 function bar() { $('play').textContent = running ? 'Pause' : 'Play'; for (const b of $('speed').children) b.setAttribute('aria-pressed', +b.dataset.s === opt.speed); }
 addEventListener('keydown', e => {
@@ -913,7 +1080,7 @@ async function open(city) {
   view.setLevel(level); view.setZones(growth()); use(p); saveOpt();
   sim = new T.Sim(net, new T.Demand(base, 1, settings()));
   if (level.big) sim.prefill(40);
-  for (let i = 0; i < (level.big ? 900 : 4200); i++) sim.step();          // start with streets that are already busy
+  sim.demand.hold = true; for (let i = 0; i < (level.big ? 900 : 4200); i++) sim.step(); sim.demand.hold = false;         // start with streets that are already busy
   const s = level.size; view.cam = {x: 0, y: 0, z: Math.max(view.w / (s[2] - s[0]), view.h / (s[3] - s[1])) * 1.25};
   const worst = jamList()[0]; if (level.big) view.cam.z = 0; else if (worst) { const n = level.nodes[worst[0]]; view.cam.x = n.x * .8; view.cam.y = n.y * .8; }
   view.clampCam(); $('load').hidden = true; render(); stats();
@@ -922,8 +1089,10 @@ async function open(city) {
 function stats() {
   if (!sim) return;
   let v = 0, n = 0; for (const l of net.links) for (const k of l.lanes) for (const c of k.cars) { v += c.v; n++; }
-  $('stats').innerHTML = `<span><b>${n}</b>vehicles</span><span><b>${n ? shown(v / n * 3.6) : 0}</b>${unit()} average</span><span><b>${sim.stuck}</b>stuck over a minute</span>${view.city ? '<span>Orange is slow, red is jammed. Zoom in to see vehicles.</span>' : ''}`;
+  const day = dayNow();
+  $('stats').innerHTML = `${day ? `<span><b>${clock(sim.demand.clock)}</b>${esc(day.name)}</span>` : ''}<span><b>${n}</b>vehicles</span><span><b>${n ? shown(v / n * 3.6) : 0}</b>${unit()} average</span><span><b>${sim.stuck}</b>stuck over a minute</span>${view.city ? '<span>Orange is slow, red is jammed. Zoom in to see vehicles.</span>' : ''}`;
   if (busy) return;
+  dayStats();
   if (!sel && !pen && !pave && !brush && screen === 'home') { jams(); aims(); }
   if (sel?.car) { const c = sel.car, on = alive(c), el = $('carNow'); if (el) el.textContent = on ? `${c.frozen ? 'Broken down' : c.v < .3 ? 'Standing still' : `Driving at ${shown(c.v * 3.6)} ${unit()}`}. On the road for ${Math.floor((sim.now - c.born) / 60)} min ${Math.round((sim.now - c.born) % 60)} s.` : 'It has arrived.'; if (on) sel.way = wayOf(c); else sel.way = null; }
   const el = $('nodeNow'), rl = $('roadNow');
@@ -946,7 +1115,7 @@ function frame(t) {
   if (busy) joins = null; else if (sel?.node !== undefined) lay();
   const tags = sel?.node !== undefined && !busy ? approaches(sel.node).map(a => { const p = a.r.a === sel.node ? a.r.pts : a.r.pts.slice().reverse(), ring = net.rings[sel.node]; return {text: a.tag, at: [0, 30, 60, 90].map(k => T.sample(p, T.lengths(p), (ring ? ring.r + (joins ? 32 : 12) : joins ? 32 : 26) + (10 + k) / view.cam.z))}; }) : null;
   if (tags && pull?.text) tags.push({text: pull.text, at: [[pull.tip[0], pull.tip[1] - 26 / view.cam.z]]});
-  const areas = (plan.areas || []).map((a, i) => ({pts: knob && sel?.area === i ? knob.pts : a.pts, sel: sel?.area === i, kind: a.kind}));
+  const areas = (plan.areas || []).map((a, i) => ({pts: knob && sel?.area === i ? knob.pts : a.pts, sel: sel?.area === i, kind: plan.kinds?.[a.kind] ? 'own' : a.kind}));
   const plates = (tags || []).concat((plan.areas || []).map((a, i) => { const X = areas[i].pts.map(p => p[0]), Y = areas[i].pts; return {text: `${a.name}: ${a.out === a.in ? percent(a.out) : percent(a.out) + ' out, ' + percent(a.in) + ' in'}`, at: [[(Math.min(...X) + Math.max(...X)) / 2, Math.min(...Y.map(p => p[1])) - 16 / view.cam.z]]}; }));
   if (sel?.car && sel.way && alive(sel.car)) { const c = sel.car; sel.way.pts[0] = sim.pose(c, running && !busy ? c.v * acc : 0).slice(0, 2); if (sel.last !== c.link || (tick === 0)) { sel.last = c.link; sel.way = wayOf(c); } }
   view.frame(sim, acc, {zone: overZone, areas, pen, pave: busy ? null : pave, signs: opt.signs !== false && screen !== 'result', dye: opt.dye, car: sel?.car, route: sel?.car ? sel.way : null, sel: sel?.area !== undefined || sel?.car ? null : sel, hover: pen ? null : hover, tags: plates, joins, delta: screen === 'result' && result ? result.delta : null});
@@ -1158,7 +1327,7 @@ if (!HOME && window.claude?.use) window.claude.use('downloads').then(d => { save
 // A file with saved maps starts with this, so it can be told from a map file. to64: a file as base64, to put it into JSON.
 const MARK = '{"city-traffic-lab":1';
 const to64 = b => new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => fail(r.error); r.readAsDataURL(b); });
-const changed = p => !!p && !!(Object.keys(p.nodes || {}).length || Object.keys(p.roads || {}).length || p.areas?.length || p.built?.length);
+const changed = p => !!p && !!(Object.keys(p.nodes || {}).length || Object.keys(p.roads || {}).length || p.areas?.length || p.built?.length || p.days || p.kinds);
 async function saveMaps(only) {                  // only: the key of one map or city; without it everything is saved
   if (busy) return toast('Wait for the test to finish, or cancel it.');
   const parts = [MARK + ',"maps":['], plans = {}; let n = 0;
