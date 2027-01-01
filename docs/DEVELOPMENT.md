@@ -154,6 +154,12 @@ A traffic simulator that runs in the browser.
 - Links lead to the website the page is on. From the one-file copy or a local server they lead to `SITE`.
 - Check: `node tests/share.js data/london.json`. With a newer copy of an imported map as second argument it prints how many changes still fit.
 
+## Light and dark theme
+
+- The moon or sun in the header switches the theme. The choice is kept as `theme` in `ctl-options`: `light`, `dark`, or `auto`, which follows the device. Picking the theme that the device has anyway goes back to `auto`.
+- `data-theme` on `<html>` holds a choice that differs from the device. A small script in the head of `index.html` sets it before the page is drawn, and `theme()` in `app.js` afterwards.
+- Colours of the page are `light-dark()` variables at the top of `index.html`. Colours of the map are in `LOOK` in `view.js`, one set for each theme, and drawings read them from `view.tints`. Signs, plates and vehicles look the same in both.
+
 ## Languages
 
 - The page is in English, German, French, Spanish, Portuguese, Italian and Polish. It starts in the first language of the browser that it has, or else in English. The list in the header changes it at once, and the choice is kept as `lang` in `ctl-options` (`auto` follows the browser).
@@ -184,6 +190,7 @@ A traffic simulator that runs in the browser.
 - `extend(map, plan)` returns the map with these roads in it. Streets that they meet are cut in two. The numbers of the map's own junctions and streets stay the same and new ones come after them. `road.root` says which pieces are one street, `road.at` where a piece lies in it. `Network` calls `extend` itself, so it takes either map.
 - In `app.js`, `map` is the plain map and `level` is the one with the drawn roads. Numbers in `plan.nodes` and `plan.roads` count in `level`. Change `plan.built` only through `rebuilt()`, because `reseat()` then moves all other changes to the new numbers.
 - Trips never depend on drawn roads, or a test would compare different traffic. `Network.seat` decides where a trip really ends: on the right piece of a street that was cut, on a drawn road that is closer to the place, or in a car park.
+- A road that starts or ends on a roundabout has two points there: one just outside the circle and the middle of the roundabout, where the junction is. The bit between them makes the road an arm on that side. In the page only the first one is a dot to drag (`hubs`, `toHubs`); `asBuilt` adds the middle and `reshape` takes it off again. `ringSpot` in `sim.js` chooses the place: as close as possible to where the person pointed, clear of the other streets and on the side that the road comes from. Roads from older plans go to the middle only and still work. Check: `node tests/ring-roads.js data/london.json`.
 - A drawn road that ends loose is a dead end (`node.end`). With `park: true` it ends at a car park instead. Half of the cars for places within 150 m (`PARK`) use it. That share is an estimate.
 - Tests add up the time lost by `road.root`, so a street that was cut counts as one.
 - `node tests/built.js data/london.json` draws, bends and removes random roads under live traffic. `carry.js` checks that they survive a new import.

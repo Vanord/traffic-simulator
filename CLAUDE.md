@@ -30,6 +30,7 @@ node tests/first-exit.js .. data/london.json
 node tests/exits.js data/london.json
 node tests/days.js - data/london.json
 node tests/built.js data/london.json
+node tests/ring-roads.js data/london.json
 node tests/posts.js data/london.json
 node tests/walks.js data/london.json
 node tests/whole.js data/london.json

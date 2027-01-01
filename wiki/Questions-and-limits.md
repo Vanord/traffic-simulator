@@ -34,6 +34,10 @@ Maps are saved in one browser only. Look whether you are in another browser, in 
 
 Yes, with the list at the top: English, German, French, Spanish, Portuguese, Italian or Polish. The page starts in the language of your browser.
 
+### Can I make the page dark?
+
+Yes, press the moon at the top. It turns into a sun, which makes the page light again. Until you press it, the page follows the setting of your device. Your choice is kept in this browser.
+
 ### Does it cost anything?
 
 No. If you like it, you can [buy me a coffee](https://buymeacoffee.com/vanord).

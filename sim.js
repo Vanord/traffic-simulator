@@ -243,8 +243,9 @@ const BUILD = {
   dual1: {label: 'Dual carriageway, one way', lanes: [2, 0], kmh: 50, cls: 'secondary'},
   dual2: {label: 'Dual carriageway, both ways', lanes: [2, 2], kmh: 50, cls: 'secondary', split: true},
   highway: {label: 'Highway', lanes: [3, 3], kmh: 100, cls: 'motorway', split: true}};
+// RIM: how far outside the circle of a roundabout the last dot of a drawn road lies.
 // JOIN: a drawn road that passes a junction this close joins it. PARK: how far people walk from a car park to where they are going.
-const JOIN = 12, PARK = 150;
+const JOIN = 12, PARK = 150, RIM = 5;
 // The line of a drawn road. A point is [x, y] or [x, y, 1]; the 1 makes the bit that leads to it a curve. Curves run on smoothly from the
 // bits next to them, two straight bits meet in a corner.
 function shape(P) {
@@ -414,6 +415,18 @@ function addRoad(lv, b, chains) {
     for (const x of arms) if (x.r.root === root) for (const y of arms) if (y !== x && Math.abs(angleTo(x.d, y.d)) < .3) return `The new road meets ${y.r.name || 'another street'} at too sharp an angle. Let it arrive more from the side.`;
   }
   return null;
+}
+// Where a drawn road should reach the roundabout of radius R at junction n: a spot just outside the circle. From there it has to lead straight to
+// the middle, because a roundabout sorts its streets by the direction they come from. p: where somebody pointed. from: the next point of the road,
+// if there is one. The spot is the one closest to p that is clear of the other streets and can be seen from there, so that the road doesn't run
+// across the circle. own: the id of a drawn road that is being changed, which is not in its own way.
+function ringSpot(level, n, R, p, from, own) {
+  const q = level.nodes[n], c = [q.x, q.y], out = R + RIM, turn = a => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))), way = a => Math.atan2(a[1] - c[1], a[0] - c[0]);
+  const arms = level.roads.filter(r => !r.gone && touches(r, n) && (!own || r.built !== own)).flatMap(r => { const L = r.a === n ? r.pts : r.pts.slice().reverse(), k = lengths(L); return [out, 22].map(s => way(sample(L, k, Math.min(s, k[k.length - 1])))); });
+  const far = from ? dist(from, c) : 0, seen = far > out ? Math.acos(out / far) * .9 : 0, goal = dist(p, c) > R / 2 ? way(p) : from ? way(from) : null; if (goal === null) return c;      // the middle itself: any side will do, once it is known where the road goes
+  let best = goal, cost = Infinity;
+  for (let k = 0; k < 126; k++) { const a = goal + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * .05, gap = Math.min(9, ...arms.map(x => turn(x - a))), v = turn(a - goal) + Math.max(0, .5 - gap) * 50 + (seen ? Math.max(0, turn(a - way(from)) - seen) * 10 : 0); if (v < cost - 1e-6) { cost = v; best = a; } }
+  return [c[0] + out * Math.cos(best), c[1] + out * Math.sin(best)];
 }
 // Where the stretches a-b and c-d cross, as shares of both, or null.
 function crossing(a, b, c, d) {
@@ -1928,5 +1941,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {RANKS, BUILD, extend, reseat, postsAlong, postsTurned, SAME, BESIDE, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);
