@@ -8,26 +8,30 @@ Finished changes that are not on the website yet.
 
 ### New
 
-- **Levels for bridges and tunnels, from −5 to +5.** Every bridge and tunnel shows its level on the map. You can set the level of any street and of every new road. Streets on different levels pass over or under each other without a junction. The page tells you when a slope gets steeper than on real roads. ([#29](https://github.com/Vanord/traffic-simulator/pull/29))
-- **New roads can join a bridge or a tunnel**, for example with a ramp up from the ground. ([#29](https://github.com/Vanord/traffic-simulator/pull/29))
-- To get the exact levels from OpenStreetMap on a map that you have already, press **Import this map again**. Until then every bridge is on level +1 and every tunnel on −1. ([#29](https://github.com/Vanord/traffic-simulator/pull/29))
+- **Levels for bridges and tunnels, from −5 to +5.** Every bridge and tunnel shows its level on the map. You can set the level of any street and of every new road. Streets on different levels pass over or under each other without a junction. The page tells you when a slope gets steeper than on real roads. ([#32](https://github.com/Vanord/traffic-simulator/pull/32))
+- **New roads can join a bridge or a tunnel**, for example with a ramp up from the ground. ([#32](https://github.com/Vanord/traffic-simulator/pull/32))
+- To get the exact levels from OpenStreetMap on a map that you have already, press **Update this map**. Until then every bridge is on level +1 and every tunnel on −1. ([#32](https://github.com/Vanord/traffic-simulator/pull/32))
 - **Hills on the map.** The ground is shaded where it rises and falls, and every street shows how high it lies, how much it climbs and how steep it gets. Your maps load the heights once, when you open them. Turn the shading off with **Hide hills**. Hills do not slow vehicles down yet. ([#32](https://github.com/Vanord/traffic-simulator/pull/32))
 - **Slope warnings count the hill.** A ramp that goes up a hillside is steeper than one on flat land, and the page now says so. ([#32](https://github.com/Vanord/traffic-simulator/pull/32))
 - **Crossings with lights for people on foot.** Put one anywhere along a street, drag it to move it, and watch people press the button and cross. You choose how long after the button the lights change, how long people have green, and how soon they can get green again. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
 - **A step for people on foot at junctions with lights**, added with one button. Every street with a light waits while people cross. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
 - **Choose what an area is right on the map.** Press **Draw an area** and pick a school, shops, homes or one of your own kinds of place from the coloured buttons before you draw. Click an area later to change it the same way. ([#26](https://github.com/Vanord/traffic-simulator/pull/26))
 - **Car parks with a type and a number of places.** Draw an area and choose **Car park**. Then say what it is for (general, hospital, shops, airport or train station) and how many places it has, such as 40. Cars fill it and leave it, and when it is full, drivers go on to the next one. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
-- **Imported maps mark their car parks** with a P and a picture of their type. Click one to use it in your plan. Press **Import this map again** to get this on a map that you have already. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
+- **Imported maps mark their car parks** with a P and a picture of their type. Click one to use it in your plan. Press **Update this map** to get this on a map that you have already. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
+- **Imported maps bring their speed bumps, crossings with lights, and streets where lorries may not go**, as far as OpenStreetMap knows them. You can move, change or remove each one. ([#31](https://github.com/Vanord/traffic-simulator/pull/31))
+- **Update a saved map with one click.** When the page learns to read more from OpenStreetMap, your saved maps show what is new and an **Update this map** button. Your changes stay, and most maps need no download. ([#31](https://github.com/Vanord/traffic-simulator/pull/31))
 - **Switch between the light and the dark theme** with the moon or sun at the top. Your choice is kept in this browser. Until you press it, the page follows your device, as before. ([#30](https://github.com/Vanord/traffic-simulator/pull/30))
 
 ### Better
 
 - **New roads can join a roundabout where you click.** Before, they always ran to its middle, so the page often refused them as too close to another street. Now the road joins at the edge of the circle, and you can drag its end round to another side. This works for roundabouts on the map and for those you make yourself. ([#28](https://github.com/Vanord/traffic-simulator/pull/28))
-- The lanes inside car parks no longer look like streets on imported maps, and car park buildings are no longer coloured as stations. Maps that you have already need **Import this map again**. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
+- Speed limits that change along a street, or differ by direction, now show as signs. Before, one limit counted for the whole street. ([#31](https://github.com/Vanord/traffic-simulator/pull/31))
+- The lanes inside car parks no longer look like streets on imported maps, and car park buildings are no longer coloured as stations. Maps that you have already need **Update this map**. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
 
 ### Good to know
 
-- How many people come to a crossing is a guess that you can change. The maps don't bring crossings of their own yet.
+- How many people come to a crossing is a guess that you can change. The crossings that come with a map start with the same guess.
+- After an update, the page works out the amount of traffic on that map again, so test results can differ from earlier ones.
 - How many cars come to a car park in an hour is an estimate from its type and its places. Where the map doesn't say how many places there are, that is an estimate too.
 
 ## 1.2 (1 January 2027)
