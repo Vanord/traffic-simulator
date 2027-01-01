@@ -1,0 +1,11 @@
+// A short link for turning round between two carriageways must not keep a road in pieces on an imported map. Usage: node tests/uturn.js [map.osm]
+require('../sim.js'); require('../import.js'); const T = globalThis.Traffic, ok = (n, x, m = '') => console.log(x ? 'ok  ' : 'FAIL', n, m);
+// A street from west to east whose middle has two carriageways 8 m apart. Two links join these, and one-way side streets lead in and out when asked for. Places are in metres.
+const file = (links, side) => {
+  const N = {a: [-900, 0], b: [-120, 0], c: [-40, 4], d: [40, 4], e: [120, 0], f: [900, 0], g: [40, -4], h: [-40, -4], s: [-40, 500], x: [-900, 500], y: [900, 500]}, num = k => Object.keys(N).indexOf(k) + 1, one = {oneway: 'yes'};
+  const W = [['ab'], ['bcde', one], ['eghb', one], ['ef'], ['xsy'], ...(links ? [['dg', one], ['hc', one]] : []), ...(side ? [['cs', one]] : [])];
+  return `<osm version="0.6"><bounds minlat="51.995" minlon="0.99" maxlat="52.005" maxlon="1.01"/>${Object.entries(N).map(([k, p]) => `<node id="${num(k)}" lat="${52 - p[1] / 110574}" lon="${1 + p[0] / (111320 * Math.cos(52 * Math.PI / 180))}"/>`).join('')}${W.map(([w, t = {}], i) => `<way id="${i + 1}">${[...w].map(k => `<nd ref="${num(k)}"/>`).join('')}${Object.entries({highway: 'primary', ref: 'A1', lanes: t.oneway ? '1' : '2', ...t}).map(([k, v]) => `<tag k="${k}" v="${v}"/>`).join('')}</way>`).join('')}</osm>`; };
+const load = text => T.whole(T.importOsm(text)), main = m => m.roads.filter(r => r.pts.every(p => Math.abs(p[1]) < 30));
+{ const m = load(file(true)), net = new T.Network(m, null), L = main(m); ok('one street in spite of the links', L.length === 1 && L[0].lanes.join() === '1,1', L.length + ' pieces'); ok('no give way on it', net.links.every(l => !net.givesWay(l))); ok('same as without them', JSON.stringify(main(load(file(false))).map(r => r.lanes)) === JSON.stringify(L.map(r => r.lanes))); }
+ok('a junction with a real side street stays', main(load(file(true, true))).length > 1);
+if (process.argv[2]) { const raw = T.importOsm(require('fs').readFileSync(process.argv[2], 'utf8')), m = T.whole(raw); console.log(process.argv[2], raw.roads.length, 'streets,', m.roads.length, 'when joined'); ok('everybody finds a way', !T.check(m, null, new T.Network(m, null))); }

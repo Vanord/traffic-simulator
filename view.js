@@ -202,7 +202,7 @@ class View {
   }
   // the car park at the end of a drawn road: a paved square with bays and a P
   carPark(g, id, K) {
-    const r = this.level.roads.find(r => r.a === id || r.b === id), n = this.level.nodes[id]; if (!r) return;
+    const r = this.level.roads.find(r => !r.gone && (r.a === id || r.b === id)), n = this.level.nodes[id]; if (!r) return;
     const q = r.a === id ? r.pts : r.pts.slice().reverse(), d = T.unit(T.sample(q, T.lengths(q), 8), [n.x, n.y]), at = (f, s) => [n.x + d[0] * f - d[1] * s, n.y + d[1] * f + d[0] * s], box = e => line([at(-4 - e, -11 - e), at(14 + e, -11 - e), at(14 + e, 11 + e), at(-4 - e, 11 + e)], true);
     g.fillStyle = K.pavement; g.fill(box(2)); g.fillStyle = K.road; g.fill(box(0));
     g.strokeStyle = K.mark; g.lineWidth = .25; const bays = new Path2D(); for (let s = -11; s <= 11; s += 2.75) add(bays, [at(9, s), at(14, s)]); g.stroke(bays);

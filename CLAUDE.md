@@ -31,6 +31,8 @@ node tests/days.js - data/london.json
 node tests/built.js data/london.json
 node tests/posts.js data/london.json
 node tests/whole.js data/london.json
+node tests/gone.js data/london.json
+node tests/uturn.js
 node tests/share.js data/london.json
 node tests/lang.js
 node tests/lights.js data/london.json
