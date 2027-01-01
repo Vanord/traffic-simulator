@@ -1,0 +1,68 @@
+# Release notes
+
+What changed in each version of City traffic lab, for the people who use it. The newest version is at the top. The [website](https://vanord.github.io/traffic-simulator/) always shows the newest released version, and your saved maps and plans keep working when it changes.
+
+## Next
+
+Finished changes that are not on the website yet. Nothing so far that you would notice on the page.
+
+## 1.1 (1 January 2027)
+
+### New
+
+**Streets and junctions**
+
+- **Draw new roads**, straight or curved: one-way and two-way streets, dual carriageways and highways. A road joins every street that it crosses, or passes over them on a bridge. ([#3](https://github.com/Vanord/traffic-simulator/pull/3), [#5](https://github.com/Vanord/traffic-simulator/pull/5))
+- **Signs on the map.** Put up speed limits, lorry bans, give way and stop signs by clicking a street. ([#3](https://github.com/Vanord/traffic-simulator/pull/3))
+- **Speed signs anywhere along a street, and speed bumps.** Drag them to move them. ([#5](https://github.com/Vanord/traffic-simulator/pull/5))
+- **Split a street in two parts**, for example to give one of them an extra lane. ([#5](https://github.com/Vanord/traffic-simulator/pull/5))
+- **Traffic lights step by step.** Choose which approaches have lights, give a turn its own green, and put lights on a roundabout. ([#7](https://github.com/Vanord/traffic-simulator/pull/7))
+- **Directions that only buses may use.** Imported maps read them from OpenStreetMap, and you can set them yourself. ([#14](https://github.com/Vanord/traffic-simulator/pull/14))
+
+**Traffic**
+
+- **Whole days, hour by hour:** a weekday with schools open or closed, a Saturday, a Sunday or Christmas shopping. You can also make your own days and your own kinds of place, and see when it jams. ([#2](https://github.com/Vanord/traffic-simulator/pull/2))
+- **Your own times and amounts**, to the minute, such as 250% from 7:45 to 8:30. Save a day to a file and load it again on any map. ([#12](https://github.com/Vanord/traffic-simulator/pull/12))
+- **Traffic from outside the map.** Raise or lower what each street brings in or takes away at the edge. ([#9](https://github.com/Vanord/traffic-simulator/pull/9))
+
+**Maps, plans and the page**
+
+- **Larger maps**, up to 40 km across instead of 10 km. Choose which roads a map keeps: the largest maps have only highways and major roads. ([#13](https://github.com/Vanord/traffic-simulator/pull/13))
+- **Share my city:** a button makes a link that opens the same map with all your changes. ([#8](https://github.com/Vanord/traffic-simulator/pull/8))
+- **My plan** lists every change by place, each with its own Remove button. ([#4](https://github.com/Vanord/traffic-simulator/pull/4))
+- **A menu on the map** with buttons for what you can do right now. ([#3](https://github.com/Vanord/traffic-simulator/pull/3))
+- **Save only the open map** to a file, not just all maps together. ([#1](https://github.com/Vanord/traffic-simulator/pull/1))
+- **Six more languages:** German, French, Spanish, Portuguese, Italian and Polish. ([#11](https://github.com/Vanord/traffic-simulator/pull/11))
+- A link to [buy me a coffee](https://buymeacoffee.com/vanord), if you like the simulator. ([#10](https://github.com/Vanord/traffic-simulator/pull/10))
+
+### Better
+
+- Through traffic keeps to main roads. It takes local streets, slow streets or streets with bumps only when there is no other way or the main roads are jammed. ([#5](https://github.com/Vanord/traffic-simulator/pull/5))
+- A street that no other street joins is now one piece, without needless give way points along it. ([#5](https://github.com/Vanord/traffic-simulator/pull/5))
+- Lights skip a step that nobody is waiting for. ([#7](https://github.com/Vanord/traffic-simulator/pull/7))
+
+### Fixed
+
+- Odd kerb shapes at some junctions on imported maps, where two streets lay on top of each other. Vehicles on them drove through each other, and only one of the two could be clicked. ([#6](https://github.com/Vanord/traffic-simulator/pull/6))
+- Cars no longer drive in a direction that is only for buses. ([#14](https://github.com/Vanord/traffic-simulator/pull/14))
+
+### Good to know
+
+- Test results can differ a little from version 1.0, because through traffic chooses other streets and lights skip empty steps.
+- Maps that you imported before need "Import again" to get the directions for buses only.
+- London locks up at 250% traffic and stays jammed for hours. The page warns you above about 150%.
+- A 40 km map of a very large city is slow. London took about 70 seconds to build in our test, and Warsaw about 15.
+- The translations have not been checked by native speakers yet.
+
+## 1.0 (1 January 2027)
+
+The first version on GitHub and on the website.
+
+- Simulates traffic on real streets in London (Bank), Paris (Opéra) and New York (Midtown), driving on the left or on the right.
+- Import any place from OpenStreetMap, from 600 m to 10 km across, and grow it zone by zone. Imported maps are saved only in your own browser.
+- Turn a crossroads into a roundabout, mini roundabout, traffic lights or a give-way junction, or let the page try every type for you.
+- Drag coloured arrows to decide which lane leads where, including on roundabouts.
+- Add or remove a lane just before a junction, and set bus lanes, one-way streets, speed limits and lorry bans.
+- Draw an area, mark it as a school, shops and so on, and raise or lower its traffic.
+- Click a vehicle to see where it is going and why.
+- Test your plan against today's layout to see whether the jams get better.
