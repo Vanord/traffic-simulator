@@ -5,7 +5,7 @@ Open the [simulator](https://vanord.github.io/traffic-simulator/). It starts in 
 ## What you see
 
 - **The map** shows live traffic. Drag to move it, and scroll or use **+** and **−** to zoom.
-- **The bar at the top** has the list of cities, **Pause**, the speed (1×, 4× or 12×), **Undo** and **Redo**, **Share my city** and the language.
+- **The bar at the top** has the list of cities, **Pause**, the speed (1×, 4× or 12×), **Undo** and **Redo**, **Share my city**, the language, and a moon or sun that switches between the light and the dark theme.
 - **The box on the map** counts the vehicles, their average speed, and how many have been stuck for over a minute.
 - **The round buttons at the bottom of the map** offer what you can do with the thing you have chosen.
 - **The panel beside the map** has the details. It has two tabs: **City**, and **My plan** with your changes.
