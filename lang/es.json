@@ -948,5 +948,17 @@
  "Airport": "Aeropuerto",
  "Train station": "Estación de tren",
  "Car parks": "Aparcamientos",
- "General": "General"
+ "General": "General",
+ "Hills": "Colinas",
+ "The heights of the ground could not be loaded. Open this map again to try once more.": "No se pudieron cargar las alturas del terreno. Abre este mapa otra vez para volver a intentarlo.",
+ "The ground lies about {0} m above the sea.": "El terreno está a unos {0} m sobre el mar.",
+ "The ground lies between {0} m and {1} m above the sea.": "El terreno está entre {0} m y {1} m sobre el mar.",
+ "It climbs {0} m {1}.": "Subida de {0} m {1}.",
+ "Steepest part: about {0} m in 100 m.": "Parte más empinada: unos {0} m en 100 m.",
+ "It is almost flat.": "Es casi llano.",
+ "The heights are approximate. Slopes do not slow vehicles down here.": "Las alturas son aproximadas. Las pendientes no frenan a los vehículos aquí.",
+ "Show hills": "Mostrar colinas",
+ "Hide hills": "Ocultar colinas",
+ "heights:": "alturas:",
+ "With the hill here it has to climb or drop about {0} m for every 100 m. Real roads stay below {1} m. A longer way, or one that runs more along the hill, makes it flatter.": "Con la colina de aquí tiene que subir o bajar unos {0} m cada 100 m. Las carreteras reales no llegan a {1} m. Un camino más largo, o que siga más la ladera, la hace más llana."
 }

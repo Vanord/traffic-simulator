@@ -278,14 +278,18 @@ const LEVELS = 5, LEVEL = 6, STEEP = .08;
 // The level of a junction where streets with these levels meet: the one that most of them have, else the one closest to the ground.
 const meetAt = levels => { const n = new Map(); for (const v of levels) n.set(v || 0, (n.get(v || 0) || 0) + 1); return [...n].sort((x, y) => y[1] - x[1] || Math.abs(x[0]) - Math.abs(y[0]))[0]?.[0] || 0; };
 // How steep street i of lv, a result of extend(), has to be (.08 is 8 m up or down in 100 m) to reach its level from both ends, and to clear the
-// streets that it crosses on the way. 0 when it stays level.
-function slopeOf(lv, i) {
+// streets that it crosses on the way. 0 when it stays level. ground(p): metres of the land above the sea, when that is known; a bridge over a valley need not
+// follow it down, and a tunnel need not follow a hill up.
+function slopeOf(lv, i, ground = () => 0) {
   const r = lv.roads[i], own = r.level || 0, c = lengths(r.pts), L = c[c.length - 1];
-  const from = [r.a, r.b].map(n => { const q = lv.nodes[n]; return q.gate ? own : q.end ? 0 : meetAt(lv.roads.filter(x => !x.gone && touches(x, n)).map(x => x.level)); });
-  let most = (Math.abs(own - from[0]) + Math.abs(own - from[1])) * LEVEL / L;
+  const ends = [r.a, r.b].map(n => { const q = lv.nodes[n]; return q.gate ? own : q.end ? 0 : meetAt(lv.roads.filter(x => !x.gone && touches(x, n)).map(x => x.level)); }), from = [r.a, r.b].map((n, k) => ground([lv.nodes[n].x, lv.nodes[n].y]) + LEVEL * ends[k]);
+  const along = own || (ends[0] || ends[1] ? 1 : 0);          // a street on the ground follows it. A ramp may lie higher, on a bank
+  // need: how far the street has to climb or drop from height h to get to the height to, where more is fine for a bridge and less for a tunnel
+  const need = (h, to, way) => way > 0 ? Math.max(0, to - h) : way < 0 ? Math.max(0, h - to) : Math.abs(to - h), top = ground(sample(r.pts, c, L / 2)) + own * LEVEL;
+  let most = Math.max(Math.abs(from[0] - from[1]), need(from[0], top, along) + need(from[1], top, along)) / L;
   lv.roads.forEach((q, j) => {
-    if (j === i || q.gone || (q.level || 0) === own) return; const other = q.level || 0, clear = other + Math.sign(own - other);
-    for (const s of crossings(r, q)) for (const [k, run] of [[0, s], [1, L - s]]) { const up = (clear - from[k]) * Math.sign(own - from[k]); if (up > 0) most = Math.max(most, up * LEVEL / Math.max(1, run - (q.lanes[0] + q.lanes[1]) * LANE / 2)); }
+    if (j === i || q.gone || (q.level || 0) === own) return; const other = q.level || 0, way = Math.sign(own - other);
+    for (const s of crossings(r, q)) for (const [k, run] of [[0, s], [1, L - s]]) most = Math.max(most, need(from[k], ground(sample(r.pts, c, s)) + (other + way) * LEVEL, way) / Math.max(1, run - (q.lanes[0] + q.lanes[1]) * LANE / 2));
   });
   return most;
 }

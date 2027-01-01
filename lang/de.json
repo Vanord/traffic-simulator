@@ -948,5 +948,17 @@
  "Airport": "Flughafen",
  "Train station": "Bahnhof",
  "Car parks": "Parkplätze",
- "General": "Allgemein"
+ "General": "Allgemein",
+ "Hills": "Hügel",
+ "The heights of the ground could not be loaded. Open this map again to try once more.": "Die Höhen des Bodens konnten nicht geladen werden. Öffne diese Karte noch einmal, um es wieder zu versuchen.",
+ "The ground lies about {0} m above the sea.": "Der Boden liegt etwa {0} m über dem Meer.",
+ "The ground lies between {0} m and {1} m above the sea.": "Der Boden liegt zwischen {0} m und {1} m über dem Meer.",
+ "It climbs {0} m {1}.": "Anstieg von {0} m {1}.",
+ "Steepest part: about {0} m in 100 m.": "Steilste Stelle: etwa {0} m auf 100 m.",
+ "It is almost flat.": "Es ist fast eben.",
+ "The heights are approximate. Slopes do not slow vehicles down here.": "Die Höhen sind ungefähre Werte. Steigungen bremsen Fahrzeuge hier nicht.",
+ "Show hills": "Hügel zeigen",
+ "Hide hills": "Hügel ausblenden",
+ "heights:": "Höhen:",
+ "With the hill here it has to climb or drop about {0} m for every 100 m. Real roads stay below {1} m. A longer way, or one that runs more along the hill, makes it flatter.": "Mit dem Hügel hier muss sie auf 100 m etwa {0} m steigen oder fallen. Echte Straßen bleiben unter {1} m. Ein längerer Weg oder einer, der mehr am Hang entlang führt, macht sie flacher."
 }

@@ -42,6 +42,16 @@ class View {
     }
     this.clampCam();
   }
+  // hills: see hills.js, or null. They become a picture with one dot for each point of the grid: lighter where the ground faces the light in the top left corner, darker where it faces away.
+  setHills(H) {
+    this.relief = null; this.dirty = true; if (!H) return;
+    const {w, h, v, step, size} = H, cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'), d = g.createImageData(w, h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const x0 = Math.max(0, i - 1), x1 = Math.min(w - 1, i + 1), y0 = Math.max(0, j - 1), y1 = Math.min(h - 1, j + 1), up = ((v[j * w + x1] - v[j * w + x0]) / (x1 - x0) + (v[y1 * w + i] - v[y0 * w + i]) / (y1 - y0)) / step * .71, k = (j * w + i) * 4;
+      d.data[k] = d.data[k + 1] = d.data[k + 2] = up > 0 ? 255 : 0; d.data[k + 3] = Math.min(up > 0 ? .5 : .38, Math.abs(up) * 3) * 255;
+    }
+    g.putImageData(d, 0, 0); this.relief = {cv, x: size[0] - step / 2, y: size[1] - step / 2, w: w * step, h: h * step};
+  }
   zoneAt(p) { return (this.free || []).find(z => p[0] > z.b[0] && p[0] < z.b[2] && p[1] > z.b[1] && p[1] < z.b[3]) || null; }
   // Keeps the map in view and limits how far one can zoom.
   clampCam() { const s = this.reach || this.level.size, c = this.cam; c.z = T.clamp(c.z, Math.min(this.w / (s[2] - s[0]), this.h / (s[3] - s[1])) * .9, 22); const X = this.w / 2 / c.z, Y = this.h / 2 / c.z, fit = (v, a, b, r) => b - a < 2 * r ? (a + b) / 2 : T.clamp(v, a + r, b - r); c.x = fit(c.x, s[0], s[2], X); c.y = fit(c.y, s[1], s[3], Y); this.dirty = true; this.touched = performance.now(); }
@@ -206,7 +216,7 @@ class View {
   }
   // From here on, draw in metres instead of pixels.
   apply(g) { const c = this.cam, k = c.z * this.dpr; g.setTransform(k, 0, 0, k, (this.w / 2 - c.x * c.z) * this.dpr, (this.h / 2 - c.y * c.z) * this.dpr); }
-  // Draws the map, from the bottom up: land, water, parks, buildings, then streets by level (the deepest tunnel first, the highest bridge last), then places and roundabouts.
+  // Draws the map, from the bottom up: land, water, parks, buildings, hills, then streets by level (the deepest tunnel first, the highest bridge last), then places and roundabouts.
   ground() {
     const g = this.g, K = LOOK[this.dark ? 'dark' : 'light'], z = this.cam.z, s = this.level.size, net = this.net;
     const t0 = performance.now(), cv = this.cv[0]; this.look();
@@ -219,6 +229,7 @@ class View {
     g.fillStyle = K.lot; g.fill(this.lots); g.strokeStyle = T.WHY.parking.color; g.lineWidth = Math.max(.6, 1 / z); g.stroke(this.lots);
     g.strokeStyle = K.path; g.lineWidth = 3.5; g.stroke(this.paths); g.strokeStyle = K.side; g.lineWidth = 5; g.stroke(this.sides);
     for (const u in this.shapes) { g.fillStyle = K[u] || K.other; g.fill(this.shapes[u]); g.strokeStyle = `rgba(0,0,0,${K.edge})`; g.lineWidth = .5; g.stroke(this.shapes[u]); }
+    if (this.relief && this.hilly !== false) { const r = this.relief; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(r.cv, r.x, r.y, r.w, r.h); }
     if (this.city) for (const [i, w, col] of [[2, 1.4, K.tunnel], [1, z > .2 ? 1.8 : 1.1, K.road], [0, z > .2 ? 4.4 : 3, K.pavement], [0, z > .2 ? 3 : 2, K.kerb]]) { g.lineWidth = w / z; g.strokeStyle = col; g.stroke(this.far[i]); }
     else for (const lv of this.levels) {
       const R = this.roads.filter(x => x.r.level === lv && this.sees(x.r.box)), A = this.areas.filter(a => a.level === lv && this.sees(a.n.box));

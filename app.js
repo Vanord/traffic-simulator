@@ -846,6 +846,7 @@ function roadHtml(i) {
   h += '<h3>' + tr('Lanes') + '</h3>';
   for (const d of [0, 1]) if (L[d]) h += `<div class="row"><span>${bound(i, d)}</span>${step('lanes', L[d], '', `data-d="${d}"`, tr('lanes {0}', boundLow(i, d)))}</div>${edge ? only[d] ? `<p class="soft">${tr('Only buses may go this way')}</p>` : '' : `<label class="check"><input type="checkbox" data-only="${d}" id="only${d}" ${only[d] ? 'checked' : ''}>${tr('Only buses may go this way')}</label>`}${only[d] ? '' : `<label class="check"><input type="checkbox" data-bus="${d}" id="bus${d}" ${bus[d] && L[d] > 1 ? 'checked' : ''} ${L[d] < 2 ? 'disabled' : ''}>${L[d] < 2 ? tr('Kerb lane for buses only (needs two lanes)') : tr('Kerb lane for buses only')}</label>`}`;
   h += `<h3>${tr('Bridge or tunnel')}</h3><div class="row"><label for="roadLevel">${tr('Level')}</label>${pickOne('roadLevel', allLevels().map(v => [v, levelText(v)]), r.level || 0)}</div>${r.built !== undefined || r.lifted ? slopeHtml(level, [i]) : ''}<p class="soft">${tr('Streets on different levels pass over or under each other without a junction. This street comes up or down to the junctions at its two ends. Split it first to change only a part.')}</p>`;
+  h += groundHtml(i);
   h += `<div class="pair"><button data-do="split">${tr('Split this street')}</button>${splitsOf(i).map(([id, way]) => `<button data-do="unsplit" data-v="${id}">${tr(WAYS[way].join)}</button>`).join('')}</div>`;
   if (!r.built || partOf(i)) h += `<p><button class="full" data-do="wipe">${partOf(i) ? tr('Delete this part of the street') : tr('Delete this street')}</button></p>`;
   h += '<p class="soft">' + tr('To draw a part of a street again, split it, delete that part, and draw a new road from one end to the other.') + '</p>';
@@ -1180,7 +1181,23 @@ const levelText = v => v > 0 ? tr('{0}: on a bridge, about {1} m up', signed(v),
 const allLevels = () => Array.from({length: T.LEVELS * 2 + 1}, (_, k) => T.LEVELS - k);
 // What to say about a slope that real roads would not have. L: streets of lv, a result of T.extend().
 function slopeHtml(lv, L) {
-  const s = Math.max(0, ...L.map(i => T.slopeOf(lv, i))); return s > T.STEEP + .001 ? `<p class="worse">${tr('To reach its level it has to climb or drop about {0} m for every 100 m. Real roads stay below {1} m. Make it longer, or use a level closer to its ends.', Math.round(s * 100), T.STEEP * 100)} ${tr('The simulator allows it, a real city might not.')}</p>` : '';
+  const most = ground => Math.max(0, ...L.map(i => T.slopeOf(lv, i, ground))), flat = most(), s = hills ? most(p => T.heightAt(hills, p)) : flat; if (s <= T.STEEP + .001) return '';
+  if (flat <= T.STEEP + .001) return `<p class="worse">${tr('With the hill here it has to climb or drop about {0} m for every 100 m. Real roads stay below {1} m. A longer way, or one that runs more along the hill, makes it flatter.', Math.round(s * 100), T.STEEP * 100)} ${tr('The simulator allows it, a real city might not.')}</p>`;
+  return `<p class="worse">${tr('To reach its level it has to climb or drop about {0} m for every 100 m. Real roads stay below {1} m. Make it longer, or use a level closer to its ends.', Math.round(s * 100), T.STEEP * 100)} ${tr('The simulator allows it, a real city might not.')}</p>`;
+}
+// The heights of the ground on this map, see hills.js. null until they are there. noHills: they could not be loaded, for example without a connection.
+let hills = null, noHills = false;
+async function findHills(city, turn) {
+  const at = level.at || T.MIDDLE[city], size = level.size, key = 'hills:' + city, mineStill = () => turn === load; hills = null; noHills = false; view.setHills(null); if (!at) return;
+  let H = await vault('get', key).catch(() => null); const fits = H && H.size?.join() === size.join() && H.at?.join() === at.join();      // not when zones have been added since
+  if (!fits) { try { H = await T.loadHills(at, size); } catch { H = null; } if (H && (FILES.includes(city) || mine[city])) await vault('put', key, H).catch(() => {}); }
+  if (!mineStill()) return; hills = H; noHills = !H; view.setHills(H); if (pave) paved(); else render();
+}
+// What the ground does along street i, for the panel.
+function groundHtml(i) {
+  if (!hills) return noHills ? `<h3>${tr('Hills')}</h3><p class="soft">${tr('The heights of the ground could not be loaded. Open this map again to try once more.')}</p>` : '';
+  const G = T.groundAlong(hills, level.roads[i].pts), lo = Math.round(G.lo), hi = Math.round(G.hi), up = Math.round(Math.abs(G.climb)), steep = Math.round(G.steep * 100);
+  return `<h3>${tr('Hills')}</h3><p>${lo === hi ? tr('The ground lies about {0} m above the sea.', lo) : tr('The ground lies between {0} m and {1} m above the sea.', lo, hi)} ${up ? tr('It climbs {0} m {1}.', up, boundLow(i, G.climb > 0 ? 0 : 1)) : ''} ${steep ? tr('Steepest part: about {0} m in 100 m.', steep) : tr('It is almost flat.')}</p><p class="soft">${tr('The heights are approximate. Slopes do not slow vehicles down here.')}</p>`;
 }
 // Puts street i on level v, from one junction to the next. A drawn road in one piece keeps its level itself, so that it makes the junctions that belong to that level.
 // Any other street gets an entry of the type 'level' in the plan, which goes when the street is back on its old level.
@@ -1416,7 +1433,7 @@ const brushHtml = () => brush.k === 'walk' ? '<h2>' + tr('Add a crossing with li
 // A row of round buttons at the bottom of the map. It offers only what is possible with what is chosen now.
 const ICON = {
   edge: 'M12 3v18M22 8H4M8 4L4 8l4 4M2 16h18M16 12l4 4-4 4',
-  road: 'M7 21L10 3M17 21L14 3M12 5v2M12 11v2M12 17v2', area: 'M5 8l8-4 7 7-5 9-9-3z', sign: 'M12 14v8M12 2a6 6 0 100 12 6 6 0 000-12zM9 8h6', eye: 'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z', done: 'M6 6l12 12M18 6L6 18', check: 'M5 13l5 5L20 7',
+  hills: 'M2 19l6-10 4 6 3-5 7 9zM17 5h.1', road: 'M7 21L10 3M17 21L14 3M12 5v2M12 11v2M12 17v2', area: 'M5 8l8-4 7 7-5 9-9-3z', sign: 'M12 14v8M12 2a6 6 0 100 12 6 6 0 000-12zM9 8h6', eye: 'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z', done: 'M6 6l12 12M18 6L6 18', check: 'M5 13l5 5L20 7',
   priority: 'M4 6h16L12 20z', lights: 'M8 2h8v20H8zM12 6v.1M12 12v.1M12 18v.1', mini: 'M12 10a2 2 0 100 4 2 2 0 000-4zM5 9a8 8 0 0113-2M19 15a8 8 0 01-13 2', ring: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 9a3 3 0 100 6 3 3 0 000-6z', reset: 'M5 5v5h5M5 10a8 8 0 112 8', straight: 'M5 19L19 5', curve: 'M4 19C4 9 11 5 20 5',
   park: 'M8 21V4h5a4.5 4.5 0 010 9H8', bridge: 'M2 9h20M5 9v9M19 9v9M5 16c2-5 12-5 14 0', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', bends: 'M4 19l6-11 5 6 5-9M4 19h.1M10 8h.1M15 14h.1M20 5h.1', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', lanes: 'M5 3v18M19 3v18M12 4v3M12 10v4M12 17v3', both: 'M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4', arrow: 'M12 21V4M6 10l6-6 6 6', closed: 'M12 3a9 9 0 100 18 9 9 0 000-18zM6 6l12 12', flip: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4', back: 'M15 5l-7 7 7 7',
   split: 'M8 3v18M16 3v18M3 12h4M17 12h4M10 12h4', joined: 'M8 3v18M16 3v18M12 20V6M9.5 8.5L12 6l2.5 2.5', one: 'M12 21V4M6 10l6-6 6 6', two: 'M8 20V5M5 8l3-3 3 3M16 4v15M13 16l3 3 3-3', dual1: 'M8 20V5M5 8l3-3 3 3M16 20V5M13 8l3-3 3 3', dual2: 'M12 3v18M5 20V5M8 20V5M16 4v15M19 4v15', highway: 'M3 21L8 3M21 21L16 3M11 21V3M13 21V3'};
@@ -1468,7 +1485,7 @@ function menu() {
     else if (sub === 'level') { const v = r.level || 0; title = levelText(v); L = [dot('level', 'plus', tr('Higher'), {v: v + 1, off: v >= T.LEVELS}), dot('level', 'minus', tr('Lower'), {v: v - 1, off: v <= -T.LEVELS}), back]; }
     else if (sub === 'lanes') L = [...[0, 1].filter(d => W[d]).flatMap(d => [dot('lanes', 'minus', tr('{0}, one fewer', bound(i, d)), {v: -1, more: `data-d="${d}"`, off: W[d] < 2}), dot('lanes', 'plus', tr('{0}, one more', bound(i, d)), {v: 1, more: `data-d="${d}"`, off: W[d] > 4})]), back];
     else L = [dot('sub', SIGN.kmh(e.kmh || r.kmh), tr('Speed limit'), {v: 'kmh', sign: true, cls: 'sign'}), ...(edge ? [] : [dot('sub', 'both', tr('Direction'), {v: 'way', turn: turn(0)})]), ...(W[0] + W[1] ? [dot('sub', 'lanes', tr('Lanes'), {v: 'lanes'})] : []), dot('nolorry', SIGN.lorry(), tr('No lorries'), {sign: true, cls: 'sign', on: !!e.noLorry}), ...(edgesAt(i).length ? [dot('sub', 'edge', tr('Traffic from outside'), {v: 'edge'})] : []), ...(W[0] + W[1] ? [dot('newwalk', SIGN.walk(), tr('Crossing with lights'), {sign: true, cls: 'sign'})] : []), dot('sub', 'bridge', tr('Level'), {v: 'level'}), dot('split', 'split', tr('Split street')), ...splitsOf(i).map(([id, way]) => dot('unsplit', 'joined', tr(WAYS[way].short), {v: id})), ...(r.built ? [dot('bends', 'bends', tr('Move bends')), dot('noroad', 'bin', tr('Remove road'))] : []), ...(r.built && !partOf(i) ? [] : [dot('wipe', 'bin', partOf(i) ? tr('Delete part') : tr('Delete street'))]), ...(plan.roads[i] ? [dot('reset', 'reset', r.built ? tr('As drawn') : tr('As today'))] : []), dot('back', 'done', tr('Done'))];
-  } else { if (broken) title = tr('There is a gap in the streets.'); L = [dot('newroad', 'road', tr('New road')), dot('signs', 'sign', tr('Put up signs')), dot('newwalk', SIGN.walk(), tr('Crossing with lights'), {sign: true, cls: 'sign'}), dot('draw', 'area', tr('Draw an area')), dot('eye', 'eye', opt.signs === false ? tr('Show signs') : tr('Hide signs'))]; }
+  } else { if (broken) title = tr('There is a gap in the streets.'); L = [dot('newroad', 'road', tr('New road')), dot('signs', 'sign', tr('Put up signs')), dot('newwalk', SIGN.walk(), tr('Crossing with lights'), {sign: true, cls: 'sign'}), dot('draw', 'area', tr('Draw an area')), dot('eye', 'eye', opt.signs === false ? tr('Show signs') : tr('Hide signs')), ...(hills ? [dot('hills', 'hills', opt.hills === false ? tr('Show hills') : tr('Hide hills'))] : [])]; }
   const html = L.length ? `${title ? `<p>${esc(title)}</p>` : ''}<div${long ? ' class="long"' : ''}>${L.join('')}</div>` : '';
   if (html === menuWas) return; menuWas = html;
   const at = [...box.querySelectorAll('button')].indexOf(document.activeElement), along = long && box.querySelector('.long')?.scrollLeft; box.innerHTML = html; if (along) box.querySelector('.long').scrollLeft = along; box.hidden = !html; if (at >= 0) box.querySelectorAll('button')[at]?.focus({preventScroll: true});
@@ -1486,7 +1503,7 @@ const paving = (b, v, i) => ({
   turnround: () => { const P = pave.pts, flags = P.slice(1).map(p => p[2]).reverse(); pave.pts = P.slice().reverse().map((p, k) => [p[0], p[1], ...(k && flags[k - 1] ? [1] : [])]); paved(); },
   newwalk: () => { choose(null); brush = {k: 'walk'}; render(); }, walktimes: () => { mark = {kind: 'walk', i, k: +b.dataset.k}; sub = 'post'; panel.scrollTop = 0; render(); },
   signs: () => { choose(null); brush = {}; if (opt.signs === false) { opt.signs = true; saveOpt(); } render(); }, sign: () => { if (v === 'walk') return paving(b, v, i).newwalk(); brush = isNaN(v) ? {k: v} : {k: 'kmh', v: +v, whole: brush?.whole}; render(); }, whole: () => { brush.whole = !brush.whole; ghost = null; render(); },
-  repost: () => setPost(mark, +v), unpost: () => unpost(b.dataset.kind ? {kind: b.dataset.kind, i, d: +b.dataset.d, k: +b.dataset.k} : mark), nobrush: () => { brush = null; render(); }, eye: () => { opt.signs = opt.signs === false; saveOpt(); render(); },
+  repost: () => setPost(mark, +v), unpost: () => unpost(b.dataset.kind ? {kind: b.dataset.kind, i, d: +b.dataset.d, k: +b.dataset.k} : mark), nobrush: () => { brush = null; render(); }, hills: () => { opt.hills = view.hilly = opt.hills === false; view.dirty = true; saveOpt(); render(); }, eye: () => { opt.signs = opt.signs === false; saveOpt(); render(); },
   sub: () => { sub = v || null; render(); }, limit: () => edit(p => { road(p, i).kmh = +v; }), way: () => setDirs(i, v), onlybus: () => setOnly(i, +v, !onlyOf(i)[v]), nolorry: () => edit(p => { road(p, i).noLorry = !plan.roads[i]?.noLorry; })});
 
 // ---- drawing lane connections on the map ----
@@ -1682,6 +1699,7 @@ async function open(city) {
   sim.demand.hold = true; for (let i = 0; i < (level.big ? 900 : 4200); i++) sim.step(); sim.demand.hold = false;         // start with streets that are already busy
   const s = level.size; view.cam = {x: 0, y: 0, z: Math.max(view.w / (s[2] - s[0]), view.h / (s[3] - s[1])) * 1.25};
   const worst = jamList()[0]; if (level.big) view.cam.z = 0; else if (worst) { const n = level.nodes[worst[0]]; view.cam.x = n.x * .8; view.cam.y = n.y * .8; }
+  view.hilly = opt.hills !== false; findHills(city, turn);
   view.clampCam(); $('load').hidden = true; render(); stats();
 }
 // The numbers over the map and the live texts in the panel, twice a second.
@@ -2057,7 +2075,7 @@ async function dropMap(key, b) {
   if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
   if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = tr('Click again to remove'); b.classList.add('worse'); toast(tr('This removes the map and your changes on it from this browser.')); return; }
   const name = mine[key].name, manage = screen === 'import';
-  try { const m = cities[key] || await vault('get', key); for (const q of m?.zoned?.have || []) await vault('delete', rawKey(key, q)); await vault('delete', key); } catch {}
+  try { const m = cities[key] || await vault('get', key); for (const q of m?.zoned?.have || []) await vault('delete', rawKey(key, q)); await vault('delete', key); await vault('delete', 'hills:' + key); } catch {}
   delete mine[key]; delete cities[key]; store.set('ctl-maps', mine); try { localStorage.removeItem('ctl-plan-' + key); } catch {}
   if (opt.city === key) await open('london');
   listMaps(); if (manage) showImport(); toast(tr('{0} is removed.', name));
