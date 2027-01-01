@@ -19,6 +19,7 @@ Try out fixes for real traffic jams, in your browser. City traffic lab simulates
 - Draw an area, mark it as a school, shops and so on, and raise or lower its traffic.
 - Raise or lower the traffic that a main road or highway brings in from outside the map, or takes away.
 - Run a whole day, hour by hour: a weekday with schools open or closed, a Saturday, a Sunday or Christmas shopping. Draw your own day and your own kinds of place, and see when it jams.
+- Set the amount of traffic yourself, to the minute, such as 250% from 7:45 to 8:30. Save the day to a JSON file and load it again, on any map.
 - Click a vehicle to see where it is going and why.
 - Share your city: a button makes a link that opens the same map with all your changes. Nothing is stored online, everything is in the link.
 - Import any place from OpenStreetMap, from 600 m to 10 km across, and grow it zone by zone. Imported maps are saved only in your own browser.

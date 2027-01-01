@@ -199,13 +199,13 @@ const lanes = n => n + (n === 1 ? ' lane' : ' lanes');
 // ---- a whole day, hour by hour ----
 // opt.time is one of T.TIMES, or 'day:' and the key of a day. Ready-made days are in T.DAYS, the person's own in plan.days[key] = {name, hours}.
 // plan.kinds[key] = {name, peak, stay, hours} are kinds of place the person made; areas use them through their kind.
-// dayRow: the kind whose hours are open in the day panel. paint: hours being drawn. peaks: the last "Show when it jams". shownHour: the hour the panel was written for.
+// dayRow: the kind whose hours are open in the day panel. paint: hours being drawn. peaks: the last "Show when it jams". shownHour: the hour and the time the panel was written for.
 let dayRow = null, paint = null, peaks = null, shownHour = -1, clockHeld = false;
 const allDays = () => ({...T.DAYS, ...plan.days}), dayKey = () => { const k = opt.time.startsWith('day:') ? opt.time.slice(4) : null; return k && (Object.hasOwn(allDays(), k) ? k : 'weekday'); };
 const dayNow = () => { const k = dayKey(); return k && allDays()[k]; }, hourNow = () => sim ? sim.demand.hour : 6;
 const two = n => String(n).padStart(2, '0'), span = h => `${two(h)}:00 to ${two(h + 1)}:00`, clock = s => `${two(Math.floor(s / 3600) % 24)}:${two(Math.floor(s / 60) % 60)}`;
 // The chosen time in words, for the texts about estimates and results.
-const whenText = () => dayNow() ? `${span(hourNow())} on the day “${esc(dayNow().name)}”` : T.TIMES[opt.time].label.toLowerCase();
+const whenText = () => dayNow() ? `${rangeNow() < 0 ? span(hourNow()) : timeSpan(dayNow().amount, rangeNow())} on the day “${esc(dayNow().name)}”` : T.TIMES[opt.time].label.toLowerCase();
 // TESTED: minutes of traffic for each hour of the day when a whole day is tested. Small maps are quick enough for more.
 const TESTED = () => level.big ? 5 : 15;
 // What a worker needs to run a test: the whole day from 3:00, when the streets are empty, or the present hour standing still.
@@ -223,12 +223,12 @@ function hourChart(series, {now = -1, max = 0, height = 44, label = '', unit = v
   return `<div class="hours${series.length > 1 ? ' two' : ''}" style="height:${height}px" ${jump ? '' : `role="img" aria-label="${esc(label)}"`}>${series[0].map((_, h) => `<${jump ? `button data-do="jump" data-v="${h}" aria-label="Go to ${two(h)}:00, ${esc(unit(series.at(-1)[h]))}"` : 'span'} ${h === now ? 'class="now"' : ''} title="${span(h)}: ${esc(series.map(s => unit(s[h])).join(' today, ') + (series.length > 1 ? ' with your plan' : ''))}">${series.map(s => `<i style="height:${Math.min(100, s[h] / m * 100)}%"></i>`).join('')}</${jump ? 'button' : 'span'}>`).join('')}</div><div class="scale" aria-hidden="true">${[0, 6, 12, 18, 24].map(h => `<span>${two(h)}:00</span>`).join('')}</div>`;
 }
 const DAYPICK = () => { const o = (L, g) => `<optgroup label="${g}">${L.map(([k, l]) => `<option value="${k}" ${k === (dayKey() ? 'day:' + dayKey() : opt.time) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`, of = D => Object.entries(D || {}).map(([k, d]) => ['day:' + k, d.name]);
-  return `<select id="time">${o(Object.entries(T.TIMES).map(([k, v]) => [k, v.label]), 'One time, which stays')}${o(of(T.DAYS), 'A whole day')}${plan.days ? o(of(plan.days), 'My days') : ''}</select>`; };
+  return `<select id="time">${o(Object.entries(T.TIMES).map(([k, v]) => [k, v.label]), 'One time, which stays')}${o(of(T.DAYS), 'A whole day')}${plan.days ? o(of(plan.days), 'My days') : ''}<option value="new">My own times and amounts…</option></select>`; };
 function timeHtml() {
   const day = dayNow(); let h = `<h3>Time of day</h3><div class="row"><label for="time">Simulate</label>${DAYPICK()}</div>`;
-  if (!day) return h + '<p class="soft">Choose a whole day to watch the traffic change from hour to hour: a weekday with a school run, a Saturday, Christmas shopping, or a day you make yourself.</p>';
+  if (!day) return h + '<p class="soft">Choose a whole day to watch the traffic change from hour to hour: a weekday with a school run, a Saturday, Christmas shopping, or a day you make yourself. With “My own times and amounts” you say how much traffic there is from one time to another.</p>';
   const busy = T.busyBy(day), at = sim.demand.clock;
-  h += `<div class="row"><label for="clock">Clock</label><b id="clockNow">${clock(at)}</b></div>${hourChart([busy], {now: hourNow(), label: 'Amount of traffic by hour'})}
+  h += `<div class="row"><label for="clock">Clock</label><b id="clockNow">${clock(at)}</b></div>${day.amount ? timesChart(day.amount, 54) : hourChart([busy], {now: hourNow(), label: 'Amount of traffic by hour'})}
   <input type="range" id="clock" min="0" max="23.75" step="0.25" value="${Math.floor(at / 900) / 4}" aria-valuetext="${clock(at)}"><p class="soft">The bars show how much traffic there is. Drag the slider to go to another hour. After midnight the same day starts again.</p>
   <div class="row"><label for="pace">One hour takes</label>${pickOne('pace', [[5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes']], opt.pace)}</div><p class="soft"><span id="watch">${watchText()}</span> When an hour is shorter, queues have less time to grow.</p>
   <button class="full" data-do="day" style="margin-bottom:8px">See or change this day</button><button class="full" data-do="peaks">Show when it jams</button>`;
@@ -236,6 +236,76 @@ function timeHtml() {
   return h;
 }
 const watchText = () => { const m = Math.round(24 * opt.pace / opt.speed); return `At ${opt.speed}× speed the whole day lasts ${m < 90 ? `about ${m} minutes` : `about ${Math.round(m / 60)} hours`}.`; };
+// ---- a day with times of one's own, and days as files ----
+// day.amount = [[minute it starts, percent], ...] says how much traffic there is, whatever the places of the day say, see amountAt in sim.js.
+// STARTER: what such a day begins with. Streets that get much more than this for long lock up.
+const STARTER = [[0, 30], [300, 50], [420, 90], [465, 170], [510, 140], [540, 80], [960, 115], [1110, 80], [1200, 40]];
+const hhmm = m => `${Math.floor(m / 60)}:${two(m % 60)}`, until = (A, i) => i + 1 < A.length ? A[i + 1][0] : 1440, timeSpan = (A, i) => `${hhmm(A[i][0])} to ${hhmm(until(A, i))}`;
+// The time on the clock that counts now, as a place in the list. -1: this day has no times of its own.
+const rangeNow = () => { const A = dayNow()?.amount, m = sim ? sim.demand.clock / 60 : 360; return A ? A.findLastIndex(x => x[0] <= m) : -1; };
+// 7:45, 7.45, 745 or 7 as minutes since midnight; null when it is no time.
+function readTime(text) { const q = String(text).trim().match(/^(\d{1,2})(?:\s*[:.h]?\s*(\d{2}))?$/); if (!q) return null; const m = +q[1] * 60 + +(q[2] || 0); return +(q[2] || 0) < 60 && m <= 1440 ? m : null; }
+// Bars as wide as their time and as high as their percentage. A click goes to that time.
+function timesChart(A, height) {
+  const top = Math.max(100, ...A.map(x => x[1])), now = rangeNow();
+  return `<div class="times" style="height:${height}px"><u style="bottom:${100 / top * 100}%"></u>${A.map(([m, v], i) => `<button data-do="jump" data-v="${m / 60}" style="flex-grow:${until(A, i) - m}" ${i === now ? 'class="now"' : ''} title="${timeSpan(A, i)}: ${v}%" aria-label="Go to ${hhmm(m)}, ${v}%"><i style="height:${v / top * 100}%"></i></button>`).join('')}</div><div class="scale" aria-hidden="true">${[0, 6, 12, 18, 24].map(h => `<span>${two(h)}:00</span>`).join('')}</div>`;
+}
+// The list of times in the day panel. Each one starts where the one before it ends, so that no minute is missing or counted twice.
+function timesHtml(day, own) {
+  const A = day.amount; if (!A) return own ? '<h3>How much traffic</h3><p class="soft">It follows from the places below. Or say yourself how much there is from one time to another.</p><button class="full" data-do="owntimes">Set the amount by time</button>' : '';
+  return `<h3>How much traffic</h3>${timesChart(A, 90)}<p class="soft">100% is the usual traffic of this map at midday. Each time starts where the one before it ends. Write a time such as 7:45.</p>
+  <ul class="ranges">${A.map(([m, v], i) => `<li><span>${hhmm(m)} to</span><input data-times="end" data-i="${i}" value="${hhmm(until(A, i))}" maxlength="5" aria-label="End of the time that starts at ${hhmm(m)}"><input type="number" data-times="percent" data-i="${i}" min="0" max="${T.MOST}" step="5" value="${v}" aria-label="Percent of traffic from ${timeSpan(A, i)}"><span>%</span><button data-do="cuttime" data-v="${i}" ${until(A, i) - m < 2 ? 'disabled' : ''} title="Cut this time in two" aria-label="Cut ${timeSpan(A, i)} in two">+</button><button data-do="droptime" data-v="${i}" ${A.length < 2 ? 'disabled' : ''} title="Remove this time" aria-label="Remove ${timeSpan(A, i)}">−</button></li>`).join('')}</ul>
+  <p class="soft">+ cuts a time in two, and − removes it. Above about 150%, streets can lock up and stay jammed for hours.</p><button class="full" data-do="placetimes">Use the hours of the places instead</button>`;
+}
+const setTimes = A => edit(p => { p.days[dayKey()].amount = T.tidyAmount(A); });
+// Moves the end of time i. Times that it runs over disappear. When the last one ends before midnight, a new one fills the rest at 100%.
+function endTime(i, text) {
+  const A = dayNow().amount, m = readTime(text), from = A[i][0], next = A[i + 1];
+  if (m === null || m <= from) { render(); return toast(m === null ? 'Write a time such as 7:45, up to 24:00.' : `This time has to end after ${hhmm(from)}.`); }
+  if (A.length >= T.LONGEST && !next && m < 1440) { render(); return toast('A day can have ' + T.LONGEST + ' times. Remove one first.'); }
+  if (m === (next ? next[0] : 1440)) return render();
+  setTimes([...A.slice(0, i + 1), ...(m < 1440 ? [[m, next ? T.amountAt(A, Math.max(m, next[0])) : 100]] : []), ...A.slice(i + 1).filter(x => x[0] > Math.max(m, next[0]))]);
+}
+// Makes a day with times of its own and chooses it. d: a day from a file, otherwise an ordinary weekday with the times of STARTER.
+function addDay(d, kinds) {
+  if (Object.keys(plan.days || {}).length >= 12) { render(); return toast('A map can have 12 days of your own. Delete one first.'); }
+  const key = newKey(plan.days, 'day'), names = new Set(Object.values(allDays()).map(x => x.name)), base = (d?.name || 'My traffic times').slice(0, 36); let n = 1, name = base; while (names.has(name)) name = base + ' ' + ++n;
+  dayRow = null; screen = 'day'; sel = null; panel.scrollTop = 0;
+  pickTime('day:' + key, () => edit(p => { if (kinds) p.kinds = kinds; (p.days || (p.days = {}))[key] = {...(d || {hours: clone(T.WEEKDAY), amount: clone(STARTER)}), name}; })); return true;
+}
+// A day as a file people can read and change: times as text, and the hours of each kind of place. DAYMARK tells it from other files.
+const DAYMARK = 'city-traffic-day';
+function dayFile(day) {
+  const own = Object.fromEntries(Object.entries(plan.kinds || {}).filter(([k]) => day.hours[k])), list = a => '[' + a.join(', ') + ']';
+  const row = ([k, a]) => `    ${JSON.stringify(k)}: ${list(a)}`, A = day.amount;
+  return `{\n  "${DAYMARK}": 1,\n  "name": ${JSON.stringify(day.name)}${A ? `,\n  "times": [\n${A.map(([m, v], i) => `    {"from": "${hhmm(m)}", "to": "${hhmm(until(A, i))}", "percent": ${v}}`).join(',\n')}\n  ]` : ''},\n  "hours": {\n${Object.entries(day.hours).map(row).join(',\n')}\n  }${Object.keys(own).length ? `,\n  "kinds": ${JSON.stringify(own)}` : ''}\n}\n`;
+}
+async function saveDay() {
+  const day = dayNow() || T.DAYS.weekday, name = 'traffic-day-' + (day.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[łŁ]/g, 'l').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 50) || 'mine') + '.json';
+  try { await saver.save({filename: name, data: new Blob([dayFile(day)], {type: 'application/json'})}); toast(`Saved this day in ${name}.`); } catch (e) { if (e?.code !== 'declined') toast('The file could not be saved here.'); }
+}
+// Reads such a file. Only from counts: a time lasts until the next one starts. Kinds of place that are here already are used again.
+function loadDay(text) {
+  if (busy) return toast('Wait for the test to finish, or cancel it.');
+  let f; try { f = JSON.parse(text); } catch { return toast('That file can’t be read. Check its commas and brackets.'); }
+  if (!f || typeof f !== 'object' || !f[DAYMARK]) return toast('That file holds no day. Choose a file that was saved with “Save this day to a file”.');
+  let amount = null;
+  if (f.times !== undefined) {
+    const L = Array.isArray(f.times) ? f.times.map(x => [readTime(x?.from), x?.percent === null || x?.percent === '' ? NaN : +x?.percent]) : [], bad = L.findIndex(x => x[0] === null || x[0] === 1440 || !isFinite(x[1]));
+    if (!L.length || bad >= 0) return toast(L.length ? `Time number ${bad + 1} in that file is not right. It needs "from", such as "7:45", and "percent", such as 125.` : 'That file has no times in it.');
+    if (L.length > T.LONGEST) return toast('A day can have ' + T.LONGEST + ' times. That file has more.');
+    amount = T.tidyAmount(L);
+  }
+  const q = cleanDays({days: {day1: {name: f.name, hours: f.hours, amount}}, kinds: f.kinds}), day = q.days.day1, kinds = clone(plan.kinds || {});
+  for (const [k, v] of Object.entries(q.kinds || {})) {
+    const H = day.hours[k]; delete day.hours[k]; if (!H) continue;
+    let key = Object.keys(kinds).find(x => JSON.stringify(kinds[x]) === JSON.stringify(v)); if (!key) { if (Object.keys(kinds).length >= 12) continue; key = newKey({...kinds, ...q.kinds}, 'own'); kinds[key] = v; }
+    day.hours[key] = H;
+  }
+  if (addDay(day, Object.keys(kinds).length ? kinds : null)) toast(`“${day.name}” is loaded and chosen.`);
+}
+const filesHtml = save => `<h3>Days as files</h3>${save && saver ? '<button class="full" data-do="saveday" style="margin-bottom:8px">Save this day to a file</button>' : ''}<button class="full" data-do="pickday">Load a day from a file</button><input type="file" id="dayFile" accept=".json,application/json" hidden>`;
+
 // The panel for one day. Ready-made days can only be looked at; a copy of them can be changed.
 function dayHtml() {
   const key = dayKey() || 'weekday', day = allDays()[key], mine = !!plan.days?.[key], own = Object.entries(plan.kinds || {});
@@ -244,11 +314,12 @@ function dayHtml() {
     return `<li><button class="jam" data-do="dayrow" data-v="${k}" aria-expanded="${open}"><b>${esc(name)}</b>${open ? '' : hourChart([H], {max: 200, height: 34, label: 'By hour'})}</button>${open ? rowHtml(k, H, mine || !T.WEEKDAY[k], mine) : ''}</li>`;
   };
   const others = mine ? daysElsewhere() : [];
-  return `<button class="back" data-do="dayback">Back</button><h2>${esc(day.name)}</h2><p class="soft">How busy each kind of place is in every hour. 100% is its busiest hour on an ordinary weekday. These numbers are estimates.</p>
-  ${mine ? `<label for="dayName" class="soft">Name</label><input class="text" id="dayName" maxlength="40" value="${esc(day.name)}" style="margin-bottom:12px"><p>Click a kind of place, then draw its hours with the mouse or a finger.</p>` : '<p>This is a ready-made day. Make a copy to change its hours.</p><p><button class="main" data-do="copyday">Make a copy I can change</button></p>'}
+  return `<button class="back" data-do="dayback">Back</button><h2>${esc(day.name)}</h2>
+  ${mine ? `<label for="dayName" class="soft">Name</label><input class="text" id="dayName" maxlength="40" value="${esc(day.name)}" style="margin-bottom:12px">` : '<p>This is a ready-made day. Make a copy to change its hours.</p><p><button class="main" data-do="copyday">Make a copy I can change</button></p>'}
+  ${timesHtml(day, mine)}<h3>${day.amount ? 'Where people go' : 'How busy each place is'}</h3><p class="soft">${day.amount ? 'These hours only decide where the traffic goes, not how much there is. Areas you marked as a school, shops and so on still follow them.' : 'How busy each kind of place is in every hour.'} 100% is its busiest hour on an ordinary weekday. These numbers are estimates.${mine ? ' Click a kind of place, then draw its hours with the mouse or a finger.' : ''}</p>
   <ul class="list">${Object.entries(ROWS).map(row).join('')}</ul><p class="soft" style="margin-top:10px">Homes have no hours of their own. People leave home for these places and go back afterwards.</p>
   <h3>My own kinds of place</h3><p class="soft">Make a stadium, a market or anything else with its own hours. Then draw an area on the map and choose it under “What is here”.</p>${own.length ? `<ul class="list" style="margin-bottom:10px">${own.map(([k, v]) => row([k, v.name])).join('')}</ul>` : ''}<button class="full" data-do="addkind">Add a kind of place</button>
-  ${mine ? `<h3>This day</h3>${others.length ? `<div class="row"><label for="bring">Take all hours from</label><select id="bring"><option value="">Choose a day</option>${others.map((o, i) => `<option value="${i}">${esc(o.label)}</option>`).join('')}</select></div>` : ''}<div class="pair"><button data-do="copyday">Make a copy</button><button data-do="delday">Delete this day</button></div>` : ''}`;
+  ${mine ? `<h3>This day</h3>${others.length ? `<div class="row"><label for="bring">Take all hours from</label><select id="bring"><option value="">Choose a day</option>${others.map((o, i) => `<option value="${i}">${esc(o.label)}</option>`).join('')}</select></div>` : ''}<div class="pair"><button data-do="copyday">Make a copy</button><button data-do="delday">Delete this day</button></div>` : ''}${filesHtml(true)}`;
 }
 function rowHtml(k, H, can, mine) {
   const own = plan.kinds?.[k], hour = h => Array.from({length: 24}, (_, i) => [i + h, two(i + h) + ':00']);
@@ -273,7 +344,7 @@ function copyDay() {
   if (Object.keys(plan.days || {}).length >= 12) return toast('A map can have 12 days of your own. Delete one first.');
   const key = newKey(plan.days, 'day'), d = clone(allDays()[dayKey() || 'weekday']), names = new Set(Object.values(allDays()).map(x => x.name)); let n = 1, name;
   do { name = ('Copy of ' + d.name.replace(/^Copy of | \d+$/g, '')).slice(0, 36) + (n++ > 1 ? ' ' + n : ''); } while (names.has(name));
-  pickTime('day:' + key, () => edit(p => { (p.days || (p.days = {}))[key] = {name, hours: d.hours}; }));
+  pickTime('day:' + key, () => edit(p => { (p.days || (p.days = {}))[key] = {...d, name}; }));
 }
 // A new kind of place, busy from 9:00 to 17:00 until other hours are drawn. area: the area that becomes one.
 function addKind(area) {
@@ -309,12 +380,12 @@ async function findPeaks() {
   if (R && key === opt.time) { const held = R[0][0].hours.map((_, h) => mean(R[0].map(x => x.hours[h].held))); peaks = {held, top: held.indexOf(Math.max(...held))}; }
   render();
 }
-// The days and kinds of a plan from outside, checked: 24 numbers from 0 to 200 for each row.
+// The days and kinds of a plan from outside, checked: 24 numbers from 0 to 200 for each row, and the times if the day has its own.
 function cleanDays(p) {
   const o = {}, H = a => Array.isArray(a) && a.length === 24 ? a.map(v => Math.round(T.clamp(+v || 0, 0, 200))) : null, name = (v, d) => String(v || d).slice(0, 40);
   const some = (x, re) => x && typeof x === 'object' ? Object.entries(x).filter(([k, v]) => re.test(k) && v && typeof v === 'object').slice(0, 12) : [];
   for (const [k, v] of some(p.kinds, /^own\d{1,4}$/)) (o.kinds || (o.kinds = {}))[k] = {name: name(v.name, 'My place'), peak: Math.round(T.clamp(+v.peak || 0, 0, 2000)), stay: Math.round(T.clamp(+v.stay || 0, 0, 23)), hours: H(v.hours) || T.WEEKDAY.shop.slice()};
-  for (const [k, v] of some(p.days, /^day\d{1,4}$/)) { const hours = {}; for (const r in ROWS) hours[r] = H(v.hours?.[r]) || T.WEEKDAY[r].slice(); for (const r in o.kinds) { const q = H(v.hours?.[r]); if (q) hours[r] = q; } (o.days || (o.days = {}))[k] = {name: name(v.name, 'My day'), hours}; }
+  for (const [k, v] of some(p.days, /^day\d{1,4}$/)) { const hours = {}; for (const r in ROWS) hours[r] = H(v.hours?.[r]) || T.WEEKDAY[r].slice(); for (const r in o.kinds) { const q = H(v.hours?.[r]); if (q) hours[r] = q; } const amount = T.tidyAmount(v.amount); (o.days || (o.days = {}))[k] = {name: name(v.name, 'My day'), hours, ...(amount ? {amount} : {})}; }
   return o;
 }
 // Drawing the bars: every bar the pointer passes gets its height, in steps of 5%.
@@ -334,9 +405,18 @@ const dayActs = {
   addkind: () => { addKind(); panel.querySelector('.sheet')?.scrollIntoView({block: 'center'}); },
   delkind: () => { const k = dayRow; dayRow = null; edit(p => { (p.areas || []).forEach((a, i) => { if (a.kind === k) setKind(p, i, ''); }); delete p.kinds[k]; for (const d of Object.values(p.days || {})) delete d.hours[k]; }); },
   sethours: () => { const a = +$('setA').value, b = +$('setB').value, v = +$('setV').value, H = hoursOf(allDays()[dayKey() || 'weekday'], dayRow).slice(); if (b <= a) return toast('The second time has to be later than the first.'); for (let h = a; h < b; h++) H[h] = v; setHours(dayRow, H); },
+  // The times start out as what the places gave until now, in steps of 10%.
+  owntimes: () => { const A = T.busyBy(dayNow()).map((v, h) => [h * 60, Math.round(v * 10) * 10]); setTimes(A.filter((x, i) => !i || x[1] !== A[i - 1][1])); },
+  placetimes: () => edit(p => { delete p.days[dayKey()].amount; }),
+  cuttime: i => { const A = dayNow().amount, a = A[i][0], b = until(A, +i), half = (a + b) / 2, m = b - a > 10 ? Math.round(half / 5) * 5 : Math.round(half); if (A.length >= T.LONGEST) return toast('A day can have ' + T.LONGEST + ' times. Remove one first.'); setTimes([...A, [m, A[i][1]]]); },
+  droptime: i => { const A = dayNow().amount; setTimes(+i ? A.filter((_, k) => k !== +i) : [[0, A[1][1]], ...A.slice(2)]); },
+  saveday: () => { saveDay(); }, pickday: () => $('dayFile').click(),
   peaks: () => { findPeaks(); }, jump: v => jump(+v)};
 function dayChange(t) {
-  if (t.id === 'time') pickTime(t.value);
+  if (t.id === 'time') { if (t.value === 'new') addDay(); else pickTime(t.value); }
+  if (t.dataset.times === 'end') endTime(+t.dataset.i, t.value);
+  if (t.dataset.times === 'percent') { const A = clone(dayNow().amount), v = parseFloat(t.value); if (!isFinite(v)) { render(); return toast('Write a percentage from 0 to ' + T.MOST + '.'); } A[t.dataset.i][1] = v; setTimes(A); }
+  if (t.id === 'dayFile' && t.files[0]) { t.files[0].text().then(loadDay, () => toast('That file can’t be read.')); t.value = ''; }
   if (t.id === 'clock') jump(+t.value);
   if (t.id === 'pace') { opt.pace = +t.value; saveOpt(); render(); }
   if (t.id === 'dayName') { const k = dayKey(); edit(p => { p.days[k].name = t.value.trim().slice(0, 40) || 'My day'; }); }
@@ -349,8 +429,9 @@ function dayChange(t) {
 function dayStats() {
   if (!dayNow()) return; const at = sim.demand.clock, el = $('clockNow');
   if (el && !clockHeld) { el.textContent = clock(at); $('clock').value = at / 3600; }
-  if (shownHour === hourNow()) return; shownHour = hourNow();
-  panel.querySelectorAll('.hours').forEach(box => { if (!box.closest('.sheet,.jam,.still')) [...box.children].forEach((b, h) => b.classList.toggle('now', h === shownHour)); });
+  const slot = hourNow() + '|' + rangeNow(); if (shownHour === slot) return; shownHour = slot; const r = rangeNow();
+  panel.querySelectorAll('.times').forEach(box => box.querySelectorAll('button').forEach((b, i) => b.classList.toggle('now', i === r)));
+  panel.querySelectorAll('.hours').forEach(box => { if (!box.closest('.sheet,.jam,.still')) [...box.children].forEach((b, h) => b.classList.toggle('now', h === hourNow())); });
   if (sel?.area !== undefined && screen === 'home' && !pen && !/INPUT|SELECT/.test(panel.contains(document.activeElement) ? document.activeElement.tagName : '')) render();
 }
 
@@ -426,7 +507,7 @@ function penHtml() {
 }
 const counts = new Map();
 function countOf(i) {                            // vehicles an hour in this area, with and without its settings
-  const all = plan.areas, key = JSON.stringify([opt.city, opt.time, dayNow() && hourNow(), plan.days, plan.kinds, opt.volume, plan.edges, all, i]); if (counts.has(key)) return counts.get(key);
+  const all = plan.areas, key = JSON.stringify([opt.city, opt.time, dayNow() && hourNow(), rangeNow(), plan.days, plan.kinds, opt.volume, plan.edges, all, i]); if (counts.has(key)) return counts.get(key);
   const flat = all.map((a, k) => k === i ? {...a, out: 1, in: 1} : a), r = {now: T.countArea(base, settings(), all[i], 24000), usual: T.countArea(base, {...settings(), areas: flat}, flat[i], 24000)};
   if (counts.size > 40) counts.clear(); counts.set(key, r); return r;
 }
@@ -446,7 +527,7 @@ function setEdge(E, way, v) {                    // way: 'in' or 'out'. v: 1 is 
 const nearStep = v => STEPS.reduce((b, x, k) => Math.abs(x - v) < Math.abs(STEPS[b] - v) ? k : b, 0);
 const anHour = v => v < 1 ? 'none' : v < 10 ? 'under 10' : 'about ' + Math.round(v / 10) * 10;
 function edgeCount(E) {                          // vehicles an hour there, with and without its settings
-  const e = edgeSet(E), key = JSON.stringify(['edge', opt.city, opt.time, dayNow() && hourNow(), plan.days, plan.kinds, opt.volume, plan.areas, plan.edges, E.at]); if (counts.has(key)) return counts.get(key);
+  const e = edgeSet(E), key = JSON.stringify(['edge', opt.city, opt.time, dayNow() && hourNow(), rangeNow(), plan.days, plan.kinds, opt.volume, plan.areas, plan.edges, E.at]); if (counts.has(key)) return counts.get(key);
   const now = T.countEdge(base, settings(), E, 16000), r = {now, usual: e.in === 1 && e.out === 1 ? now : T.countEdge(base, {...settings(), edges: (plan.edges || []).filter(x => x !== e)}, E, 16000)};
   if (counts.size > 40) counts.clear(); counts.set(key, r); return r;
 }
@@ -1643,6 +1724,7 @@ async function loadMaps(text) {
 async function takeFiles(list) {
   const F = [...list];
   for (const f of F) if ((await f.slice(0, MARK.length).text()) === MARK) return loadMaps(await f.text());
+  for (const f of F) if (/^\s*\{\s*"city-traffic-day"/.test(await f.slice(0, 200).text())) return loadDay(await f.text());
   if (!want.join || screen !== 'zone') {          // a zone next to the open map joins it, wherever the file is added
     want.join = null; const z = !busy && !want.again && growth(), L = z && F.every(f => f.size < 2.5e8) ? await Promise.all(F.map(async f => zoneOf(z, T.boxOf(await f.slice(0, 5000).text())))) : [];
     if (!L.length || !L.every(q => q && !z.have.some(x => same2(x, q)))) return takeFile(F[0]);
