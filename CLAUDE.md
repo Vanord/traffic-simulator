@@ -49,7 +49,7 @@ There is no test runner. Each script prints its counts: overlaps, `bad` and `nan
 - `develop` collects the changes. Start every branch from `develop` and open its pull request with `develop` as the base. GitHub suggests `main`, so set the base yourself.
 - To go live, open a pull request from `develop` to `main` that lists what is new. Merge it with a merge commit, not a squash, or the two branches drift apart. Keep `develop` afterwards.
 - Release notes: a pull request that changes something people notice adds a line under "Next" in `CHANGELOG.md`, in plain words and with its number. Say there too when test results shift or a saved map needs "Import again".
-- The pull request that goes live turns "Next" into a version with the date, and puts an empty "Next" above it. New features raise the second number (1.1 to 1.2), fixes alone add a third (1.1.1). After the merge, publish a GitHub release from `main` with the tag `v1.2` and the same text.
+- The pull request that goes live turns "Next" into a version with the date, and puts an empty "Next" above it. New features raise the second number (1.1 to 1.2), fixes alone add a third (1.1.1). After the merge, publish a GitHub release from `main` with the tag `v1.2` and the same text. Claude sessions may be refused that step; then give the owner a filled-in link to `releases/new`.
 - GitHub Pages serves only `main`. To try `develop` first, check it out and run the web server above, or pack it into one page that opens with a double-click: `python3 tools/pack_home.py . preview.html`. Don't commit that file.
 
 ## Rules that are easy to break
