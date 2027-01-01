@@ -38,6 +38,18 @@ A traffic simulator that runs in the browser.
 - Lane choices on the roundabout itself are in `nodes[id].joins = {arm: {lane: [refs]}}`. The entries use `roads[id].joins`, as at crossroads.
 - `node tests/roundabouts.js - data/london.json 1.6` builds roundabouts under heavy traffic and looks for lock-ups.
 
+## Lights
+
+- Lights go through steps. In a plan: `nodes[id].stages = [{<road>: mask}]` says who has green in each step, with the arrow masks (1 left, 2 straight, 4 right, 7 everything), and `greens` has the seconds. A street that is in no step has no light and gives way to the others. An empty step stops everybody who has a light.
+- Without `stages`, `Network._signals` makes the steps: opposite approaches together, or one at a time with `split: true`. Short links between two junctions then get no light. `stepsFor` holds the ready-made orders, also the one where turns across oncoming traffic get their own step. `node.steps` always has the steps in use.
+- `net.light(link, next)` is the light for one way on. `link.green` says in which steps each way is green. A way that stays green in the next step gets no amber. A way that the steps forget goes along with the rest of its approach, so that nobody is stuck for ever; the page refuses such steps (`forgotten`).
+- A roundabout has lights only with `stages`. Its streets use mask 7. While a street has green, traffic going round waits in front of it, but whoever leaves the roundabout there may go. `link.post` is the junction whose clock counts, because the nodes on the circle have none.
+- A step nobody waits for is left out (`Sim._nextStep`), and a green nobody uses ends early (`Sim._skipEmptyGreens`).
+- In `app.js`, `putSteps` is the one place that writes steps. `net.clashes` finds steps where crossing traffic is green together, and `sharing` finds turns with their own light but without their own lane. Both only give advice.
+- Small roundabouts on wide streets have little room, so lights often make them worse. That is real, not a fault.
+- Lights in OpenStreetMap don't say which turns have their own green, so an imported map always starts with the usual order.
+- Check: `node tests/lights.js data/london.json`.
+
 ## Destinations and areas
 
 - Every vehicle has a reason (`why`, see `WHY` in `sim.js`) and, when the map has a fitting place, a target (`to`). Otherwise it leaves the map for it. `TIMES` holds the reasons by time of day.

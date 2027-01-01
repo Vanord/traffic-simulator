@@ -19,6 +19,8 @@ for(const want of [10,40]){
 }
 const net=new T.Network(l,plan);let j=0;for(const k of net.links){if(j>5||k.road.id<0||!/^r\d+[<>]$/.test(k.key)||k.n<1)continue;const q=k.out.filter(x=>/^r\d+[<>]$/.test(x.key)).flatMap(x=>(k.joins.get(x)?.[0]||[]).slice(0,1).map(a=>x.key+':'+a));if(q.length){const was=JSON.stringify(plan);put('roads',k.road.id,{joins:{[k.dir]:{0:q}}});if(JSON.stringify(plan)!==was)j++}}
 ok('has lane connections',j>0,j);
+let lit=0;e.nodes.forEach((q,n)=>{if(q.gate||lit>2||plan.nodes[n])return;const R=e.roads.map((r,i)=>i).filter(i=>e.roads[i].a===n||e.roads[i].b===n);if(R.length<3||R.some(i=>plan.roads[i]))return;const was=JSON.stringify(plan);put('nodes',n,{control:'lights',stages:R.map(i=>({[i]:7})),greens:R.map(()=>12)});if(JSON.stringify(plan)!==was)lit++});
+ok('has lights with their own steps, on streets that are not changed',lit>0,lit);
 const text=await T.toLink({v:1,plan,marks:T.marksOf(T.extend(l,plan),plan)}),got=await T.fromLink(text);
 ok('only letters that a link allows',/^[\w-]+$/.test(text));ok('text comes back whole',JSON.stringify(got.plan)===JSON.stringify(plan));
 const back=T.carryPlan(T.mapOfMarks(got.marks),l,got.plan),sort=o=>o&&typeof o==='object'&&!Array.isArray(o)?Object.fromEntries(Object.keys(o).sort().map(k=>[k,sort(o[k])])):o;

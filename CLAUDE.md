@@ -29,6 +29,7 @@ node tests/built.js data/london.json
 node tests/posts.js data/london.json
 node tests/whole.js data/london.json
 node tests/share.js data/london.json
+node tests/lights.js data/london.json
 node tests/twins.js data/london.json
 ```
 
@@ -43,7 +44,7 @@ There is no test runner. Each script prints its counts: overlaps, `bad` and `nan
 - The same seed must give the same trips whatever the plan, or comparing a plan with today means nothing. `Demand.one` always draws twelve random numbers, so keep that fixed. Don't use `Math.random` in `sim.js`.
 - A `Network` is never changed after it is built. Every edit builds a new one and `Sim.adopt` moves the vehicles over.
 - Roads that people draw (`plan.built`) cut streets in two and shift numbers. Use `rebuilt()` to change them, and `road.root` to compare a street with today's.
-- Every change to a plan goes through `edit()` in `app.js`. A new field in a plan also needs `tidy`, `cleanPlan`, `changes` and `carryPlan`.
+- Every change to a plan goes through `edit()` in `app.js`. A new field in a plan also needs `tidy`, `cleanPlan`, `changes` and `carryPlan`, and `marksOf` if it names a street or junction.
 - The page works on `T.whole(map)`, where a street that nothing joins is one piece. Plans without `form: 2` count on the map before that, see `T.planOnWhole`.
 - Links that people shared (`#city=…`) have to keep opening. Don't change the meaning of a field in them; for another format raise `v` and still read the old one.
 - Plans and maps are saved in visitors' browsers (`ctl-*` in localStorage, `city-traffic-lab` in IndexedDB). Keep old ones readable.
