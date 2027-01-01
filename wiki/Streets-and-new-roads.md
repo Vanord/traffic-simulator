@@ -31,6 +31,8 @@ While a street is missing, some trips may have no way. The page then says so, le
 4. Click another street to end there, or click the last dot to end the road where it is.
 5. Press the green **Build** button.
 
+To start or end on a roundabout, click its edge where you want the road to join. If another street is in the way there, the dot moves to the nearest free place. Drag it round the circle to choose another one.
+
 | Kind | Lanes |
 | --- | --- |
 | One-way street | 1 |
