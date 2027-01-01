@@ -30,3 +30,12 @@ const km = L => L.reduce((s, q) => s + size(q), 0), put = (was, p, built) => { c
   const c = T.carryPlan(map, JSON.parse(JSON.stringify(map)), plan); ok('a new import keeps what was deleted', Math.abs(km(live(T.extend(map, c.plan))) - km(live(T.extend(map, plan)))) < 1, c.kept + ' of ' + c.all); }
 // what people changed elsewhere on the street stays
 { const i = map.roads.findIndex(q => inner(q) && size(q) > 120), q = map.roads[i], p = {nodes: {}, roads: {[i]: {kmh: 20, bumps: [10]}}}, g = [away(1, q, .5, 1, i)], a = put(map, p, g), b = put(T.extend(map, a), a, []); ok('other changes stay on the part that is left', a.roads[i].kmh === 20 && a.roads[i].bumps[0] === 10 && b.roads[i].kmh === 20, JSON.stringify(a.roads)); }
+// lanes into a roundabout and steps of the lights may name a street that is taken away: the others go on as before
+{ let n = 0, good = 0, lit = 0, green = 0; const arms = k => map.roads.map((q, i) => i).filter(i => map.roads[i].a === k || map.roads[i].b === k);
+  map.nodes.forEach((_, k) => { const A = arms(k), x = A.find(i => inner(map.roads[i])); if (map.nodes[k].gate || A.length < 4 || x === undefined) return; const g = [away(1, map.roads[x], 0, 1, x)];
+    const ring = {nodes: {[k]: {control: 'ring', ring: {r: 22, lanes: 2}}}, roads: {}}, open = new T.Network(map, ring);
+    if (n < 15 && !open.error) { for (const l of open.entries(open.nodes[k])) if (l.road.id !== x) ring.roads[l.road.id] = {exits: {[l.dir]: {0: [x]}}};
+      const p = put(map, ring, g), N = p && !T.check(map, p, base, true) && new T.Network(map, p); if (N && !N.error) { n++; if (N.links.every(l => !l.goes || l.goes.every(q => !q || q.every(o => !T.extend(map, p).roads[o.road.id]?.gone)))) good++; } }
+    if (lit < 15) { const lights = {nodes: {[k]: {control: 'lights', stages: [{[A.find(i => i !== x)]: [x]}, Object.fromEntries(A.map(i => [i, 7]))]}}, roads: {}}, p = put(map, lights, g), N = p && !T.check(map, p, base, true) && new T.Network(map, p);
+      if (N && !N.error) { lit++; const s = new T.Sim(N, new T.Demand(base, 2, S)); s.prefill(20); for (let t = 0; t < 1200; t++) s.step(); if (s.done > 0) green++; } } });
+  ok('lanes for a deleted exit are free again', n && good === n, `${good} of ${n}`); ok('lights that lead to a deleted street still work', lit && green === lit, `${green} of ${lit}`); }

@@ -42,12 +42,14 @@ A traffic simulator that runs in the browser.
 
 ## Lights
 
-- Lights go through steps. In a plan: `nodes[id].stages = [{<road>: mask}]` says who has green in each step, with the arrow masks (1 left, 2 straight, 4 right, 7 everything), and `greens` has the seconds. A street that is in no step has no light and gives way to the others. An empty step stops everybody who has a light.
-- Without `stages`, `Network._signals` makes the steps: opposite approaches together, or one at a time with `split: true`. Short links between two junctions then get no light. `stepsFor` holds the ready-made orders, also the one where turns across oncoming traffic get their own step. `node.steps` always has the steps in use.
+- Lights go through steps. In a plan: `nodes[id].stages = [{<road>: 7 or [<road>, …]}]` says who has green in each step: 7 for everybody from that street, a list for those on the way to these streets. `greens` has the seconds. A street that is in no step has no light and gives way to the others. An empty step stops everybody who has a light.
+- Older plans have arrow masks there (1 left, 2 straight, 4 right, also added up). They go by the angle, so where a street bends, two ways on can share one. `net.greens` turns them into lists when the network is built, and the page saves lists from the next change on. `link.ways` has every way on, also those that the plan closes with arrows.
+- Without `stages`, `Network._signals` makes the steps: opposite approaches together, or one at a time with `split: true`. Short links between two junctions then get no light. `stepsFor` holds the ready-made orders, also the one where turns across oncoming traffic get their own step. The way to the street on the other side is never such a turn, even if the street bends. `node.steps` always has the steps in use.
 - `net.light(link, next)` is the light for one way on. `link.green` says in which steps each way is green. A way that stays green in the next step gets no amber. A way that the steps forget goes along with the rest of its approach, so that nobody is stuck for ever; the page refuses such steps (`forgotten`).
 - A roundabout has lights only with `stages`. Its streets use mask 7. While a street has green, traffic going round waits in front of it, but whoever leaves the roundabout there may go. `link.post` is the junction whose clock counts, because the nodes on the circle have none.
 - A step nobody waits for is left out (`Sim._nextStep`), and a green nobody uses ends early (`Sim._skipEmptyGreens`).
 - In `app.js`, `putSteps` is the one place that writes steps. `net.clashes` finds steps where crossing traffic is green together, and `sharing` finds turns with their own light but without their own lane. Both only give advice.
+- The buttons of a step stand for one way on each. `wayIcon` draws them as seen on the map, not as the driver sees them, with the letter of the street from `approaches`. `data-see` (`step:from:to`) says what the pointer is on, and `seenWays` gives `view.ways` the lines to draw over the junction.
 - Small roundabouts on wide streets have little room, so lights often make them worse. That is real, not a fault.
 - Lights in OpenStreetMap don't say which turns have their own green, so an imported map always starts with the usual order.
 - Check: `node tests/lights.js data/london.json`.
@@ -96,9 +98,13 @@ A traffic simulator that runs in the browser.
 - Zones under 1.5 km keep their buildings, larger ones show land use.
 - Measured on 8 zones of Warsaw (2,830 junctions, 2,850 vehicles): building takes about a minute, a street edit about 2 seconds, and the simulation runs about 40 times faster than real time.
 
-## Lanes for the first exit only
+## Exits for each lane into a roundabout
 
-- `plan.roads[id].first = {dir: [lanes]}` marks lanes into a roundabout. In the route search (`Network._lanes`, `back`) such a lane leads straight to the first street where one can leave, so only traffic going there picks it. `c.quit` keeps a vehicle to it while it is on the roundabout. City buses follow their line and avoid the lane when it does not suit them.
+- `plan.roads[id].exits = {dir: {lane: [roads]}}` keeps a lane into a roundabout for some exits, named by their street, as on a turbo roundabout. Lanes that are not listed may use every exit. `first = {dir: [lanes]}` is the older form for the first exit only. Plans and links with it still work, and the page turns it into `exits` when somebody changes the lanes there.
+- `Network._exits` fills `link.goes[lane]` with the links of those exits. In the route search (`Network._lanes`, `back`) such a lane leads straight to each of its exits, so only traffic going there picks it. `route().exit` says which one to take, and `c.quit` keeps a vehicle to it while it is on the roundabout. `lanesFor(x)` tells which lanes inside lead to exit x.
+- Vehicles with an exit to take stay in one lane inside and move to the kerb only to leave (`Sim._best`). City buses follow their line and avoid a lane that does not suit them.
+- "Share the exits like a turbo roundabout" is `Network.shareExits`. On the map, a lane that enters can be sent to an exit (`leads`, `flipExit`, `roundWay` in `app.js`).
+- `node tests/exits.js data/london.json` makes turbo roundabouts and checks that nobody takes a wrong exit. `tests/first-exit.js` does the same for the older form.
 - `across()` in `app.js` warns when another street runs over the circle of a roundabout without joining it.
 - A file that is broken, incomplete or for another place is named in the panel (`T.faulty`, `say` in `takeZones`). A zone file added on the import page joins the open map when it is next to it (`zoneOf`).
 
@@ -164,7 +170,7 @@ A traffic simulator that runs in the browser.
 ## Deleted streets
 
 - In a plan: an entry `{id, type: 'gone', pts: [start, between, end], of}` in `plan.built` takes that stretch of a street or drawn road away. It knows both ends by place, so it stays the same when a split or a drawn road next to it goes. `of` only decides between two streets on the same line.
-- `takeAway` cuts the street where needed and marks the pieces with `road.gone`. They keep their numbers and have no lanes. Everything that goes through `level.roads` to find a street has to skip them. At the junctions left behind (`level.loose`), `extend` takes lights and roundabouts away when fewer than three streets remain, and makes a dead end (`node.end`) where only one does.
+- `takeAway` cuts the street where needed and marks the pieces with `road.gone`. They keep their numbers and have no lanes. Everything that goes through `level.roads` to find a street has to skip them. At the junctions left behind (`level.loose`), `extend` takes lights and roundabouts away when fewer than three streets remain, and makes a dead end (`node.end`) where only one does. `tidy` also removes the deleted street from the exits and lines of other lanes (`exits`, `joins`) and from the steps of the lights.
 - A deleted street often leaves a gap that locks somebody out until a new road is drawn. Such a plan is allowed: `judge` in `app.js` says why it is not complete, and `broken` keeps that text. Trips without a way are left out, and tests are refused, because they would compare different traffic. `check(…, true)` only asks whether the plan can be built. Plans without a deleted street are refused as before.
 - A street that leaves the map keeps its last 30 m (`STUB`), because drawn roads can't start at the edge.
 - A new road between two ends of one street takes over its name, kind (`cls`) and limit (`links` in `app.js`), so that it counts as the same street at junctions and for through traffic.

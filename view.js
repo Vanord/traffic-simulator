@@ -260,7 +260,7 @@ class View {
         const p = a.pts[a.pts.length - 1], q = b.pts[b.pts.length - 1];
         const seg = [[p[0] - e[1] * h * s, p[1] + e[0] * h * s], [q[0] + e[1] * h * s, q[1] - e[0] * h * s]];
         if (l.phase >= 0 || l.sign === 'stop') add(stop, seg); else if (n.ringNode || n.dome || !n.widen && net.givesWay(l)) add(give, seg);
-        if ((l.n > 1 || l.masks || l.first) && l.length > 18 && this.cam.z > 1.6 && !n.ringNode && !n.widen) l.lanes.forEach((k, i) => this.arrow(arrows, T.sample(k.pts, k.cum, k.len - 5), l.end, l.shown[i]));
+        if ((l.goes || (l.n > 1 || l.masks) && !n.ringNode) && l.length > 18 && this.cam.z > 1.6 && !n.widen) l.lanes.forEach((k, i) => this.arrow(arrows, T.sample(k.pts, k.cum, k.len - 5), l.end, l.shown[i]));
       }
       if (one && r.ring === undefined && l.length > 30) l.lanes.forEach(k => { const p = T.sample(k.pts, k.cum, k.len / 2), q = T.sample(k.pts, k.cum, k.len / 2 + 1); this.arrow(arrows, p, T.unit(p, q), 2); });
     }
@@ -274,11 +274,12 @@ class View {
   turnLights(g, l, w, dye) {
     const net = this.net, e = l.end;
     l.lanes.forEach((k, i) => {
-      const P = k.pts[k.pts.length - 1], ways = new Map(); for (const b of l.out) if (l.lanesTo.get(b)?.includes(i)) { const m = net.heading(l, b); ways.set(m, Math.max(ways.get(m) || 0, net.light(l, b))); }
-      const list = [...ways].sort((a, b) => a[0] - b[0]), wide = (W - .5) / list.length, at = (f, s) => [P[0] + e[0] * f - e[1] * s, P[1] + e[1] * f + e[0] * s];
-      list.forEach(([m, s], j) => {
+      const P = k.pts[k.pts.length - 1], ways = new Map();
+      for (const b of l.out) if (l.lanesTo.get(b)?.includes(i)) { const t = net.screenAngle(l, b), key = l.green.get(b).join() + net.heading(l, b), q = ways.get(key) || {t, n: 0, s: net.light(l, b)}; q.t += (t - q.t) / ++q.n; ways.set(key, q); }
+      const list = [...ways.values()].sort((a, b) => a.t - b.t), wide = (W - .5) / list.length, at = (f, s) => [P[0] + e[0] * f - e[1] * s, P[1] + e[1] * f + e[0] * s];
+      list.forEach(({t, s}, j) => {
         const c = (j - (list.length - 1) / 2) * wide; g.strokeStyle = dye[s]; g.lineWidth = w; g.beginPath(); g.moveTo(...at(0, c - wide / 2 + .1)); g.lineTo(...at(0, c + wide / 2 - .1)); g.stroke();
-        if (this.cam.z > 5) { const lean = m === 1 ? -1 : m === 4 ? 1 : 0; g.lineWidth = .4; g.beginPath(); g.moveTo(...at(.9, c)); g.lineTo(...at(lean ? 2.3 : 2.9, c + lean)); g.stroke(); }      // a stroke that leans the way it is for
+        if (this.cam.z > 5) { const a = T.clamp(t, -1.2, 1.2); g.lineWidth = .4; g.beginPath(); g.moveTo(...at(.9, c)); g.lineTo(...at(.9 + 1.9 * Math.cos(a), c + 1.9 * Math.sin(a))); g.stroke(); }      // a stroke that leans the way it is for
       });
     });
   }
@@ -323,7 +324,7 @@ class View {
     }
     if (extra.areas) this.outlines(g, extra.areas, extra.pen);
     if (extra.route) this.route(g, extra.route);
-    this.marks(g, extra); this.labels(g); this.apply(g); if (extra.joins) this.curves(g, extra.joins);
+    this.marks(g, extra); this.labels(g); this.apply(g); if (extra.joins) this.curves(g, extra.joins); if (extra.ways) this.ways(g, extra.ways);
     const a = this.rect.slice(0, 2), b = this.rect.slice(2), big = Math.max(1, 1.5 / z);
     if (!this.city) for (const l of net.links) {
       if (!this.sees(l.road.box)) continue;
@@ -416,29 +417,47 @@ class View {
     g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[0] - r * .8, p[1] - r * 1.5); g.arc(p[0], p[1] - r * 2, r, Math.PI * .8, Math.PI * .2); g.closePath(); g.fillStyle = R.color; g.fill(); g.lineWidth = r * .2; g.strokeStyle = '#fff'; g.stroke();
     g.beginPath(); g.arc(p[0], p[1] - r * 2, r * .35, 0, 7); g.fillStyle = '#fff'; g.fill();
   }
-  // where every lane may go. J = {from: [{l, i, p, color, fixed}], to: [{b, j, p}], net, active, over, at}
+  // A line along points P with an arrow head, w wide, on a dark edge.
+  bow(g, P, w, color, bold, dash) {
+    const n = P.length, tip = P[n - 1], d = T.unit(P[n - 2], tip), h = w * (bold ? 3 : 2.6);
+    const path = new Path2D(); P.forEach((q, i) => i ? path.lineTo(q[0], q[1]) : path.moveTo(q[0], q[1]));
+    const head = line([[tip[0] + d[0] * h, tip[1] + d[1] * h], [tip[0] - d[1] * h * .7, tip[1] + d[0] * h * .7], [tip[0] + d[1] * h * .7, tip[1] - d[0] * h * .7]], true);
+    g.strokeStyle = '#14181cb0'; g.lineWidth = w * (bold ? 1.9 : 1.4); g.setLineDash(dash ? [w * 3, w * 2.2] : []); g.stroke(path);
+    g.strokeStyle = g.fillStyle = color; g.lineWidth = w * (bold ? 1.3 : .8); g.stroke(path); g.setLineDash([]); g.fill(head);
+  }
+  // Ways across a junction that the pointer is on in the list of light steps, see seenWays() in app.js. Green or red as in that step, blue where
+  // the list has no colour for it. They start and end well outside the junction, so that one sees where they come from and where they lead.
+  ways(g, X) {
+    const w = Math.max(.7, 4.5 / this.cam.z), far = Math.max(14, 45 / this.cam.z), dye = on => on === null ? '#35b8ff' : on ? '#3ddc84' : '#ff5a5f', net = this.net;
+    const part = (k, from, to) => { const P = []; for (let i = 0; i <= 8; i++) P.push(T.sample(k.pts, k.cum, from + (to - from) * i / 8)); return P; };
+    for (const {l, on} of X.from) { const k = l.lanes[l.n >> 1]; this.bow(g, part(k, Math.max(0, k.len - 1.5 * far), k.len - 2 * w), w, dye(on), true); }
+    for (const {l, b, on} of X.ways.slice().sort((a, b) => !!a.on - !!b.on)) {
+      const i = l.lanesTo.get(b)?.[0] ?? 0, j = l.joins.get(b)?.[i]?.[0] ?? 0, p = l.lanes[i], q = b.lanes[j];
+      this.bow(g, [...part(p, Math.max(0, p.len - far), p.len), ...net.turn(l, i, b, j).pts.slice(1, -1), ...part(q, 0, Math.min(q.len, far))], w, dye(on), true);
+    }
+  }
+  // where every lane may go. J = {from: [{l, i, p, color, fixed, enters, goes}], to: [{b, j, p}], net, active, over, at}
+  // enters: the lane leads into a roundabout. goes: the streets by which it may leave it, or null. J.way draws the line to one of them.
   curves(g, J) {
-    const z = this.cam.z, w = Math.max(.45, 2.4 / z);
-    const arrow = (t, color, bold, dash) => {
-      const P = t.pts, n = P.length, tip = P[n - 1], d = T.unit(P[n - 2], tip), h = w * (bold ? 3 : 2.6);
-      const path = new Path2D(); P.forEach((q, i) => i ? path.lineTo(q[0], q[1]) : path.moveTo(q[0], q[1]));
-      const head = line([[tip[0] + d[0] * h, tip[1] + d[1] * h], [tip[0] - d[1] * h * .7, tip[1] + d[0] * h * .7], [tip[0] + d[1] * h * .7, tip[1] - d[0] * h * .7]], true);
-      g.strokeStyle = '#14181cb0'; g.lineWidth = w * (bold ? 1.9 : 1.4); g.setLineDash(dash ? [w * 3, w * 2.2] : []); g.stroke(path);
-      g.strokeStyle = g.fillStyle = color; g.lineWidth = w * (bold ? 1.3 : .8); g.stroke(path); g.setLineDash([]); g.fill(head);
-    };
+    const w = Math.max(.45, 2.4 / this.cam.z), arrow = (t, ...how) => this.bow(g, t.pts, w, ...how);
     const rows = J.from.slice().sort((a, b) => (a === J.active) - (b === J.active));
     for (const f of rows) {
-      g.globalAlpha = J.active && J.active !== f ? .16 : f.fixed ? 1 : .85;
+      g.globalAlpha = J.active && J.active !== f ? .16 : f.fixed || f.goes ? 1 : .85;
+      if (f.enters && J.active === f) {                          // all the way round to its exits
+        if (!f.lines) f.lines = (f.l.goes?.[f.i] || J.net.exitsFrom(f.l).filter(x => x.road !== f.l.road)).map(x => J.way(f, x)).filter(Boolean);
+        for (const t of f.lines) arrow(t, f.color, true, !f.goes); continue;
+      }
       for (const b of f.l.out) {
         const to = f.l.joins.get(b)[f.i]; if (!to.length) continue;
         // a lane that chooses for itself gets one dashed arrow per street, not one per lane
-        for (const j of f.fixed ? to : [to.reduce((x, y) => Math.abs(y - f.i) < Math.abs(x - f.i) ? y : x)]) arrow(J.net.turn(f.l, f.i, b, j), f.color, f.fixed || J.active === f, !f.fixed);
+        for (const j of f.fixed ? to : [to.reduce((x, y) => Math.abs(y - f.i) < Math.abs(x - f.i) ? y : x)]) arrow(J.net.turn(f.l, f.i, b, j), f.color, f.fixed || J.active === f, !f.fixed && !f.goes);
       }
     }
     g.globalAlpha = 1;
     if (J.active && J.at) {
       const p0 = J.active.p, e = J.active.l.end, over = J.over;
-      if (over) arrow(J.net.turn(J.active.l, J.active.i, over.b, over.j), '#fff', true, false);
+      const to = over && (over.b.from === J.active.l.to ? J.net.turn(J.active.l, J.active.i, over.b, over.j) : J.way(J.active, over.b));
+      if (to) arrow(to, '#fff', true, false);
       else { const h = T.dist(p0, J.at) * .4; g.strokeStyle = '#fff'; g.lineWidth = w; g.beginPath(); g.moveTo(...p0); g.quadraticCurveTo(p0[0] + e[0] * h, p0[1] + e[1] * h, J.at[0], J.at[1]); g.stroke(); }
     }
   }
@@ -458,7 +477,7 @@ class View {
       g.stroke(); g.lineCap = 'butt';
     }
     const r = Math.max(1.15, 7 / this.cam.z), dot = (p, k, fill, rim) => { g.beginPath(); g.arc(p[0], p[1], r * k, 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = r * .32; g.strokeStyle = rim; g.stroke(); };
-    for (const t of J.to) { if (J.active && (t.b.road === J.active.l.road || t.b.from !== J.active.l.to)) continue; dot(t.p, J.over === t ? 1.35 : J.active ? 1.1 : .75, J.over === t ? '#fff' : '#14181c', '#fff'); }
+    for (const t of J.to) { if (J.active && !J.fits(J.active, t)) continue; dot(t.p, J.over === t ? 1.35 : J.active ? 1.1 : .75, J.over === t ? '#fff' : J.active?.goes?.includes(t.b.road.id) ? J.active.color : '#14181c', '#fff'); }
     for (const f of J.from) { g.globalAlpha = J.active && J.active !== f ? .4 : 1; dot(f.p, J.active === f || J.hover === f ? 1.35 : 1, f.color, '#fff'); }
     g.globalAlpha = 1;
   }

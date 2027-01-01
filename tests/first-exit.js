@@ -10,7 +10,7 @@ if(!p){refused++;continue}rings++;
 const s=new T.Sim(new T.Network(l,p),new T.Demand(base,3,{time:'morning',volume:+vol,accidents:'off'})),R=s.net.rings[n];s.prefill(20);const seen=new Map();let still=0,prev='';
 const firstOut=o=>{for(let k=0;k<12&&o;k++){const e=s.net.exits(o);if(e.length)return e;o=o.out[0]}return[]};
 for(let k=0;k<6000;k++){s.step();const sig=[];
- for(const L of R.links)for(const q of L.lanes)for(const c of q.cars){sig.push(c.id+':'+c.pos.toFixed(0));if(!seen.has(c)){const a=c.prev;if(a&&a.road.ring===undefined&&a.first){const want=a.first[c.prevLane]?firstOut(L):null;seen.set(c,want);if(want)used++;else{none++}}}}
+ for(const L of R.links)for(const q of L.lanes)for(const c of q.cars){sig.push(c.id+':'+c.pos.toFixed(0));if(!seen.has(c)){const a=c.prev;if(a&&a.road.ring===undefined&&a.goes){const want=a.goes[c.prevLane]?firstOut(L):null;seen.set(c,want);if(want)used++;else{none++}}}}
  for(const [c,w] of seen)if(c.link&&c.link.road.ring===undefined&&c.link.road.ring!==n){const ok=w&&w.includes(c.link);if(w){if(c.line){bus++;if(!ok)busWrong++}else if(!ok)wrong++}seen.delete(c)}
  if(k%50===0){const j=sig.join();if(sig.length&&j===prev){still+=5;if(still===90)locks.push(n)}else still=0;prev=j;for(const L of s.net.links)for(const q of L.lanes)for(let i=1;i<q.cars.length;i++)if(q.cars[i-1].pos-q.cars[i-1].length<q.cars[i].pos-.05)bad++}}
 done+=s.done;made+=s.made}
