@@ -938,5 +938,22 @@
  "Airport": "Lotnisko",
  "Train station": "Dworzec kolejowy",
  "Car parks": "Parkingi",
- "General": "Ogólny"
+ "General": "Ogólny",
+ "Crossing with lights removed, {0} from {1}": "Usunięte przejście ze światłami, {0} {1}",
+ "Crossings with lights for people on foot": "Przejścia dla pieszych ze światłami",
+ "It was imported before the page could read these from OpenStreetMap:": "Została zaimportowana, zanim strona umiała odczytać z OpenStreetMap:",
+ "Maps with an Update button were imported before the page could read everything that it reads now. Your changes stay.": "Mapy z przyciskiem „Aktualizuj” zostały zaimportowane, zanim strona umiała odczytać wszystko, co odczytuje teraz. Twoje zmiany zostaną.",
+ "Open to lorries": "Otwarta dla ciężarówek",
+ "Speed bump removed, {0} from {1}": "Usunięty próg zwalniający, {0} {1}",
+ "Speed bumps": "Progi zwalniające",
+ "Speed limits that change along a street": "Ograniczenia prędkości, które zmieniają się wzdłuż ulicy",
+ "Speed sign removed, {0}, after {1}": "Usunięty znak prędkości, {0}, po {1}",
+ "Streets where lorries may not go": "Ulice z zakazem wjazdu ciężarówek",
+ "This map can show more now": "Ta mapa może teraz pokazać więcej",
+ "Update": "Aktualizuj",
+ "Update this map": "Zaktualizuj tę mapę",
+ "Update {0}": "Aktualizuj: {0}",
+ "Updating your map": "Aktualizowanie mapy",
+ "Your changes stay. The page gets the map from OpenStreetMap again.": "Twoje zmiany zostaną. Strona pobierze mapę z OpenStreetMap jeszcze raz.",
+ "Your changes stay. The page uses the map file that it kept, so nothing is downloaded.": "Twoje zmiany zostaną. Strona użyje pliku mapy, który zachowała, więc niczego nie pobiera."
 }

@@ -9,6 +9,7 @@ let bad = 0; const fail = t => { bad++; console.log('FAIL', t); };
 for (const m of read('app.js').matchAll(/\btr\([^'()]*\? '/g)) fail('use later() inside ' + m[0]);
 for (const m of read('index.html').matchAll(/<[^>]*\bdata-tr(?:-label)?\b[^>]*>([^<]*)/g)) { if (/\bdata-tr\b(?!-)/.test(m[0])) add(m[1]); if (/data-tr-label/.test(m[0])) add(m[0].match(/aria-label="([^"]*)"/)[1]); }
 for (const L of [T.TIMES, T.BUILD, T.WHY, T.KINDS, T.LOTS, T.DETAIL]) for (const x of Object.values(L)) add(x.label);
+for (const L of Object.values(T.NEWS)) add(...L);
 for (const x of [...Object.values(T.KINDS), ...Object.values(T.DAYS), ...Object.values(T.TYPES)]) add(x.name);
 add(...[...read('view.js').match(/const USES = \{(.*?)\};/)[1].matchAll(/: '([^']*)'/g)].map(m => m[1]));
 if (process.argv[2] === '--list') { console.log(JSON.stringify([...keys], null, 1)); process.exit(); }

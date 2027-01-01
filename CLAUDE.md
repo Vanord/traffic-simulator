@@ -43,6 +43,7 @@ node tests/edges.js data/london.json
 node tests/bus-only.js data/london.json
 node tests/detail.js
 node tests/parking.js data/london.json
+node tests/reads.js
 ```
 
 There is no test runner. Each script prints its counts: overlaps, `bad` and `nan` should be 0, and no line should say `FAIL`. They take up to a minute each, so run the ones for what you changed. `big.js` and `carry.js` need an imported map saved as JSON. Also open the page and try the change, because nothing tests `app.js` and `view.js`.
@@ -69,6 +70,8 @@ There is no test runner. Each script prints its counts: overlaps, `bad` and `nan
 - The page works on `T.whole(map)`, where a street that nothing joins is one piece. Plans without `form: 2` count on the map before that, see `T.planOnWhole`.
 - Links that people shared (`#city=…`) have to keep opening. Don't change the meaning of a field in them; for another format raise `v` and still read the old one.
 - Plans and maps are saved in visitors' browsers (`ctl-*` in localStorage, `city-traffic-lab` in IndexedDB). Keep old ones readable.
+- When the importer learns to read something more from OpenStreetMap, raise `READS` in `import.js` and add a line to `NEWS`. Then the page offers an update for maps that people saved before.
+- What stands along a street (bumps, crossings, speed signs) comes from the map and from the plan. Read it with `T.postsAlong`, never from `plan.roads[id].bumps` alone.
 - Every text that people see goes through `tr()`, or `later()` in a list, and gets a translation in every file in `lang/`. Messages of `sim.js` and `import.js` stay in English and are listed in `SAID` in `lang.js`. Names that the page makes up are kept in English in plans and shown with `named()`. `node tests/lang.js` finds what is missing.
 - Text from maps, plans or people goes through `esc()` before it becomes HTML.
 - Keep vehicles and streets simple to draw. Large maps have thousands of vehicles.

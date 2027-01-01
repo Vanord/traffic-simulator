@@ -12,15 +12,19 @@ Finished changes that are not on the website yet.
 - **A step for people on foot at junctions with lights**, added with one button. Every street with a light waits while people cross. ([#25](https://github.com/Vanord/traffic-simulator/pull/25))
 - **Choose what an area is right on the map.** Press **Draw an area** and pick a school, shops, homes or one of your own kinds of place from the coloured buttons before you draw. Click an area later to change it the same way. ([#26](https://github.com/Vanord/traffic-simulator/pull/26))
 - **Car parks with a type and a number of places.** Draw an area and choose **Car park**. Then say what it is for (general, hospital, shops, airport or train station) and how many places it has, such as 40. Cars fill it and leave it, and when it is full, drivers go on to the next one. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
-- **Imported maps mark their car parks** with a P and a picture of their type. Click one to use it in your plan. Press **Import this map again** to get this on a map that you have already. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
+- **Imported maps mark their car parks** with a P and a picture of their type. Click one to use it in your plan. Press **Update this map** to get this on a map that you have already. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
+- **Imported maps bring their speed bumps, crossings with lights, and streets where lorries may not go**, as far as OpenStreetMap knows them. You can move, change or remove each one. ([#PRNUM](https://github.com/Vanord/traffic-simulator/pull/PRNUM))
+- **Update a saved map with one click.** When the page learns to read more from OpenStreetMap, your saved maps show what is new and an **Update this map** button. Your changes stay, and most maps need no download. ([#PRNUM](https://github.com/Vanord/traffic-simulator/pull/PRNUM))
 
 ### Better
 
-- The lanes inside car parks no longer look like streets on imported maps, and car park buildings are no longer coloured as stations. Maps that you have already need **Import this map again**. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
+- Speed limits that change along a street, or differ by direction, now show as signs. Before, one limit counted for the whole street. ([#PRNUM](https://github.com/Vanord/traffic-simulator/pull/PRNUM))
+- The lanes inside car parks no longer look like streets on imported maps, and car park buildings are no longer coloured as stations. Maps that you have already need **Update this map**. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
 
 ### Good to know
 
-- How many people come to a crossing is a guess that you can change. The maps don't bring crossings of their own yet.
+- How many people come to a crossing is a guess that you can change. The crossings that come with a map start with the same guess.
+- After an update, the page works out the amount of traffic on that map again, so test results can differ from earlier ones.
 - How many cars come to a car park in an hour is an estimate from its type and its places. Where the map doesn't say how many places there are, that is an estimate too.
 
 ## 1.2 (1 January 2027)
