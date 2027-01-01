@@ -91,7 +91,8 @@ function tidy(p, on = map) {
     if (e.bumps && !e.bumps.length) delete e.bumps;
     if (e.extra) for (const d in e.extra) { for (const s in e.extra[d]) if (!e.extra[d][s]) delete e.extra[d][s]; if (!Object.keys(e.extra[d]).length) delete e.extra[d]; }
     if (e.stages) {                                              // streets that are gone have no lights
-      e.stages = e.stages.map(s => Object.fromEntries(Object.entries(s).filter(([r, m]) => m && lv.roads[r] && (lv.roads[r].a === +i || lv.roads[r].b === +i))));
+      const here = r => lv.roads[r] && (lv.roads[r].a === +i || lv.roads[r].b === +i);
+      e.stages = e.stages.map(s => Object.fromEntries(Object.entries(s).filter(([r, m]) => m && here(r)).map(([r, m]) => [r, Array.isArray(m) ? m.filter(here) : m])));
       if (e.stages.length < 2 || !e.stages.some(s => Object.keys(s).length)) { delete e.stages; delete e.greens; } else delete e.split;
     }
     for (const f in e) if (e[f] === undefined || e[f] === null || typeof e[f] === 'object' && !Array.isArray(e[f]) && !Object.keys(e[f]).length) delete e[f];
@@ -509,6 +510,11 @@ function point(key) {
 const placeAt = e => e?.closest?.('[data-at]')?.dataset.at ?? null;
 panel.addEventListener('pointerover', e => point(placeAt(e.target))); panel.addEventListener('pointerleave', () => point(null));
 panel.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) point(placeAt(e.target)); }); panel.addEventListener('focusout', () => { if (!panel.matches(':hover')) point(null); });
+// The same for the ways in the list of steps. After a tap the way stays on the map, because a finger can't point.
+const look = e => { seen = e.closest?.('[data-see]')?.dataset.see ?? null; };
+panel.addEventListener('pointerover', e => look(e.target)); panel.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') seen = null; });
+stage.addEventListener('pointerdown', () => { seen = null; });
+panel.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) look(e.target); }); panel.addEventListener('focusout', () => { if (!panel.matches(':hover')) seen = null; });
 const percent = v => Math.round(v * 100) + '%';
 const bars = (o, unit) => { const all = Object.entries(o).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), m = all[0]?.[1] || 1; return all.length ? `<div class="aims">${all.map(([k, v]) => `<div><i style="background:${T.WHY[k].color}"></i><span>${tr(T.WHY[k].label)}</span><u><s style="width:${v / m * 100}%;background:${T.WHY[k].color}"></s></u><b>${unit(v)}</b></div>`).join('')}</div>` : '<p class="soft">' + tr('Nobody right now.') + '</p>'; };
 function aims() {
@@ -628,8 +634,9 @@ function jams() {
 const ARROW = {1: '<path d="M20 22V13H7M11 8l-5 5 5 5"/>', 2: '<path d="M13 23V4M7 9l6-6 6 6"/>', 4: '<path d="M6 22V13h13M15 8l5 5-5 5"/>'}, TURN = {1: later('left'), 2: later('straight on'), 4: later('right')};
 function laneHtml(a) {
   const l = a.link && (draft ? draft.net.byKey.get(a.link.key) : a.link); if (!l) return '<p class="soft">' + tr('No traffic comes in this way.') + '</p>';
+  const tags = approaches(net.nodes[l.to].origin), to = b => tags.filter(a => l.ways.some(x => x.road.id === a.i && net.heading(l, x) === b)).map(a => a.i), names = b => to(b).map(i => `${tags.find(a => a.i === i)?.tag || '?'} ${roadName(i)}`).join(', ');
   const show = net.side < 0 ? l.shown.map((m, i) => [m, i]) : l.shown.map((m, i) => [m, i]).reverse();   // as the driver sees them, left to right
-  return `<div class="lanes">${show.map(([m, i]) => `<div class="lane" style="border-top:5px solid ${joins?.from.find(f => f.l.key === l.key && f.i === i)?.color || 'transparent'}">${[1, 2, 4].filter(b => l.possible & b).map(b => `<button data-do="arrow" data-r="${a.i}" data-d="${a.dir}" data-l="${i}" data-v="${b}" aria-pressed="${!!(m & b)}" aria-label="${tr('Lane {0} from the kerb: {1}', i + 1, tr(TURN[b]))}"><svg viewBox="0 0 26 26">${ARROW[b]}</svg></button>`).join('')}</div>`).join('')}</div>`;
+  return `<div class="lanes">${show.map(([m, i]) => `<div class="lane" style="border-top:5px solid ${joins?.from.find(f => f.l.key === l.key && f.i === i)?.color || 'transparent'}">${[1, 2, 4].filter(b => l.possible & b).map(b => `<button data-do="arrow" data-r="${a.i}" data-d="${a.dir}" data-l="${i}" data-v="${b}" aria-pressed="${!!(m & b)}" aria-label="${tr('Lane {0} from the kerb: {1}', i + 1, `${tr(TURN[b])}, ${esc(names(b))}`)}" title="${esc(names(b))}"><svg viewBox="0 0 26 26">${ARROW[b]}</svg><small>${to(b).map(i => tags.find(a => a.i === i)?.tag || '?').join(' ')}</small></button>`).join('')}</div>`).join('')}</div>`;
 }
 function firstHtml(a) {                          // lanes into a roundabout: every exit, or the first one only
   const l = a.link && (draft ? draft.net.byKey.get(a.link.key) : a.link); if (!l) return '<p class="soft">' + tr('No traffic comes in this way.') + '</p>';
@@ -653,6 +660,8 @@ const stepsOf = n => { const N = net.nodes[n]; return {S: clone(N.steps), G: N.s
 const putSteps = (n, S, G, split) => edit(p => { const e = node(p, n), ring = kindOf(n) === 'ring'; for (const k of ['stages', 'greens', 'split']) delete e[k]; if (!ring) e.control = 'lights'; if (S) e.stages = S; if (G) e.greens = G; if (split) e.split = true; if (!ring && !S && !G && !split && todayKind(n) === 'lights') delete e.control; });
 const litAt = n => net.entries(net.nodes[n]).filter(l => net.nodes[n].steps.some(s => s[l.road.id]));
 const HOW = {pairs: later('Opposite approaches together'), split: later('One approach at a time'), turns: later('Turns across traffic on their own')};
+// Is the way from link l to link b green in step s of S? Without b: has anybody on l green?
+const greenIn = (s, l, b) => { const m = s[l.road.id]; return !!m && (!b || m === 7 || m.includes(b.road.id)); };
 // Which of the ready-made ways the lights work in, or 'own'.
 const howNow = n => { const L = litAt(n), now = JSON.stringify(net.nodes[n].steps); return Object.keys(HOW).find(k => JSON.stringify(net.stepsFor(L, k)) === now) || 'own'; };
 function setHow(n, how, L = litAt(n)) {
@@ -673,33 +682,59 @@ function setLit(n, i, on) {
   }
   putSteps(n, S, G);
 }
-// Streets and turns that would never get green in these steps, in words, or null.
+// Streets and ways on that would never get green in these steps, in words, or null.
 function forgotten(n, S) {
-  for (const l of litAt(n)) for (const b of kindOf(n) === 'ring' ? [7] : [1, 2, 4].filter(b => l.possible & b)) if (!S.some(s => s[l.road.id] & b)) return tr('{0} needs green in at least one step. Switch it on in another step first.', roadName(l.road.id) + (b < 7 ? ` (${tr(TURN[b])})` : ''));
+  const ring = kindOf(n) === 'ring', A = approaches(n), name = i => `${A.find(a => a.i === i)?.tag || '?'} ${roadName(i)}`;
+  for (const l of litAt(n)) for (const b of ring ? [null] : l.out) if (!S.some(s => greenIn(s, l, b))) return tr('{0} needs green in at least one step. Switch it on in another step first.', ring ? roadName(l.road.id) : `${name(l.road.id)} → ${name(b.road.id)}`);
   return null;
 }
-// Turns with a green of their own that share a lane with other traffic. lanes: arrows that would keep a lane for the turn, or null when there is no lane to spare.
+// Turns with a green of their own that share a lane with other traffic. to: the streets they lead to. lanes: arrows that would keep a lane for
+// them, or null when there is no lane to spare, or when the arrows can't tell them from others.
 function sharing(l) {
-  const when = b => net.nodes[l.to].steps.map(s => (s[l.road.id] & b) > 0).join(), out = []; if (!l.turnLights) return out;
-  for (const b of [1, 4]) if (l.possible & b && l.shown.some(m => m & b && [1, 2, 4].some(o => o !== b && m & o && when(o) !== when(b)))) {
-    const at = b === (net.side < 0 ? 4 : 1) ? l.n - 1 : 0, was = l.shown.reduce((x, y) => x | y, 0), m = l.shown.map((m, i) => i === at ? b : m & ~b); out.push({b, lanes: m.every(Boolean) && m.reduce((x, y) => x | y, 0) === was ? m : null});
+  const when = b => l.green.get(b).join(), out = []; if (!l.turnLights) return out;
+  for (const h of [1, 4]) {
+    const all = l.out.filter(b => net.heading(l, b) === h), mine = all.filter(b => l.lanes.some((_, i) => l.lanesTo.get(b)?.includes(i) && l.out.some(o => when(o) !== when(b) && l.lanesTo.get(o)?.includes(i)))); if (!mine.length) continue;
+    const at = h === (net.side < 0 ? 4 : 1) ? l.n - 1 : 0, was = l.shown.reduce((x, y) => x | y, 0), m = l.shown.map((m, i) => i === at ? h : m & ~h), same = all.every(b => when(b) === when(all[0]));
+    out.push({b: h, to: mine.map(b => b.road.id), lanes: same && m.every(Boolean) && m.reduce((x, y) => x | y, 0) === was ? m : null});
   }
   return out;
+}
+// A small picture of the way from link l to link b, seen from above like the map: the dot is where one comes from.
+function wayIcon(l, b) {
+  let u = Math.atan2(-l.end[1], -l.end[0]), v = Math.atan2(b.start[1], b.start[0]); const gap = Math.atan2(Math.sin(v - u), Math.cos(v - u)), more = Math.max(0, 1.3 - Math.abs(gap)) / 2 * (gap < 0 ? -1 : 1);
+  u -= more; v += more;                                          // streets close together are drawn further apart, or one could not see the arrow
+  const at = (t, k) => [15 + Math.cos(t) * k, 15 + Math.sin(t) * k], f = q => q.map(v => v.toFixed(1)).join(' '), a = at(u, 11), e = at(v, 12), w = s => { const p = at(v, 6.5); return [p[0] - Math.sin(v) * 4.2 * s, p[1] + Math.cos(v) * 4.2 * s]; };
+  return `<svg class="above" viewBox="0 0 30 30"><path d="M${f(a)}Q15 15 ${f(e)}M${f(w(1))}L${f(e)}L${f(w(-1))}"/><circle cx="${a[0].toFixed(1)}" cy="${a[1].toFixed(1)}" r="1.8"/></svg>`;
+}
+// What the pointer is on in the list of steps, so that the map can show it: the step, the street one comes from and the one to drive to.
+let seen = null;
+// The ways that belong to it, for view.js: {ways: [{l, b, on}], from: [{l, on}]}. from: whole streets, before a roundabout. on: green in that
+// step, or null where no step is meant.
+function seenWays() {
+  if (seen === null || sel?.node === undefined || busy || screen !== 'home') return null;
+  const [i, r, to] = seen.split(':'), n = sel.node, s = net.nodes[n].steps[i], L = net.entries(net.nodes[n]).filter(l => !r || l.road.id === +r); if (!L.length || i && !s) return null;
+  if (net.rings[n]) return {ways: [], from: L.map(l => ({l, on: i ? greenIn(s, l) : null})).filter(f => r || f.on)};
+  return {from: [], ways: L.flatMap(l => l.out.filter(b => !to || b.road.id === +to).map(b => ({l, b, on: i ? greenIn(s, l, b) : null}))).filter(w => r || w.on)};
 }
 function lightsHtml(n, A, tag) {
   const N = net.nodes[n], ring = kindOf(n) === 'ring', lit = litAt(n), how = howNow(n), on = a => lit.some(l => l.road.id === a.i), L = A.filter(a => a.link && on(a)), letter = i => A.find(a => a.i === i)?.tag || '?';
   let h = `<h3>${ring ? tr('Lights on the roundabout') : tr('Which approaches have lights')}</h3>${ring ? '<p class="soft">' + tr('While a street has green, traffic going round waits in front of it. Streets without a light give way as usual.') + '</p>' : '<p class="soft">' + tr('Traffic without a light gives way to the others.') + '</p>'}
-  ${A.filter(a => a.link).map(a => `<label class="check"><input type="checkbox" data-lit="${a.i}" ${on(a) ? 'checked' : ''}>${tag(a.i)}<span>${esc(roadName(a.i))}</span></label>`).join('')}`;
+  ${A.filter(a => a.link).map(a => `<label class="check" data-see=":${a.i}"><input type="checkbox" data-lit="${a.i}" ${on(a) ? 'checked' : ''}>${tag(a.i)}<span>${esc(roadName(a.i))}</span></label>`).join('')}`;
   if (ring) h += `<button class="full" data-do="ringlit">${lit.length ? tr('Take all these lights away') : tr('Lights on every approach')}</button>`;
   if (!N.steps.length) return h;
-  h += `<h3>${tr('Steps of the lights')}</h3><p>${tr('The lights go through these steps and start again.')} ${ring ? tr('Switch on the streets that have green in each step.') : tr('Switch on the turns that have green in each step. That way a turn can have its own light.')}</p>
+  h += `<h3>${tr('Steps of the lights')}</h3><p>${tr('The lights go through these steps and start again.')} ${ring ? tr('Switch on the streets that have green in each step.') : tr('Switch on the ways that have green in each step. That way a turn can have its own light.')}</p>
   <div class="row"><label for="how">${tr('Order')}</label>${pickOne('how', [...choices(Object.entries(HOW)).filter(([k]) => !ring || k !== 'turns'), ...(how === 'own' ? [['own', tr('My own steps')]] : [])], how)}</div>`;
-  h += N.steps.map((s, i) => `<div class="way" data-step="${i}"><div class="row"><b>${tr('Step {0}', i + 1)}</b>${step('green', N.greens[i], ' s', `data-i="${i}"`, tr('length of step {0}', i + 1))}</div>
-    ${L.map(a => { const m = s[a.i] || 0, l = a.link, btn = (b, arrow, name) => `<button data-do="aspect" data-i="${i}" data-r="${a.i}" data-v="${b}" aria-pressed="${(m & b) > 0}" aria-label="${tr('Step {0}, {1}: green', i + 1, esc(roadName(a.i)) + name)}" title="${(m & b) > 0 ? tr('Green') : tr('Red')}${name}"><svg viewBox="0 0 26 26">${arrow}</svg></button>`; return `<div class="row"><span>${tag(a.i)}${esc(roadName(a.i))}</span><div class="lane go">${ring ? btn(7, ARROW[2], '') : [1, 2, 4].filter(b => l.possible & b).map(b => btn(b, ARROW[b], ', ' + tr(TURN[b]))).join('')}</div></div>`; }).join('')}
+  if (!ring) h += `<p>${tr('Each row is a street that traffic comes from. Each button is a way on, with the letter of the street it leads to. The arrows point the same way as on the map. Point at a button to see it there.')}</p>`;
+  const name = i => `${letter(i)} ${roadName(i)}`, button = (i, a, b, s) => {
+    const on = greenIn(s, a.link, b), shut = b && !a.link.out.includes(b), what = esc(b ? `${name(a.i)} → ${name(b.road.id)}` : roadName(a.i));
+    return `<button data-do="aspect" data-see="${i}:${a.i}${b ? ':' + b.road.id : ''}" data-i="${i}" data-r="${a.i}" data-v="${b ? b.road.id : ''}" aria-pressed="${on && !shut}" ${shut ? 'disabled' : ''} aria-label="${tr('Step {0}, {1}: green', i + 1, what)}" title="${what}: ${shut ? tr('no lane leads there') : on ? tr('Green') : tr('Red')}">${b ? wayIcon(a.link, b) + `<small>${letter(b.road.id)}</small>` : `<svg viewBox="0 0 26 26"><g transform="rotate(${Math.round(Math.atan2(a.link.end[0], -a.link.end[1]) * 180 / Math.PI)} 13 13)">${ARROW[2]}</g></svg>`}</button>`;
+  }, order = l => A.flatMap(a => l.ways.filter(b => b.road.id === a.i));
+  h += N.steps.map((s, i) => `<div class="way" data-step="${i}"><div class="row" data-see="${i}"><b>${tr('Step {0}', i + 1)}</b>${step('green', N.greens[i], ' s', `data-i="${i}"`, tr('length of step {0}', i + 1))}</div>
+    ${L.map(a => `<div class="from${ring ? ' one' : ''}${greenIn(s, a.link) ? '' : ' off'}" data-see="${i}:${a.i}"><span>${tag(a.i)}<span>${esc(roadName(a.i))}</span></span><div class="lane go">${(ring ? [null] : order(a.link)).map(b => button(i, a, b, s)).join('')}</div></div>`).join('')}
     ${Object.keys(s).length ? '' : `<p class="soft">${ring ? tr('Only traffic on the roundabout moves.') : tr('Everybody with a light waits, as when people cross the street.')}</p>`}${N.steps.length > 2 ? `<button data-do="dropstep" data-v="${i}">${tr('Remove step {0}', i + 1)}</button>` : ''}</div>`).join('');
   if (N.steps.length < 8) h += '<button class="full" data-do="addstep">' + tr('Add a step') + '</button>';
   for (const [i, a, b] of net.clashes(N)) h += `<p class="worse" style="margin-top:10px">${tr('In step {0}, traffic from {1} and {2} crosses. Here they let each other pass, but real lights never do this.', i + 1, letter(a), letter(b))}</p>`;
-  for (const a of L) for (const {b, lanes} of sharing(a.link)) h += `<p style="margin-top:10px">${tag(a.i)}${tr('Traffic going {0} has its own light but shares a lane, so one waiting vehicle can hold up the others.', tr(TURN[b]))}${lanes ? '' : ' ' + tr('To give it a lane, drag a blue + back along the street.')}</p>${lanes ? `<button class="full" data-do="ownlane" data-r="${a.i}" data-v="${b}">${tr('Keep a lane for it')}</button>` : ''}`;
+  for (const a of L) for (const {b, to, lanes} of sharing(a.link)) h += `<p style="margin-top:10px">${tag(a.i)}${tr('Traffic to {0} has its own light but shares a lane, so one waiting vehicle can hold up the others.', esc(to.map(name).join(', ')))}${lanes ? '' : ' ' + tr('To give it a lane, drag a blue + back along the street.')}</p>${lanes ? `<button class="full" data-do="ownlane" data-r="${a.i}" data-v="${b}">${tr('Keep a lane for it')}</button>` : ''}`;
   return h + '<p class="soft" style="margin-top:10px">' + tr('A green nobody is using ends early, and a step nobody waits for is left out.') + '</p>';
 }
 function nodeHtml(n) {
@@ -886,9 +921,12 @@ const press = ev => {                             // also used by the menu on th
     ringlanes: () => edit(p => control(p, n, 'ring', {ring: {...ringOf(p, n), lanes: +v}})),
     green: () => edit(p => { const e = node(p, n), g = net.nodes[n].greens.slice(); g[b.dataset.i] = T.clamp(g[b.dataset.i] + 3 * v, 6, 90); if (!e.control && kindOf(n) !== 'ring') e.control = 'lights'; e.greens = g; }),
     aspect: () => {
-      const {S, G} = stepsOf(n), {i: k, r} = b.dataset, l = litAt(n).find(l => l.road.id === +r), all = kindOf(n) === 'ring' ? 7 : l.possible, s = S[k]; let m = (s[r] || 0) ^ v;
-      if (!(m & all)) m = 0; else if ((m & all) === all) m = 7;      // 7 also covers turns that may come later
-      if (m) s[r] = m; else delete s[r];
+      const {S, G} = stepsOf(n), {i: k, r} = b.dataset, l = litAt(n).find(l => l.road.id === +r), s = S[k];
+      if (kindOf(n) === 'ring') { if (s[r]) delete s[r]; else s[r] = 7; }
+      else {
+        const on = b => greenIn(s, l, b) !== (b.road.id === +v), m = l.out.every(on) ? 7 : net.greens(l, on);      // 7 also covers ways that may come later
+        if (m === 7 || l.out.some(b => m.includes(b.road.id))) s[r] = m; else delete s[r];
+      }
       const why = forgotten(n, S); if (why) return toast(why); putSteps(n, S, G);
     },
     addstep: () => { const {S, G} = stepsOf(n); S.push({}); G.push(10); putSteps(n, S, G); },
@@ -975,7 +1013,7 @@ function cleanPlan(p, map = theMap()) {         // text from outside: keep only 
     if (['ring', 'mini', 'lights', 'priority'].includes(e.control)) q.control = e.control;
     if (q.control === 'ring') q.ring = {r: num(e.ring?.r, 12, 32), lanes: num(e.ring?.lanes, 1, 2)};
     if (e.joins && typeof e.joins === 'object') { q.joins = {}; for (const a in e.joins) if (level.roads[a]) { q.joins[+a] = {}; for (let l = 0; l < 2; l++) if (Array.isArray(e.joins[a]?.[l])) q.joins[+a][l] = e.joins[a][l].filter(okRef).slice(0, 20); } }
-    if (Array.isArray(e.stages)) q.stages = e.stages.slice(0, 8).map(s => Object.fromEntries(Object.entries(s && typeof s === 'object' ? s : {}).filter(([r, m]) => level.roads[r] && m >= 1 && m <= 7).map(([r, m]) => [+r, Math.round(m)])));
+    if (Array.isArray(e.stages)) q.stages = e.stages.slice(0, 8).map(s => Object.fromEntries(Object.entries(s && typeof s === 'object' ? s : {}).filter(([r, m]) => level.roads[r] && (Array.isArray(m) || m >= 1 && m <= 7)).map(([r, m]) => [+r, Array.isArray(m) ? [...new Set(m.filter(b => Number.isInteger(b) && level.roads[b]))].slice(0, 12) : Math.round(m)])));
     if (e.split) q.split = true; if (Array.isArray(e.greens)) q.greens = e.greens.map(g => num(g, 6, 90));
     if (e.signs) { q.signs = {}; for (const r in e.signs) if (level.roads[r] && ['main', 'yield', 'stop'].includes(e.signs[r])) q.signs[+r] = e.signs[r]; }
   }
@@ -1499,7 +1537,8 @@ function frame(t) {
   const plates = (tags || []).concat((plan.areas || []).map((a, i) => { const X = areas[i].pts.map(p => p[0]), Y = areas[i].pts; return {text: `${named(a.name)}: ${a.out === a.in ? percent(a.out) : tr('{0} out, {1} in', percent(a.out), percent(a.in))}`, at: [[(Math.min(...X) + Math.max(...X)) / 2, Math.min(...Y.map(p => p[1])) - 16 / view.cam.z]]}; }));
   if (screen === 'home' && !pen && !pave) for (const [E, e] of T.matchEdges(edges, plan.edges)) plates.push({text: !E.goes ? tr('In {0}', percent(e.in)) : !E.comes ? tr('Out {0}', percent(e.out)) : e.in === e.out ? percent(e.in) : tr('{0} out, {1} in', percent(e.out), percent(e.in)), inside: true, at: [26, 60, 94].map(k => [E.at[0] - E.out[0] * k / view.cam.z, E.at[1] - E.out[1] * k / view.cam.z])});
   if (sel?.car && sel.way && alive(sel.car)) { const c = sel.car; sel.way.pts[0] = sim.pose(c, running && !busy ? c.v * acc : 0).slice(0, 2); if (sel.last !== c.link || (tick === 0)) { sel.last = c.link; sel.way = wayOf(c); } }
-  view.frame(sim, acc, {zone: overZone, areas, pen, pave: busy ? null : pave, ghost: ghostNow(), signs: opt.signs !== false && screen !== 'result', dye: opt.dye, car: sel?.car, route: sel?.car ? sel.way : null, sel: sel?.area !== undefined || sel?.car ? null : sel, hover: pen ? null : hover, tags: plates, joins, place: spot && planOpen() ? places.find(x => x.key === spot) : null, delta: screen === 'result' && result ? result.delta : null});
+  const ways = seenWays();
+  view.frame(sim, acc, {zone: overZone, areas, pen, pave: busy ? null : pave, ghost: ghostNow(), signs: opt.signs !== false && screen !== 'result', dye: opt.dye, car: sel?.car, route: sel?.car ? sel.way : null, sel: sel?.area !== undefined || sel?.car ? null : sel, hover: pen ? null : hover, tags: plates, joins: ways ? null : joins, ways, place: spot && planOpen() ? places.find(x => x.key === spot) : null, delta: screen === 'result' && result ? result.delta : null});
 }
 
 // ---- maps of one's own ----

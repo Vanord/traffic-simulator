@@ -4,7 +4,11 @@ What changed in each version of City traffic lab, for the people who use it. The
 
 ## Next
 
-Finished changes that are not on the website yet. Nothing so far that you would notice on the page.
+Finished changes that are not on the website yet.
+
+- Setting up lights is easier: every button in a step shows the street it leads to, and its arrow points the same way as on the map. Point at a button to see that way on the map. ([#20](https://github.com/Vanord/traffic-simulator/pull/20))
+- At junctions where a street bends, every way on now has a light of its own. Before, two ways to the same side shared one button. Your saved lights keep working. ([#20](https://github.com/Vanord/traffic-simulator/pull/20))
+- The arrows for lanes show the letters of the streets they lead to. ([#20](https://github.com/Vanord/traffic-simulator/pull/20))
 
 ## 1.1 (1 January 2027)
 

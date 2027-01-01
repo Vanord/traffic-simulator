@@ -47,3 +47,15 @@ for (const n of spots.slice(0, 60)) {
   const p = {...T.reseat(l, fresh, old), built: cut}, b = new T.Network(l, p).nodes[n], size = L => L.map(x => Object.keys(x).length).join(); all++; if (size(b.steps) === size(old.nodes[n].stages)) kept++;
 }
 say('steps follow when a street is split', kept === all && all > 0, `${kept} of ${all}`);
+
+// 4. two ways on that bend to the same side have greens of their own, old arrow masks still work, and the lists move to another copy of the map
+let apart = 0, pairsOf = 0, masks = 0, carried = 0, linked = 0; const free = new T.Network(l, null);
+for (const n of spots) for (const a of free.nodes[n].in) {
+  const same = a.ways.filter(b => a.ways.some(o => o !== b && free.heading(a, o) === free.heading(a, b))); if (same.length < 2 || a.road.ring !== undefined) continue;
+  const [x, y] = same, rest = free.nodes[n].in.filter(o => o !== a), green = (stages, b) => { const q = new T.Network(l, {nodes: {[n]: {control: 'lights', stages}}, roads: {}}), k = q.links.find(k => k.key === a.key); return k.green.get(q.links.find(o => o.key === b.key)).join(); };
+  const other = Object.fromEntries(rest.map(o => [o.road.id, 7])), lists = [{[a.road.id]: [x.road.id]}, {[a.road.id]: [y.road.id], ...other}], bit = free.heading(a, x), old = [{[a.road.id]: bit}, {[a.road.id]: 7 & ~bit, ...other}];
+  pairsOf++; if (green(lists, x) === 'true,false' && green(lists, y) === 'false,true') apart++; if (green(old, x) === 'true,false' && green(old, y) === 'true,false') masks++;
+  const p = {nodes: {[n]: {control: 'lights', stages: lists}}, roads: {}}; if (JSON.stringify(T.carryPlan(l, clone(l), p).plan.nodes[n]?.stages) === JSON.stringify(lists)) carried++;
+  const m = T.marksOf(l, p); if (same.slice(0, 2).every(b => m.r[b.road.id]) && JSON.stringify(T.carryPlan(T.mapOfMarks(m, l.at), clone(l), p).plan.nodes[n]?.stages) === JSON.stringify(lists)) linked++;
+}
+say('ways on to the same side can be told apart', [apart, masks, carried, linked].every(x => x === pairsOf), `${pairsOf} approaches, apart ${apart}, old masks ${masks}, carried ${carried}, in a link ${linked}`);
