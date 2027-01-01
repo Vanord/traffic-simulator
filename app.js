@@ -1442,7 +1442,7 @@ async function again(key) {
 }
 const SPANS = [[600], [1000], [1400], [3000], [5000], [10000], [20000], [40000]];      // sizes of a map to import, in metres
 // The choice of roads, for a new map this wide or for a zone. ROADS: what each choice means.
-const roadsPick = (id, list, now) => `<div class="row"><label for="${id}">${tr('Roads')}</label>${pickOne(id, list.map(k => [k, tr(T.DETAIL[k].label)]), now)}</div><p class="soft">${tr(ROADS[now])}</p>`;
+const roadsPick = (id, list, now) => `<div class="row" style="display:block"><label for="${id}" style="display:block;margin-bottom:4px">${tr('Roads')}</label>${pickOne(id, list.map(k => [k, tr(T.DETAIL[k].label)]), now, 'style="width:100%;max-width:none"')}</div><p class="soft">${tr(ROADS[now])}</p>`;
 const ROADS = {all: later('Every street that cars may use.'), main: later('Leaves out residential and other local streets.'), large: later('Leaves out local streets and small through roads. What stays are highways and the roads that link districts and towns.'), top: later('Keeps only motorways, expressways and the most important main roads, for traffic between towns and round a city.')};
 const fits = span => Object.keys(T.DETAIL).filter(k => span <= T.DETAIL[k].max);
 function importHtml() {
