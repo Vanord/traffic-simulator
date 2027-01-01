@@ -95,9 +95,9 @@ A traffic simulator that runs in the browser.
 
 - With nothing chosen, the panel has two tabs (`tab` in `app.js`): "City" (`homeHtml`) and "My plan" (`planHtml`), which lists the changes, tests the plan and saves it as text. Drawn areas stay under "City".
 - `changes()` turns the plan into places: junctions, streets and drawn roads. Each has `items`, one for every change, and a `box` in metres. What happens in the last stretch before a junction (extra lanes, lane directions, first exit) is listed at that junction. The pieces of a street that a drawn road cuts stay one place.
-- A place with several changes gets a heading and "Remove all". A place with one change is a single line.
+- A place with several changes gets a title that folds them away (`folded`) and "Remove all". A place with one change is a single line.
 - A new kind of change needs an item in `changes()`: its words, and `drop`, which takes only that change out of a copy of the plan. `drop` also removes what makes no sense without it, such as green times without lights.
-- `point()` marks the place under the pointer or the keyboard focus, and `View.place` draws the green square. If the place is out of sight, the map moves there after a quarter of a second.
+- `point()` marks the place under the pointer or the keyboard focus, and `View.place` draws the green line round the whole street (all its pieces, `roads`) or junction on the map. The list itself is not marked. If the place is out of sight, the map moves there after a quarter of a second.
 
 ## The menu on the map, and signs
 
