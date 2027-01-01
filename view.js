@@ -98,7 +98,7 @@ class View {
   // Where the speed bumps are: {p: the middle, d: the way the street runs there, w: its width, post: which one in the plan}.
   humps(net) {
     return net.roads.flatMap(r => r.bumps.map((m, k) => {
-      const P = this.level.roads[r.id].pts, c = T.lengths(P), L = c[c.length - 1]; if (r.span && (m < r.span[0] || m >= L - r.span[1])) return null;
+      const P = net.lineOf(r.id), c = T.lengths(P), L = c[c.length - 1]; if (r.span && (m < r.span[0] || m >= L - r.span[1])) return null;
       const s = Math.min(m, L - 1), p = T.sample(P, c, s); return {p, d: T.unit(p, T.sample(P, c, s + 1)), w: (r.lanes[0] + r.lanes[1]) * W, level: r.level, post: {kind: 'bump', i: r.id, k}};
     }).filter(Boolean));
   }
