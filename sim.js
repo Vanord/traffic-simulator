@@ -33,6 +33,7 @@ const WHY = {
   home: {label: 'Home', color: '#f2c230', enough: 10}, work: {label: 'Work', color: '#3f7fd0', enough: 10}, school: {label: 'School', color: '#a86fe0', enough: 1.5},
   shop: {label: 'Shopping', color: '#f0862e', enough: 3}, fast: {label: 'Fast food', color: '#e23b2e', enough: 2}, eat: {label: 'Restaurant or café', color: '#e573b5', enough: 3},
   pub: {label: 'Pub or bar', color: '#8a5a32', enough: 2}, hospital: {label: 'Hospital or doctor', color: '#1fb5a6', enough: 1},
+  own: {label: 'Your own kinds of place', color: '#17a2d6', enough: 1},
   pass: {label: 'Passing through', color: '#c3cad0'}, goods: {label: 'Delivery', color: '#9a7b4f'}, ride: {label: 'Coach or minibus trip', color: '#9dc03b'}};
 // What a drawn area can be marked as, with its typical traffic: vehicles an hour [coming, leaving] for a place of `ha` hectares.
 // A bigger or smaller outline scales that, between `lo` and `hi` times.
@@ -53,6 +54,65 @@ const TIMES = {
   school: {label: 'School run', mix: [.4, .3, .2, .1], tide: 0, busy: 1.1, why: {home: .3, work: .14, school: .34, shop: .11, fast: .03, eat: .03, hospital: .05}, back: {school: .7, shop: .2, work: .1}},
   midday: {label: 'Midday', mix: [.58, .17, .15, .1], tide: 0, busy: 1, why: {home: .25, work: .2, school: .03, shop: .25, fast: .09, eat: .1, pub: .02, hospital: .06}, back: {shop: .45, work: .2, eat: .12, fast: .08, hospital: .1, school: .05}},
   evening: {label: 'Evening rush', mix: [.45, .08, .4, .07], tide: -1, busy: 1.3, why: {home: .6, work: .04, school: .02, shop: .14, fast: .06, eat: .07, pub: .05, hospital: .02}, back: {work: .72, shop: .18, school: .03, hospital: .03, eat: .04}}};
+// ---- a whole day, hour by hour ----
+// A day says for every hour how busy each kind of place is, in percent of its busiest hour on an ordinary weekday. 24 numbers, from midnight.
+// pass is the traffic that only crosses the map. Homes have no row: their traffic follows from where people go and come back from.
+// A day is {name, hours: {work: [24 numbers], school: ...}}. All numbers here are estimates.
+const WEEKDAY = {
+  work: [3, 2, 2, 3, 6, 18, 45, 85, 100, 60, 35, 32, 38, 38, 36, 42, 65, 100, 60, 28, 18, 14, 12, 6],
+  school: [0, 0, 0, 0, 0, 0, 4, 30, 100, 20, 5, 6, 10, 8, 25, 100, 40, 15, 10, 6, 4, 2, 0, 0],
+  shop: [2, 1, 1, 1, 2, 4, 10, 22, 34, 55, 75, 88, 95, 92, 88, 88, 95, 100, 85, 60, 38, 20, 9, 4],
+  fast: [30, 18, 10, 6, 6, 12, 28, 50, 60, 45, 45, 70, 100, 90, 60, 55, 60, 75, 85, 80, 70, 60, 50, 40],
+  eat: [10, 5, 2, 1, 2, 6, 15, 28, 34, 35, 45, 65, 95, 90, 55, 45, 50, 70, 95, 100, 85, 60, 40, 20],
+  pub: [45, 20, 6, 0, 0, 0, 0, 0, 0, 0, 4, 18, 35, 35, 28, 28, 40, 65, 85, 95, 100, 95, 90, 75],
+  hospital: [14, 11, 10, 10, 11, 16, 32, 65, 95, 100, 95, 92, 85, 88, 92, 95, 85, 75, 50, 40, 32, 26, 22, 18],
+  pass: [14, 10, 9, 10, 16, 34, 62, 92, 100, 84, 76, 78, 80, 80, 84, 94, 100, 100, 82, 60, 46, 36, 28, 20]};
+const CLOSED = Array(24).fill(0), part = (k, f) => WEEKDAY[k].map(v => Math.round(v * f));
+const SATURDAY = {
+  work: part('work', .25), school: CLOSED, hospital: part('hospital', .5),
+  shop: [3, 2, 1, 1, 2, 4, 9, 20, 45, 80, 112, 130, 135, 135, 132, 125, 112, 92, 70, 50, 34, 20, 10, 5],
+  fast: [50, 40, 28, 15, 8, 10, 18, 32, 48, 55, 65, 90, 120, 118, 95, 82, 85, 100, 112, 110, 98, 85, 75, 65],
+  eat: [25, 12, 5, 2, 2, 4, 8, 18, 35, 55, 70, 88, 118, 118, 90, 72, 75, 95, 125, 135, 125, 95, 65, 40],
+  pub: [85, 50, 20, 4, 0, 0, 0, 0, 0, 2, 10, 35, 60, 68, 65, 65, 75, 95, 115, 135, 145, 145, 140, 120],
+  pass: [22, 17, 13, 11, 13, 20, 32, 46, 62, 78, 88, 92, 92, 88, 85, 84, 84, 82, 74, 60, 48, 40, 36, 30]};
+const DAYS = {
+  weekday: {name: 'Weekday, schools open', hours: WEEKDAY},
+  holiday: {name: 'Weekday, schools closed', hours: {...WEEKDAY, work: part('work', .88), school: CLOSED, shop: part('shop', 1.1), eat: part('eat', 1.1), pass: part('pass', .95)}},
+  saturday: {name: 'Saturday', hours: SATURDAY},
+  sunday: {name: 'Sunday', hours: {...SATURDAY, work: part('work', .15), hospital: part('hospital', .4), shop: [3, 2, 1, 1, 1, 2, 5, 10, 22, 50, 95, 112, 115, 112, 105, 90, 45, 25, 20, 16, 12, 8, 5, 3],
+    pub: [90, 55, 22, 5, 0, 0, 0, 0, 0, 2, 10, 40, 75, 85, 80, 75, 75, 78, 78, 75, 68, 58, 42, 25], pass: [24, 18, 13, 10, 10, 13, 20, 30, 42, 58, 74, 82, 84, 82, 80, 80, 82, 78, 68, 54, 42, 32, 24, 18]}},
+  christmas: {name: 'Christmas shopping', hours: {...SATURDAY, shop: [4, 2, 1, 1, 2, 6, 15, 40, 90, 140, 175, 190, 195, 195, 195, 195, 190, 180, 165, 145, 115, 70, 25, 8],
+    fast: SATURDAY.fast.map(v => Math.round(v * 1.2)), eat: SATURDAY.eat.map(v => Math.round(v * 1.2))}}};
+// Percent of a place's vehicles that are arriving, by hour; the rest are leaving. Only the amount can be edited, not this.
+const ARRIVING = {
+  work: [30, 30, 35, 50, 80, 88, 90, 90, 87, 75, 58, 52, 48, 54, 48, 38, 25, 17, 20, 28, 35, 35, 30, 25],
+  school: [50, 50, 50, 50, 50, 60, 70, 60, 53, 50, 50, 50, 50, 50, 55, 47, 40, 45, 50, 45, 35, 30, 30, 30],
+  shop: [40, 40, 50, 60, 65, 65, 62, 60, 58, 56, 54, 52, 51, 50, 50, 50, 51, 51, 49, 46, 42, 38, 35, 35],
+  fast: Array(24).fill(50),
+  eat: [10, 10, 20, 50, 60, 60, 60, 57, 54, 52, 55, 60, 57, 47, 38, 45, 55, 62, 62, 57, 45, 32, 22, 15],
+  pub: [15, 10, 5, 50, 50, 50, 50, 50, 60, 70, 75, 70, 60, 50, 46, 50, 62, 68, 68, 64, 57, 45, 32, 22],
+  hospital: [46, 46, 46, 48, 55, 65, 74, 72, 67, 58, 54, 51, 50, 50, 48, 46, 41, 32, 46, 42, 35, 32, 36, 42]};
+// Vehicles of all places of a kind together in their busiest hour, as a share of the map's traffic at midday (level.flow).
+// A little below the rush hours in TIMES: those last 20 minutes in a test, but on a day the rush goes on for hours, and streets that are full
+// for that long would stay locked until the night.
+const VOLUME = {work: .35, school: .175, shop: .16, fast: .053, eat: .062, pub: .053, hospital: .062, pass: .49};
+// The hour that stands for each time of day, for places that only have hours.
+const CLOCK = {night: 2, morning: 8, school: 15, midday: 12, evening: 17};
+// Vehicles an hour of a marked place in its busiest hour, arriving and leaving together, from KINDS.
+const PEAK = Object.fromEntries(Object.keys(KINDS).map(k => [k, Math.max(...Object.keys(CLOCK).map(t => KINDS[k][t][0] + KINDS[k][t][1]))]));
+// All places of the map together at hour h of a day: [arriving, leaving] by kind.
+const moves = (day, h) => Object.fromEntries(Object.keys(ARRIVING).map(k => { const v = VOLUME[k] * (day.hours[k] || WEEKDAY[k])[h] / 100, a = ARRIVING[k][h] / 100; return [k, [v * a, v * (1 - a)]]; }));
+const both = m => Object.values(m).reduce((s, v) => [s[0] + v[0], s[1] + v[1]], [0, 0]);
+const BUSIEST = Array.from({length: 24}, (_, h) => both(moves(DAYS.weekday, h))).reduce((a, b) => [Math.max(a[0], b[0]), Math.max(a[1], b[1])]);
+// The same numbers as an entry of TIMES, but for one hour of a day.
+function hourOf(day, h) {
+  const m = moves(day, h), [go, back] = both(m), pass = VOLUME.pass * (day.hours.pass || WEEKDAY.pass)[h] / 100, all = go + back + pass || 1e-6, tide = (go - back) / (go + back || 1), stay = (.14 + .1 * (1 - Math.abs(tide))) * (go + back);
+  const why = {home: back || 1e-9}, from = {}; for (const k in m) { why[k] = m[k][0]; from[k] = m[k][1] || 1e-9; }
+  return {busy: all, tide, mix: [pass, (go + back - stay) / 2, (go + back - stay) / 2, stay].map(v => v / all), why, back: from, home: [back / BUSIEST[1], go / BUSIEST[0]]};
+}
+// How busy the whole map is at each hour, compared with midday.
+const busyBy = day => Array.from({length: 24}, (_, h) => hourOf(day, h).busy);
+
 // Chance per second that something breaks down somewhere on the map.
 const ACCIDENTS = {off: 0, rare: 1 / 600, often: 1 / 150};
 
@@ -620,6 +680,7 @@ class Demand {
   // base: the network without a plan, so that trips don't depend on it. entries and exits are at the edge of the map.
   constructor(base, seed, settings) {
     this.base = base; this.rng = random(seed); this.settings = settings; this.due = 0;
+    this.clock = (settings.from || 0) * 3600; this.hold = false;  // seconds since midnight, used only when settings.day is there. hold: the clock stands still
     this.shares = TYPES.map(t => t.share);
     this.entries = base.links.filter(l => base.nodes[l.from].gate); this.entryW = this.entries.map(l => DEMAND[l.rank]);
     this.exits = base.nodes.filter(n => n.gate && n.in.length); this.exitW = this.exits.map(n => n.in.reduce((s, l) => s + DEMAND[l.rank], 0));
@@ -632,7 +693,7 @@ class Demand {
   rebuild() {
     const areas = this.areas = this.settings.areas || [], lv = this.base.level;
     this.factor = new Map(); this.all = Object.fromEntries(Object.entries(this.base.targets).map(([k, v]) => [k, v.slice()]));
-    this.marked = areas.filter(a => KINDS[a.kind]).map(a => {     // marked areas have traffic of their own, in place of what the map knows there
+    this.marked = areas.filter(a => this.kind(a)).map(a => {     // marked areas have traffic of their own, in place of what the map knows there
       for (const k in this.all) this.all[k] = this.all[k].filter(t => !inPoly([t.x, t.y], a.pts));
       return {a, due: [0, 0], doors: this.doors(a)};
     });
@@ -664,7 +725,16 @@ class Demand {
     this.odds = {}; for (const k in WHY) this.odds[k] = k === 'goods' || k === 'ride' || k === 'pass' ? .9 : 1 - Math.exp(-this.all[k].length / WHY[k].enough);
     this.gates = table(this.entries, this.entryW);
   }
-  get rate() { return (this.base.level.flow || 3000) * TIMES[this.settings.time].busy * this.settings.volume; }    // vehicles per hour, before any area
+  // What a marked area is: one of KINDS, or a kind the person made (settings.kinds).
+  kind(a) { return !a.kind ? null : Object.hasOwn(KINDS, a.kind) ? KINDS[a.kind] : this.settings.kinds?.[a.kind] || null; }
+  get hour() { return Math.floor(this.clock / 3600) % 24; }
+  // The numbers for now: the chosen time of day, or the present hour of the chosen day.
+  get now() {
+    const day = this.settings.day; if (!day) return TIMES[this.settings.time];
+    if (this._day !== day || this._hour !== this.hour) { this._day = day; this._hour = this.hour; this._now = hourOf(day, this.hour); }
+    return this._now;
+  }
+  get rate() { return (this.base.level.flow || 3000) * this.now.busy * this.settings.volume; }    // vehicles per hour, before any area
   // The trips that start in the next dt seconds. most is the highest factor of any area: that many more trips are drawn, and one()
   // throws away the surplus elsewhere. That way areas raise traffic without changing the other trips.
   *trips(dt) {
@@ -675,12 +745,23 @@ class Demand {
       m.due[k] += v * (k ? m.a.out : m.a.in) / 3600 * dt;
       while (m.due[k] >= 1) { m.due[k]--; const t = this.own(m, k); if (t) extra.push(t); }
     });
+    if (this.settings.day && !this.hold) this.clock = (this.clock + dt * (this.settings.pace || 1)) % 86400;      // pace: how much faster than the traffic the day goes by
     yield* extra;
   }
   // Vehicles an hour [coming to, leaving] a marked area, before its own settings.
   typical(a) {
-    const K = KINDS[a.kind], P = a.pts; let A = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; A += p[0] * q[1] - q[0] * p[1]; });
-    const size = clamp(Math.abs(A) / 20000 / K.ha, K.lo, K.hi) * this.settings.volume; return K[this.settings.time].map(v => v * size);
+    const K = this.kind(a), P = a.pts; let A = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; A += p[0] * q[1] - q[0] * p[1]; });
+    if (K.hours) return this.ownHours(a.kind, K).map(v => v * this.settings.volume);      // a kind of one's own has a number of vehicles, whatever its size
+    const size = clamp(Math.abs(A) / 20000 / K.ha, K.lo, K.hi) * this.settings.volume, day = this.settings.day, h = this.hour;
+    if (!day) return K[this.settings.time].map(v => v * size);
+    if (a.kind === 'home') return [K.evening[0] * this.now.home[0] * size, K.morning[1] * this.now.home[1] * size];
+    const v = PEAK[a.kind] * (day.hours[a.kind] || WEEKDAY[a.kind])[h] / 100 * size, k = ARRIVING[a.kind][h] / 100; return [v * k, v * (1 - k)];
+  }
+  // The same for a kind of one's own: {name, peak: vehicles arriving in the busiest hour, stay: hours until they leave, hours: [24 numbers]}.
+  // A day may have other hours for it.
+  ownHours(key, K) {
+    const day = this.settings.day, h = day ? this.hour : CLOCK[this.settings.time], H = day?.hours[key] || K.hours;
+    return [K.peak * H[h] / 100, K.peak * H[(h - K.stay + 24) % 24] / 100];
   }
   // Where vehicles turn in: spots on the streets inside the outline, or on the nearest street when there is none inside.
   doors(a) {
@@ -691,7 +772,7 @@ class Demand {
   }
   // One trip to (leaving 0) or from (1) a marked area.
   own(m, leaving) {
-    const r = this.more, d = Array.from({length: 9}, r), T = TIMES[this.settings.time], k = m.a.kind, door = m.doors[Math.floor(d[0] * m.doors.length)]; if (!door) return null;
+    const r = this.more, d = Array.from({length: 9}, r), T = this.now, k = Object.hasOwn(KINDS, m.a.kind) ? m.a.kind : 'own', door = m.doors[Math.floor(d[0] * m.doors.length)]; if (!door) return null;
     const lorry = d[1] < ({shop: .06, work: .06, hospital: .03, fast: .03}[k] || .01), type = lorry ? LORRY : pick(this.shares.slice(0, 3), d[2]), Y = TYPES[type];
     let why = k, other = k === 'home' ? draw(T.back, d[3]) : 'home';
     if (leaving) { if (k !== 'home') why = d[3] < .8 ? 'home' : 'work'; else { const w = {...T.why}; delete w.home; why = draw(w, d[3]); } other = why; }
@@ -704,10 +785,10 @@ class Demand {
   }
   // One trip, or null. entry and gate: where it comes in from outside. street and dir: where it starts on the map. dest: see Network.ends.
   one() {
-    const r = this.rng, d = Array.from({length: 12}, r), T = TIMES[this.settings.time];    // always twelve draws, so that plans stay comparable
+    const r = this.rng, d = Array.from({length: 12}, r), T = this.now;    // always twelve draws, so that plans stay comparable
     const type = pick(this.shares, d[1]), h = .05 + .9 * this.homes, both = T.mix[1] + T.mix[2];
     // in the morning people leave where homes are and arrive where jobs are, in the evening the other way round
-    const mix = T.tide ? [T.mix[0], both * (T.tide > 0 ? 1 - h : h), both * (T.tide > 0 ? h : 1 - h), T.mix[3]] : T.mix, kind = pick(mix, d[0]);
+    const mix = T.tide ? [T.mix[0], both * (.5 + Math.abs(T.tide) * ((T.tide > 0 ? 1 - h : h) - .5)), both * (.5 + Math.abs(T.tide) * ((T.tide > 0 ? h : 1 - h) - .5)), T.mix[3]] : T.mix, kind = pick(mix, d[0]);
     const why = type === LORRY ? 'goods' : TYPES[type].ride ? 'ride' : draw(T.why, d[7]);
     const t = {type, why, eager: TYPES[type].eager * (.93 + .14 * d[2]), color: TYPES[type].paint[Math.floor(d[3] * TYPES[type].paint.length)]};
     let from = null, to = null, f = 1;
@@ -843,7 +924,7 @@ class Sim {
   }
   // Fill the streets with everybody who set out in the last while and would still be on the way.
   prefill(minutes) {
-    const net = this.net, r = random(4711), slow = 1.7, seconds = minutes * 60;
+    const net = this.net, r = random(4711), slow = 1.7, seconds = minutes * 60, held = this.demand.hold; this.demand.hold = true;
     for (let s = 0; s < seconds; s++) for (const t of this.demand.trips(1)) {
       const c = this._car(t); let left = seconds - s, l = t.entry ? net.byKey.get(t.entry) : net.byKey.get('r' + t.street + '<>'[1 - t.dir]) || net.byKey.get('r' + t.street + '<>'[t.dir]), k = 0;
       if (!l) continue;
@@ -857,7 +938,7 @@ class Sim {
       c.pos = pos; c.v = l.speed * .5; c.link = l; c.lane = i; q.cars.push(c); q.used += c.length + GAP; this.count++; this._chooseNext(c);
       if (c.next === undefined) { q.cars.pop(); q.used -= c.length + GAP; this.count--; }
     }
-    this.demand.due = 0;
+    this.demand.due = 0; this.demand.hold = held;
   }
   // waiting: vehicles that want to enter, at the map edge or from a place along a street (at: metres).
   _queue(c, link, at) { this.made++; c.entered = this.now; this.waiting.push({c, link, at}); }
@@ -1165,16 +1246,23 @@ class Sim {
 const wanted = g => g.some(l => l.lanes.some(k => k.cars.length && k.len - k.cars[0].pos < 35) || l.road.ext && l.length < 35 && l.into.some(a => a.road.id === l.road.id && a.lanes.some(k => k.cars.length && k.len - k.cars[0].pos < 35 - l.length)));
 
 // This is what "Test my plan" runs, many times with different seeds, in workers.
-// One measured run: five minutes to fill the streets, then the minutes that count.
+// One measured run: five minutes to fill the streets, then the minutes that count. Without minutes it runs the whole of settings.day,
+// from settings.from round to the same hour, and also returns hours: for every hour the vehicles held up on average and the most that were stuck.
 function measure(level, plan, seed, settings, minutes, onProgress) {
-  const base = new Network(level, null), net = new Network(level, plan), sim = new Sim(net, new Demand(base, seed, settings));
+  const base = new Network(level, null), net = new Network(level, plan), sim = new Sim(net, new Demand(base, seed, settings)), D = sim.demand, whole = !minutes;
   if (level.big) sim.prefill(40);
-  const warm = level.big ? 1800 : 3000, total = warm + minutes * 600;
-  for (let i = 0; i < total; i++) { if (i === warm) sim.resetTotals(); sim.step(); if (i % 200 === 0 && onProgress) onProgress(i / total); }
+  const pace = settings.pace || 1, warm = level.big ? 1800 : 3000, total = warm + Math.round((whole ? 1440 / pace : minutes) * 600), hours = whole ? Array.from({length: 24}, () => ({held: 0, stuck: 0})) : null;
+  D.hold = true;
+  for (let i = 0; i < total; i++) {
+    if (i === warm) { sim.resetTotals(); D.hold = !whole; }
+    const h = D.hour, lost = sim.lost; sim.step();
+    if (whole && i >= warm) { const o = hours[h]; o.held += (sim.lost - lost) * pace / 3600; o.stuck = Math.max(o.stuck, sim.stuck); }
+    if (i % 200 === 0 && onProgress) onProgress(i / total);
+  }
   const roads = {}, nodes = {}, run = {};                        // run: metres driven, by street and by roundabout
   for (const l of net.links) if (l.road.id >= 0) roads[l.road.id] = (roads[l.road.id] || 0) + l.sumLoss; else nodes[l.road.ring] = (nodes[l.road.ring] || 0) + l.sumLoss;
   for (const l of net.links) { const k = l.road.id >= 0 ? l.road.id : 'o' + l.road.ring; run[k] = (run[k] || 0) + l.sumRun; }
-  return {run, lost: sim.lost / Math.max(sim.made, 1), made: sim.made, done: sim.done, stuck: sim.stuck, waiting: sim.waiting.length,
+  return {hours, run, lost: sim.lost / Math.max(sim.made, 1), made: sim.made, done: sim.done, stuck: sim.stuck, waiting: sim.waiting.length,
     trip: sim.time / Math.max(sim.done, 1), kmh: sim.driven / Math.max(sim.vsec, 1) * 3.6, roads, nodes};
 }
 // Miles per hour in the United Kingdom, the Crown Dependencies and the United States, kilometres everywhere else.
@@ -1182,5 +1270,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {WHY, KINDS, countArea, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {WHY, KINDS, countArea, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);

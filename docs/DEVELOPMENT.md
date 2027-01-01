@@ -70,3 +70,13 @@ A traffic simulator that runs in the browser.
 - `HOME` in `app.js` is true on `*.github.io` and when `window.LAB_HOME = true` is set before the scripts. There `download()` gets maps straight from OpenStreetMap, trying both Overpass servers in turn. This page sets it in `index.html`. Without it, the visitor downloads the file through a link.
 - `tools/pack_home.py <site folder> <output.html>` packs everything into one page that opens with a double-click.
 - "Save my maps and changes to a file" writes `my-traffic-maps.json` with every own map, its zone files and its changes, and the changes on the built-in cities. Adding that file on the import page brings them in. A map that is already there is never overwritten.
+
+## Whole days
+
+- "Time of day" offers the five fixed times (`TIMES`) and whole days. A day is `{name, hours}`, where `hours` has 24 numbers for each kind of place: 100 is its busiest hour on an ordinary weekday. Ready-made days are in `DAYS` in `sim.js`. All numbers are estimates.
+- The person's own days are in the plan as `days: {day1: {name, hours}}`, and their own kinds of place as `kinds: {own1: {name, peak, stay, hours}}`: `peak` vehicles arrive in an hour at 100%, and leave `stay` hours later. An area uses one through `kind: 'own1'`. A day may have its own row for such a kind, otherwise its usual `hours` count.
+- A day reaches the simulation through `settings`: `day`, `kinds`, `from` (the hour it starts at) and `pace` (how much faster than the traffic the day goes by). `Demand.clock` is the time in seconds, and `hold` stops it while streets are being filled. `hourOf` turns one hour of a day into the same kind of numbers as an entry of `TIMES`, so `Demand.one` works alike for both and still draws twelve random numbers.
+- Homes have no row. Their traffic follows from the other places: who leaves home for them, and who goes back.
+- A day is quicker than a real one: an hour takes 5, 10 or 15 minutes of traffic. The peak is a bit lower than in `TIMES` (`VOLUME`), because rush hours that last for hours lock the streets of London. Real-length hours do so even then, and are not offered.
+- A test runs all 24 hours from 3:00, with 15 minutes for each hour, or 5 on a big map (`TESTED` in `app.js`). `measure` does this when `minutes` is 0 and returns `hours`. "Try every type" keeps to the hour on the clock.
+- Check: `node tests/days.js - data/london.json`.
