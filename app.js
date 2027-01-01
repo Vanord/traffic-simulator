@@ -425,7 +425,7 @@ panel.addEventListener('click', ev => {
     noarea: () => edit(p => { p.areas.splice(sel.area, 1); }),
     drop: () => edit(p => { delete p[b.dataset.k + 's'][v]; }),
     clear: () => edit(p => { p.nodes = {}; p.roads = {}; }),
-    import: showImport, fetchmap: getMap, openmap: () => open(v), dropmap: () => dropMap(v, b), again: () => again(v), dropzone: () => dropZone(), getzones: () => getZones(), savemaps: () => saveMaps(),
+    import: showImport, fetchmap: getMap, openmap: () => open(v), dropmap: () => dropMap(v, b), again: () => again(v), dropzone: () => dropZone(), getzones: () => getZones(), savemaps: () => saveMaps(), savemap: () => saveMaps(opt.city),
     test, stop: () => busy.stop(), try: () => tryAll(n),
     usetry: () => { const keep = tried, r = tried.rows[v]; undo.push(plan); redo = []; use(r.plan); keep.rows.forEach(x => { x.now = x === r; }); const at = r.lost; keep.rows.forEach(x => { x.d = x.lost / at - 1; x.sure = Math.abs(x.d) > .05; }); tried = null; render(); toast(r.label + ' is now in your plan.'); },
     kind: () => {
@@ -803,7 +803,7 @@ function importHtml() {
   ${L ? `<div id="ways"><p>${HOME ? '<b>The map servers did not answer.</b> Wait a minute and press Get this map again, or download the file by hand.' : '<b>One more step.</b> This page may not download maps by itself, so your browser has to do it.'}</p><p><a class="main link" href="${esc(L[0])}" target="_blank" rel="noopener">Download the map file</a></p>${L[1] ? `<p class="soft">The map server collects the streets first, so a new tab can stay empty for a minute or two. The file is large, and its name can start with “interpreter” or “application”. That is fine.</p><p class="soft">If the server says it is too busy, wait a minute and try again, or <a href="${esc(L[1])}" target="_blank" rel="noopener">use the second server</a>.</p>` : '<p class="soft">It is called map.osm and can take a few seconds to start. If you get an error about too many nodes, choose a smaller size.</p>'}</div>` : ''}
   <h3>2. ${L ? 'Add the file you downloaded' : 'Or use a map file you have'}</h3><label id="drop" for="file"><b>Choose the map file</b><span class="soft">or drop it anywhere on this page</span><input type="file" id="file"></label>
   <p class="soft" style="margin-top:8px">The Export button on openstreetmap.org makes such a file too. The map stays in this browser.</p>
-  ${want.again ? '' : `<h3>Take my maps to another browser</h3>${saver ? '<p><button class="full" data-do="savemaps">Save my maps and changes to a file</button></p>' : ''}<p class="soft">To bring them in, add the file my-traffic-maps.json above.</p>`}`;
+  ${want.again ? '' : `<h3>Take my maps to another browser</h3>${saver ? `<p><button class="full" data-do="savemap" ${mine[opt.city] || changed(plan) ? '' : 'disabled'}>Save only ${esc(mine[opt.city]?.name || $('city').selectedOptions[0].text)}</button></p><p class="soft">${mine[opt.city] ? 'The map that is open now, with your changes on it.' : changed(plan) ? 'Your changes on this city.' : 'You have no changes on this city yet. Open one of your maps to save just that one.'}</p>${Object.keys(mine).length ? '<p><button class="full" data-do="savemaps">Save all my maps and changes</button></p>' : ''}` : ''}<p class="soft">To bring them in, add the saved file above.</p>`}`;
 }
 // [latitude, longitude] from pasted text: an OpenStreetMap or Google Maps address, or plain coordinates.
 function findPlace(text) {
@@ -968,21 +968,24 @@ if (!HOME && window.claude?.use) window.claude.use('downloads').then(d => { save
 // A file with saved maps starts with this, so it can be told from a map file. to64: a file as base64, to put it into JSON.
 const MARK = '{"city-traffic-lab":1';
 const to64 = b => new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => fail(r.error); r.readAsDataURL(b); });
-async function saveMaps() {
+const changed = p => !!p && !!(Object.keys(p.nodes || {}).length || Object.keys(p.roads || {}).length || p.areas?.length);
+async function saveMaps(only) {                  // only: the key of one map or city; without it everything is saved
   if (busy) return toast('Wait for the test to finish, or cancel it.');
   const parts = [MARK + ',"maps":['], plans = {}; let n = 0;
   busy = {title: 'Saving your maps', plain: 'Putting your maps and changes in one file.'}; render();
   try {
     for (const key in mine) {
+      if (only && key !== only) continue;
       const level = cities[key] || await vault('get', key); if (!level) continue;
       const files = {}; if (mine[key].raw) for (const q of level.zoned?.have || []) { const b = await vault('get', rawKey(key, q)); if (b) files[q.join()] = [b.type || '', await to64(typeof b === 'string' ? new Blob([b]) : b)]; }
       parts.push((n++ ? ',' : '') + JSON.stringify({key, ...mine[key], level, files, plan: store.get('ctl-plan-' + key)}));
     }
-    for (const c of FILES) { const p = store.get('ctl-plan-' + c); if (p && (Object.keys(p.nodes || {}).length || Object.keys(p.roads || {}).length || p.areas?.length)) plans[c] = p; }
+    for (const c of FILES) { const p = store.get('ctl-plan-' + c); if (changed(p) && (!only || c === only)) plans[c] = p; }
     parts.push('],"plans":' + JSON.stringify(plans) + '}');
     busy = null; render();
-    await saver.save({filename: 'my-traffic-maps.json', data: new Blob(parts, {type: 'application/json'})});
-    toast(`Saved ${n} map${n === 1 ? '' : 's'} with your changes in my-traffic-maps.json.`);
+    const name = only ? mine[only]?.name || $('city').querySelector(`[value="${only}"]`).text : '', filename = only ? 'traffic-map-' + (name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[łŁ]/g, 'l').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 50) || 'mine') + '.json' : 'my-traffic-maps.json';
+    await saver.save({filename, data: new Blob(parts, {type: 'application/json'})});
+    toast(only ? `Saved ${name} with your changes in ${filename}.` : `Saved ${n} map${n === 1 ? '' : 's'} with your changes in ${filename}.`);
   } catch (e) { busy = null; render(); if (e?.code !== 'declined') toast('The file could not be saved here.'); }
 }
 // Maps from such a file. What is already in this browser is never overwritten.
@@ -1003,9 +1006,9 @@ async function loadMaps(text) {
       for (const q of have) { const f = files[q.join()]; if (Array.isArray(f)) await vault('put', rawKey(key, q), await blob(f)); else raw = false; }
       await vault('put', key, l); cities[key] = l; mine[key] = {name, detail: m.detail === 'main' ? 'main' : 'all', raw}; store.set('ctl-maps', mine); if (m.plan) store.set('ctl-plan-' + key, m.plan); n++; last = key;
     }
-    for (const c of FILES) { const old = store.get('ctl-plan-' + c); if (d.plans?.[c] && !(old && (Object.keys(old.nodes || {}).length || Object.keys(old.roads || {}).length || old.areas?.length))) { store.set('ctl-plan-' + c, d.plans[c]); plans++; if (opt.city === c) last = last || c; } }
+    let held = 0; for (const c of FILES) if (changed(d.plans?.[c])) { if (changed(store.get('ctl-plan-' + c))) { held++; continue; } store.set('ctl-plan-' + c, d.plans[c]); plans++; last = last || c; }      // never over changes that are here
     busy = null; listMaps(); if (last) await open(last); else render();
-    toast(n || plans ? `${n ? `${n} map${n === 1 ? ' is' : 's are'} here, with your changes.` : 'Your changes are here.'}` : same ? 'Those maps are here already.' : 'There are no maps in that file.');
+    toast(n || plans ? `${n ? `${n} map${n === 1 ? ' is' : 's are'} here, with your changes.` : 'Your changes are here.'}` : same ? 'Those maps are here already.' : held ? 'You already have changes on that city here, so they were left as they are.' : 'There are no maps in that file.');
   } catch (e) { busy = null; listMaps(); render(); toast('This browser has no room for all of those maps.'); }
 }
 // Any file that was chosen or dropped: saved maps, zones for the open map, or a new map.
