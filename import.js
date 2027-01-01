@@ -450,7 +450,8 @@ function importOsm(text, want = {}) {
     const b = t.building, a = t.amenity;
     if (/^(hospital|clinic|doctors|dentist|pharmacy|veterinary)$/.test(a) || t.healthcare || b === 'hospital') return 'health';
     if (/^(school|kindergarten|university|college|library|language_school|music_school)$/.test(a) || /^(school|university|kindergarten|college)$/.test(b)) return 'school';
-    if (/^(train_station|transportation|station)$/.test(b) || t.railway === 'station' || t.public_transport === 'station' || a === 'bus_station' || a === 'parking') return 'transport';
+    if (/^(train_station|transportation|station)$/.test(b) || t.railway === 'station' || t.public_transport === 'station' || a === 'bus_station') return 'transport';
+    if (b && (a === 'parking' || b === 'parking')) return 'parking';
     if (/^(place_of_worship|theatre|cinema|townhall|courthouse|police|fire_station|community_centre|arts_centre|embassy|post_office)$/.test(a) || /^(church|cathedral|chapel|mosque|synagogue|temple|civic|public|government)$/.test(b) || /^(museum|gallery|attraction)$/.test(t.tourism) || t.office === 'government') return 'civic';
     if (t.shop || /^(restaurant|cafe|bar|pub|fast_food|marketplace|nightclub)$/.test(a) || /^(retail|supermarket|hotel|kiosk)$/.test(b) || /^(hotel|hostel|guest_house)$/.test(t.tourism)) return 'shop';
     if (t.office || /^(office|commercial|industrial|warehouse)$/.test(b) || a === 'bank') return 'office';
@@ -458,6 +459,23 @@ function importOsm(text, want = {}) {
     return null;
   }
   const LAND = {residential: 'home', commercial: 'office', retail: 'shop', industrial: 'office'}, land = shape.filter(s => LAND[s.t.landuse] || !s.t.building && use(s.t)).map(s => ({p: s.p, u: use(s.t) || LAND[s.t.landuse], a: area(s.p)})).sort((a, b) => a.a - b.a);
+  // Car parks: [{use: a key of LOTS in sim.js, places, guess: true when the number is estimated, name, x, y, pts}]. Places along a street are left out, they are
+  // part of it. The type comes from the tags and the name, then from the grounds the car park lies in, then from the nearest place that fits.
+  const SAYS = [['rail', /\b(rail|railway|train)\b|\bstation\b(?! (road|street|lane|avenue|approach|rd|st)\b)|bahnhof|\bgare\b|estaci[oó]n|esta[cç][aã]o|stazione|dworzec|stacj/i], ['airport', /airport|flughafen|a[eé]roport|aeropuerto|aeroporto|lotnisko/i], ['hospital', /hospital|h[oô]pital|ospedale|szpital|krankenhaus|klinik/i],
+    ['shop', /shopping|supermarket|retail|supermarch|einkauf|supermercado|supermercato|centro comercial|centre commercial|galeria handlowa|\bmarkets?\b|\bmall\b/i]];
+  const lotUse = t => /^(aerodrome|terminal)$/.test(t.aeroway) ? 'airport' : t.amenity === 'hospital' || t.healthcare === 'hospital' || t.building === 'hospital' ? 'hospital' : /^(station|halt)$/.test(t.railway) && t.station !== 'subway' || t.building === 'train_station' ? 'rail'
+    : t.landuse === 'retail' || /^(supermarket|mall|department_store|doityourself|furniture|garden_centre|wholesale)$/.test(t.shop) || /^(retail|supermarket)$/.test(t.building) && t.shop ? 'shop' : null;
+  const around = [...shape.map(s => ({u: lotUse(s.t), p: s.p})), ...[...raw.nodes.values()].map(n => ({u: lotUse(n.tags), p: [P(n)]}))].filter(x => x.u && x.p.length).map(x => ({...x, a: x.p.length > 2 ? area(x.p) : 0})).sort((a, b) => a.a - b.a), parking = [];
+  for (const {t, p} of shape) {
+    if (t.amenity !== 'parking' && t.building !== 'parking' || /^(street_side|lane|on_kerb|half_on_kerb|shoulder|layby)$/.test(t.parking) || t.access === 'no') continue;
+    const q = clipPoly(p, box), c = q.length > 2 && centreOf(p), name = (t.name || '').slice(0, 40); if (!c || !within(c)) continue;
+    const real = parseInt(t.capacity, 10), high = parseInt(t['parking:levels'] || t['building:levels'], 10) || (t.parking === 'multi-storey' || t.building ? 4 : 1), places = real > 0 ? Math.min(real, T.MOST_PLACES) : Math.min(T.fitting(p) * Math.min(high, 15), T.MOST_PLACES);
+    if (places < (flat ? 60 : 10) || parking.some(o => inside(c, o.pts))) continue;
+    const said = /^(train|tram|subway|metro|light_rail|rail)$/.test(t.park_ride) ? 'rail' : SAYS.find(([, r]) => r.test(name + ' ' + (t.operator || '')))?.[0], reach = o => o.p.length > 2 ? Math.min(near(c, [...o.p, o.p[0]]), ...p.map(k => near(k, [...o.p, o.p[0]]))) : Math.min(dist(c, o.p[0]), ...p.map(k => dist(k, o.p[0])));
+    let use = said || around.find(o => o.p.length > 2 && (o.u !== 'shop' || o.a < 1e5) && inside(c, o.p))?.u;
+    if (!use) { let d = 100; for (const o of around) { if (o.a > 1e5 && o.u === 'shop' || dist(o.p[0], c) > 1500) continue; const k = reach(o); if (k < d && (o.u !== 'shop' || t.access === 'customers' || k < 30)) { d = k; use = o.u; } } }      // shops are everywhere in a town centre, so they have to be close, and a shopping district says nothing
+    parking.push({use: use || 'general', places, ...(real > 0 ? {} : {guess: true}), name, x: R1(c[0]), y: R1(c[1]), pts: round(simplifyRing(q, flat ? 3 : .8))});
+  }
   // The reason to drive to a place and how many people it draws, or null when nobody drives there.
   // the places people drive to, as [reason, x, y, name, weight]
   const kindOf = t => {
@@ -507,11 +525,11 @@ function importOsm(text, want = {}) {
     const h = (parseFloat(w.tags.width) || (w.tags.waterway === 'river' ? 24 : 10)) / 2, p = simplify(c.pts, 1);
     water.push(round([...T.offsetLine(p, h), ...T.offsetLine(p, -h).reverse()]));
   }
-  const paths = [];
-  if (!flat) for (const w of raw.ways.values()) if (['pedestrian', 'service'].includes(w.tags.highway) && w.tags.area !== 'yes') for (const c of clipLine(line(w), boxes)) if (plen(c.pts) > 3) paths.push(round(simplify(c.pts, 2)));
+  const paths = [];                                              // the lanes inside a car park belong to it and are no streets of their own
+  if (!flat) for (const w of raw.ways.values()) if (['pedestrian', 'service'].includes(w.tags.highway) && w.tags.area !== 'yes') for (const c of clipLine(line(w), boxes)) if (plen(c.pts) > 3 && !(w.tags.service === 'parking_aisle' && parking.some(o => inside(mid(c.pts), o.pts)))) paths.push(round(simplify(c.pts, 2)));
 
   const level = {format: 1, ...(want.flow ? {flow: want.flow} : {}), title: want.name || '', drive_side: want.side === 'left' || want.side === 'right' ? want.side : guessSide(cx, cy), source: '© OpenStreetMap contributors (ODbL)', size: box.map(R1), at: [+cy.toFixed(5), +cx.toFixed(5)], units: miles ? 'mph' : 'kmh',
-    nodes, roads, bus_lines: [], side_streets: decor.map(p => round(simplify(p, 2))), paths, buildings, water, green, zones, targets, span: Math.round(span), detail: details[0],
+    nodes, roads, bus_lines: [], side_streets: decor.map(p => round(simplify(p, 2))), paths, buildings, water, green, zones, targets, ...(parking.length ? {parking} : {}), span: Math.round(span), detail: details[0],
     places: [...raw.nodes.values()].filter(n => n.tags.place && n.tags.name && /^(suburb|quarter|neighbourhood|town|village|city)$/.test(n.tags.place) && within(P(n))).map(n => ({name: n.tags.name, x: R1(n.p[0]), y: R1(n.p[1]), k: n.tags.place === 'city' ? 3 : /^(suburb|town|village)$/.test(n.tags.place) ? 2 : 1}))};
   level.places.sort((a, b) => b.k - a.k); if (big) level.big = true;
   if (zones0) { level.zoned = zones0; level.title = level.title.replace(/, [\d.]+ km$/, `, ${Math.round(span / 1000)} km`); }

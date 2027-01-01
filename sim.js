@@ -45,6 +45,7 @@ const WHY = {
   shop: {label: 'Shopping', color: '#f0862e', enough: 3}, fast: {label: 'Fast food', color: '#e23b2e', enough: 2}, eat: {label: 'Restaurant or café', color: '#e573b5', enough: 3},
   pub: {label: 'Pub or bar', color: '#8a5a32', enough: 2}, hospital: {label: 'Hospital or doctor', color: '#1fb5a6', enough: 1},
   own: {label: 'Your own kinds of place', color: '#17a2d6', enough: 1},
+  parking: {label: 'Car park', color: '#7f95f0', enough: 1}, fly: {label: 'Airport', color: '#8fd0e8', enough: 1}, rail: {label: 'Train station', color: '#c98b8b', enough: 1},
   pass: {label: 'Passing through', color: '#c3cad0'}, goods: {label: 'Delivery', color: '#9a7b4f'}, ride: {label: 'Coach or minibus trip', color: '#9dc03b'}};
 // What a drawn area can be marked as, with its typical traffic: vehicles an hour [coming, leaving] for a place of `ha` hectares.
 // A bigger or smaller outline scales that, between `lo` and `hi` times.
@@ -56,7 +57,21 @@ const KINDS = {
   fast: {label: 'Fast food', name: 'Fast food', ha: .3, lo: .5, hi: 3, night: [30, 32], morning: [60, 58], school: [45, 45], midday: [80, 78], evening: [55, 53]},
   eat: {label: 'Restaurant or café', name: 'Restaurant', ha: .3, lo: .5, hi: 3, night: [5, 15], morning: [10, 8], school: [15, 15], midday: [30, 25], evening: [30, 18]},
   pub: {label: 'Pub or bar', name: 'Pub', ha: .2, lo: .5, hi: 3, night: [10, 25], morning: [1, 1], school: [8, 6], midday: [12, 10], evening: [38, 19]},
-  hospital: {label: 'Hospital', name: 'Hospital', ha: 4, lo: .3, hi: 3, night: [30, 35], morning: [175, 85], school: [120, 140], midday: [120, 120], evening: [80, 175]}};
+  hospital: {label: 'Hospital', name: 'Hospital', ha: 4, lo: .3, hi: 3, night: [30, 35], morning: [175, 85], school: [120, 140], midday: [120, 120], evening: [80, 175]},
+  parking: {label: 'Car park', name: 'Car park', lot: true}};
+// The types of car park. why: what the trips there are for. like: the kind of place whose hours it follows. turn: vehicles in and out in the busiest
+// hour, for each parking place. taken: the share of places that is taken when the traffic starts. All of these are estimates.
+const LOTS = {
+  general: {label: 'General', why: 'parking', like: 'shop', turn: 1, taken: {night: .15, morning: .35, school: .7, midday: .7, evening: .6}},
+  hospital: {label: 'Hospital', why: 'hospital', like: 'hospital', turn: .8, taken: {night: .2, morning: .5, school: .8, midday: .85, evening: .6}},
+  shop: {label: 'Shops', why: 'shop', like: 'shop', turn: 1.5, taken: {night: .05, morning: .25, school: .6, midday: .65, evening: .65}},
+  airport: {label: 'Airport', why: 'fly', like: 'hospital', turn: .15, taken: {night: .7, morning: .7, school: .75, midday: .75, evening: .75}},
+  rail: {label: 'Train station', why: 'rail', like: 'work', turn: .5, taken: {night: .1, morning: .3, school: .85, midday: .85, evening: .75}}};
+// PLACES: a car park without a number of places has this many. MOST_PLACES: the highest number. WALK_ON: how far away, in metres, drivers look for another one.
+const PLACES = 40, MOST_PLACES = 20000, WALK_ON = 800;
+const lotOf = a => LOTS[Object.hasOwn(LOTS, a.use || '') ? a.use : 'general'], placesOf = a => a.places ?? PLACES;
+// How many places fit into an outline: about 25 m² each, with the lanes between them.
+const fitting = pts => clamp(Math.round(Math.abs(pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 250) * 5, 5, MOST_PLACES);
 // Traffic by time of day. busy: how much there is, compared with midday. why: the reasons people drive, as shares.
 // mix: passing through, coming in, going out, staying inside. tide: 1 from homes to jobs, -1 back. back: where people going home come from.
 const TIMES = {
@@ -110,7 +125,7 @@ const VOLUME = {work: .35, school: .175, shop: .16, fast: .053, eat: .062, pub: 
 // The hour that stands for each time of day, for places that only have hours.
 const CLOCK = {night: 2, morning: 8, school: 15, midday: 12, evening: 17};
 // Vehicles an hour of a marked place in its busiest hour, arriving and leaving together, from KINDS.
-const PEAK = Object.fromEntries(Object.keys(KINDS).map(k => [k, Math.max(...Object.keys(CLOCK).map(t => KINDS[k][t][0] + KINDS[k][t][1]))]));
+const PEAK = Object.fromEntries(Object.keys(KINDS).filter(k => !KINDS[k].lot).map(k => [k, Math.max(...Object.keys(CLOCK).map(t => KINDS[k][t][0] + KINDS[k][t][1]))]));
 // All places of the map together at hour h of a day: [arriving, leaving] by kind.
 const moves = (day, h) => Object.fromEntries(Object.keys(ARRIVING).map(k => { const v = VOLUME[k] * (day.hours[k] || WEEKDAY[k])[h] / 100, a = ARRIVING[k][h] / 100; return [k, [v * a, v * (1 - a)]]; }));
 const both = m => Object.values(m).reduce((s, v) => [s[0] + v[0], s[1] + v[1]], [0, 0]);
@@ -990,7 +1005,7 @@ class Network {
   seat(dest, spot, car, luck, bus) {
     const lv = this.level; if (!lv.map || !spot || dest[0] !== 'r') return {dest, spot};
     const root = +dest.slice(1), p = [spot.x, spot.y], open = i => [0, 1].some(d => this.along(i, d).some(l => bus || !l.only));
-    if (car && luck < .5) { let best = null, d = PARK; for (const n of lv.parks) { const k = near(lv.nodes[n], p), i = lv.roads.findIndex(r => r.a === n || r.b === n); if (k < d && open(i)) { d = k; best = {dest: 'r' + i, spot: {x: lv.nodes[n].x, y: lv.nodes[n].y, at: true, park: true}}; } } if (best) return best; }
+    if (car && luck < .5 && !spot.lot) { let best = null, d = PARK; for (const n of lv.parks) { const k = near(lv.nodes[n], p), i = lv.roads.findIndex(r => r.a === n || r.b === n); if (k < d && open(i)) { d = k; best = {dest: 'r' + i, spot: {x: lv.nodes[n].x, y: lv.nodes[n].y, at: true, park: true}}; } } if (best) return best; }
     let i = root, d = Infinity; const own = lv.map.roads.length, score = (r, k) => project(p, r.pts).d + k;
     lv.roads.forEach((r, k) => { if (k !== root && k < own || !open(k)) return; const mine = (r.root ?? k) === root; if (!mine && (luck > 1 || r.built === undefined || r.level || r.cls === 'motorway' || !spot.at)) return; const v = score(r, mine ? 0 : 5); if (v < d) { d = v; i = k; } });
     return {dest: 'r' + i, spot};
@@ -1141,7 +1156,7 @@ class Demand {
     const areas = this.areas = this.settings.areas || [], lv = this.base.level;
     this.factor = new Map(); this.all = Object.fromEntries(Object.entries(this.base.targets).map(([k, v]) => [k, v.slice()]));
     this.marked = areas.filter(a => this.kind(a)).map(a => {     // marked areas have traffic of their own, in place of what the map knows there
-      for (const k in this.all) this.all[k] = this.all[k].filter(t => !inPoly([t.x, t.y], a.pts));
+      if (!this.kind(a).lot) for (const k in this.all) this.all[k] = this.all[k].filter(t => !inPoly([t.x, t.y], a.pts));      // a car park takes no place away
       return {a, due: [0, 0], doors: this.doors(a)};
     });
     for (const a of areas) if (!a.kind && !['home', 'work'].some(k => this.all[k].some(t => inPoly([t.x, t.y], a.pts)))) this.streets.forEach((r, i) => {
@@ -1189,10 +1204,12 @@ class Demand {
   // How much traffic there is now, compared with midday.
   get busy() { const A = this.settings.day?.amount; return A ? amountAt(A, this.clock / 60) / 100 : this.now.busy; }
   get rate() { return (this.base.level.flow || 3000) * this.busy * this.settings.volume; }    // vehicles per hour, before any area
+  // Makes the lists again when the areas or the edges have changed.
+  fresh() { if ((this.settings.areas || []) !== this.areas && (this.settings.areas || this.areas.length) || this.settings.edges !== this.edges) this.rebuild(); }
   // The trips that start in the next dt seconds. most is the highest factor of any area or street at the edge: that many more trips are drawn, and one()
   // throws away the surplus elsewhere. That way areas raise traffic without changing the other trips.
   *trips(dt) {
-    if ((this.settings.areas || []) !== this.areas && (this.settings.areas || this.areas.length) || this.settings.edges !== this.edges) this.rebuild();
+    this.fresh();
     const extra = []; this.due += this.rate * this.most / 3600 * dt;
     while (this.due >= 1) { this.due--; const t = this.one(); if (t) yield t; }
     for (const m of this.marked) this.typical(m.a).forEach((v, k) => {
@@ -1204,7 +1221,12 @@ class Demand {
   }
   // Vehicles an hour [coming to, leaving] a marked area, before its own settings.
   typical(a) {
-    const K = this.kind(a), P = a.pts; let A = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; A += p[0] * q[1] - q[0] * p[1]; });
+    const K = this.kind(a), P = a.pts; let A = 0;
+    if (K.lot) {                                                 // by its places, not by its size
+      const {like, turn} = lotOf(a), v = placesOf(a) * turn * this.settings.volume, day = this.settings.day, h = this.hour; if (!day) return KINDS[like][this.settings.time].map(n => n / PEAK[like] * v);
+      const n = v * (day.hours[like] || WEEKDAY[like])[h] / 100, k = ARRIVING[like][h] / 100; return [n * k, n * (1 - k)];
+    }
+    P.forEach((p, i) => { const q = P[(i + 1) % P.length]; A += p[0] * q[1] - q[0] * p[1]; });
     if (K.hours) return this.ownHours(a.kind, K).map(v => v * this.settings.volume);      // a kind of one's own has a number of vehicles, whatever its size
     const size = clamp(Math.abs(A) / 20000 / K.ha, K.lo, K.hi) * this.settings.volume, day = this.settings.day, h = this.hour;
     if (!day) return K[this.settings.time].map(v => v * size);
@@ -1217,18 +1239,20 @@ class Demand {
     const day = this.settings.day, h = day ? this.hour : CLOCK[this.settings.time], H = day?.hours[key] || K.hours;
     return [K.peak * H[h] / 100, K.peak * H[(h - K.stay + 24) % 24] / 100];
   }
+  // The share of places that is taken in a car park when the traffic starts.
+  taken(a) { const h = this.hour, far = t => { const d = Math.abs(CLOCK[t] - h); return Math.min(d, 24 - d); }; return lotOf(a).taken[this.settings.day ? Object.keys(CLOCK).reduce((x, y) => far(y) < far(x) ? y : x) : this.settings.time]; }
   // Where vehicles turn in: spots on the streets inside the outline, or on the nearest street when there is none inside.
   doors(a) {
-    const o = [], X = a.pts.reduce((s, p) => s + p[0], 0) / a.pts.length, Y = a.pts.reduce((s, p) => s + p[1], 0) / a.pts.length; let near = null, best = 1e9;
-    this.streets.forEach((r, i) => { const c = lengths(r.pts), L = c[c.length - 1]; for (let s = 10; s < L - 5; s += 25) { const p = sample(r.pts, c, s), d = Math.hypot(p[0] - X, p[1] - Y); if (inPoly(p, a.pts)) o.push({i, x: p[0], y: p[1], w: 1, name: a.name, at: true}); if (d < best) { best = d; near = {i, x: X, y: Y, w: 1, name: a.name, at: true}; } } });
+    const lot = this.kind(a).lot ? {lot: lotKey(a)} : null, o = [], X = a.pts.reduce((s, p) => s + p[0], 0) / a.pts.length, Y = a.pts.reduce((s, p) => s + p[1], 0) / a.pts.length; let near = null, best = 1e9;
+    this.streets.forEach((r, i) => { const c = lengths(r.pts), L = c[c.length - 1]; for (let s = 10; s < L - 5; s += 25) { const p = sample(r.pts, c, s), d = Math.hypot(p[0] - X, p[1] - Y); if (inPoly(p, a.pts)) o.push({i, x: p[0], y: p[1], w: 1, name: a.name, at: true, ...lot}); if (d < best) { best = d; near = {i, x: X, y: Y, w: 1, name: a.name, at: true, ...lot}; } } });
     if (!o.length) return near ? [near] : [];
     const few = Math.max(1, Math.ceil(o.length / 40)); return o.filter((_, k) => k % few === 0);
   }
   // One trip to (leaving 0) or from (1) a marked area.
   own(m, leaving) {
     const r = this.more, d = Array.from({length: 9}, r), T = this.now, k = Object.hasOwn(KINDS, m.a.kind) ? m.a.kind : 'own', door = m.doors[Math.floor(d[0] * m.doors.length)]; if (!door) return null;
-    const lorry = d[1] < ({shop: .06, work: .06, hospital: .03, fast: .03}[k] || .01), type = lorry ? LORRY : pick(this.shares.slice(0, 3), d[2]), Y = TYPES[type];
-    let why = k, other = k === 'home' ? draw(T.back, d[3]) : 'home';
+    const lorry = k !== 'parking' && d[1] < ({shop: .06, work: .06, hospital: .03, fast: .03}[k] || .01), type = lorry ? LORRY : pick(this.shares.slice(0, 3), d[2]), Y = TYPES[type];
+    let why = k === 'parking' ? lotOf(m.a).why : k, other = k === 'home' ? draw(T.back, d[3]) : 'home';
     if (leaving) { if (k !== 'home') why = d[3] < .8 ? 'home' : 'work'; else { const w = {...T.why}; delete w.home; why = draw(w, d[3]); } other = why; }
     if (lorry) why = 'goods';
     const t = {type, why, eager: Y.eager * (.93 + .14 * d[4]), color: Y.paint[Math.floor(d[5] * Y.paint.length)]};
@@ -1265,6 +1289,8 @@ class Demand {
     return d[11] * this.most < f ? t : null;
   }
 }
+// A car park is known by its outline, so it stays the same one when somebody renames it or changes its traffic.
+const lotKey = a => a.pts.join(';');
 // The factor for a trip from one edge of the map to another. When both ends ask for more, the higher one counts, and when both ask for less, the
 // lower one. Multiplying them would give four times the through traffic to somebody who doubles a highway at both of its ends.
 const bothEnds = (a, b) => a > 1 && b > 1 ? Math.max(a, b) : a < 1 && b < 1 ? Math.min(a, b) : a * b;
@@ -1368,7 +1394,30 @@ class Sim {
   constructor(net, demand) {
     this.demand = demand; this.now = 0; this.waiting = []; this.arrived = []; this.done = 0; this.made = 0; this.count = 0; this.lost = 0; this.driven = 0; this.time = 0;
     this.vsec = 0; this.stuck = 0; this.crashes = []; this.crashDue = 1; this.nextId = 1; this.rescued = 0;
-    this._read(net);
+    this.lots = new Map(); this.lot(''); this._read(net);
+  }
+  // The car park with this key: {a: its area, places, taken: how many are, full: how many vehicles found it full}. Areas can change at any time, so the list
+  // is made again when they do. A car park keeps its cars, unless its outline, type or number of places changes.
+  lot(key) {
+    const D = this.demand; D.fresh(); if (this.lotsFor !== D.areas) {
+      const old = this.lots; this.lotsFor = D.areas; this.lots = new Map();
+      for (const {a, doors} of D.marked) if (D.kind(a).lot) { const k = lotKey(a), was = old.get(k); this.lots.set(k, {a, doors, places: placesOf(a), taken: was && lotOf(was.a) === lotOf(a) && was.places === placesOf(a) ? was.taken : Math.round(placesOf(a) * D.taken(a)), full: was ? was.full : 0}); }
+    }
+    return this.lots.get(key);
+  }
+  // Vehicle c has come to its car park. True when it stays. When all places are taken it drives on, to the nearest car park of the same type or for
+  // everybody that has a free place, or else off the map.
+  _park(c, l) {
+    const L = this.lot(c.to.lot); if (!L) return true;
+    if (L.taken < L.places) { L.taken++; return true; }
+    L.full++; (c.tried || (c.tried = [])).push(c.to.lot);
+    const go = (goal, to) => { const s = this.net.seat(goal, to, false, 2, false); c.goal = goal; c.to = to; c.dest = s.dest; c.spot = s.spot; c.door = 0; c.quit = null; this._chooseNext(c); return c.next !== undefined; };
+    const here = this._point(c, c.pos), D = this.demand, next = [...this.lots].filter(([k, o]) => !c.tried.includes(k) && o.taken < o.places && o.doors.length && [L.a.use || 'general', 'general'].includes(o.a.use || 'general'))
+      .map(([, o]) => { const door = o.doors.reduce((a, b) => dist(here, [b.x, b.y]) < dist(here, [a.x, a.y]) ? b : a); return {door, d: dist(here, [door.x, door.y])}; }).filter(o => o.d < WALK_ON).sort((a, b) => a.d - b.d);
+    let ok = next.some(o => go('r' + D.streets[o.door.i].id, o.door));
+    if (!ok && D.exits.length) { const k = pick(D.waysOut ? D.outW : D.exitW, c.luck % 1); ok = [D.exits[k], ...D.exits].some(n => go('n' + n.id, null)); }
+    if (!ok) return true;                                        // no way on at all
+    c.pos = Math.min(c.pos, l.lanes[c.lane].len - .3); return false;
   }
   // reserved: for every junction, the vehicles that may cross it now or are crossing it.
   _read(net) {
@@ -1460,6 +1509,7 @@ class Sim {
   }
   // Puts a trip in the queue to enter the map. It is dropped when no way leads to its destination.
   _spawn(t) {
+    const lot = t.from?.lot && this.lot(t.from.lot); if (lot && !lot.taken) return;      // nobody is parked there who could leave
     const net = this.net, c = this._car(t), start = t.entry ? null : this._start(t, c), street = start && +start.dest.slice(1);
     let l = t.entry ? this._inlet(t) : null;
     if (!l) {
@@ -1471,6 +1521,7 @@ class Sim {
     if (next === undefined) return;
     if (next === null && c.dest[0] === 'r') return;
     this._queue(c, l, t.entry ? 0 : start.spot && start.spot.at ? this._along(l, start.spot, .15, .6) : l.length * .4);
+    if (lot) lot.taken--;
   }
   // Fill the streets with everybody who set out in the last while and would still be on the way.
   prefill(minutes) {
@@ -1596,7 +1647,7 @@ class Sim {
       if (held < Infinity) c.v = Math.min(c.v, Math.max(0, held - .2) / DT);
       if (c.frozen) { if (this.now > c.frozen) c.frozen = 0; else c.v = 0; }
       c.pos += c.v * DT; this.driven += c.v * DT;
-      if (!c.next && (c.pos >= L || c.dest && c.dest[0] === 'r' && !c.line && c.pos > (c.door || (c.door = c.spot && c.spot.at ? this._along(l, c.spot, .25, .85) : l.length * .6)))) {
+      if (!c.next && (c.pos >= L || c.dest && c.dest[0] === 'r' && !c.line && c.pos > (c.door || (c.door = c.spot && c.spot.at ? this._along(l, c.spot, .25, .85) : l.length * .6))) && !(c.to?.lot && !this._park(c, l))) {
         if (c.pos < L) { const [x, y] = this._point(c, c.pos); this.arrived.push({x, y, why: c.why, to: c.to, t: this.now}); if (this.arrived.length > 60) this.arrived.shift(); }
         this._release(c); list.splice(q, 1); lane.used -= c.length + GAP; this.count--; this.done++; this.time += this.now - c.born; continue;
       }
@@ -1851,5 +1902,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {RANKS, BUILD, extend, reseat, shape, project, WHY, KINDS, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {RANKS, BUILD, extend, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);
