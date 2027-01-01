@@ -12,7 +12,7 @@
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Overpass,"Helvetica Neue",Arial,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 372px;overflow:hidden}
 header{grid-column:1/-1;background:var(--sign);color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px}
-#source{color:#fff;margin-left:auto;font-size:14px}
+#lang{margin-left:auto}#source{color:#fff;font-size:14px}
 h1{font-size:22px;line-height:1.05;font-weight:800;margin:0 4px 0 0}
 h2{font-size:21px;line-height:1.15;font-weight:800;margin:0 0 4px}
 h3{font-size:16px;font-weight:800;margin:22px 0 8px}
@@ -79,16 +79,17 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 </style></head><body>
 <header>
 <h1>City traffic lab</h1>
-<select id="city" aria-label="City"><option value="london">London, Bank</option><option value="paris">Paris, Opéra</option><option value="newyork">New York, Midtown</option></select>
+<select id="city" aria-label="City" data-tr-label><option value="london" data-tr>London, Bank</option><option value="paris" data-tr>Paris, Opéra</option><option value="newyork" data-tr>New York, Midtown</option></select>
 <button id="play">Pause</button>
-<div class="seg" id="speed" role="group" aria-label="Speed"><button data-s="1">1×</button><button data-s="4">4×</button><button data-s="12">12×</button></div>
-<button id="undo">Undo</button><button id="redo">Redo</button>
-<a id="source" href="https://github.com/Vanord/traffic-simulator">Source on GitHub</a>
+<div class="seg" id="speed" role="group" aria-label="Speed" data-tr-label><button data-s="1">1×</button><button data-s="4">4×</button><button data-s="12">12×</button></div>
+<button id="undo" data-tr>Undo</button><button id="redo" data-tr>Redo</button>
+<select id="lang" aria-label="Language" data-tr-label></select>
+<a id="source" href="https://github.com/Vanord/traffic-simulator" data-tr>Source on GitHub</a>
 </header>
-<main id="stage" tabindex="0" aria-label="Street map with live traffic. Click a junction or a street to change it."><canvas id="ground"></canvas><canvas id="live"></canvas>
-<div id="stats"></div><div id="menu" role="toolbar" aria-label="What you can do here" hidden></div><div id="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button></div>
-<div id="credit">© <a href="https://www.openstreetmap.org/copyright" style="color:inherit">OpenStreetMap</a> contributors, Overture Maps</div>
+<main id="stage" tabindex="0" aria-label="Street map with live traffic. Click a junction or a street to change it." data-tr-label><canvas id="ground"></canvas><canvas id="live"></canvas>
+<div id="stats"></div><div id="menu" role="toolbar" aria-label="What you can do here" data-tr-label hidden></div><div id="zoom"><button id="in" aria-label="Zoom in" data-tr-label>+</button><button id="out" aria-label="Zoom out" data-tr-label>−</button></div>
+<div id="credit">© <a href="https://www.openstreetmap.org/copyright" style="color:inherit">OpenStreetMap</a> <span data-tr>contributors</span>, Overture Maps</div>
 <div id="toast" role="status" hidden></div><div id="load">Loading the streets</div></main>
 <aside id="panel"></aside>
-<script>window.LAB_HOME = true</script><script src="sim.js"></script><script src="import.js"></script><script src="view.js"></script><script src="app.js"></script>
+<script>window.LAB_HOME = true</script><script src="sim.js"></script><script src="import.js"></script><script src="lang.js"></script><script src="view.js"></script><script src="app.js"></script>
 </body></html>
