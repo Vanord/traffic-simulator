@@ -86,6 +86,11 @@ A traffic simulator that runs in the browser.
 - "Import again" fills in the place, size and name of a saved map, and the fresh map replaces it under the same key. `Traffic.carryPlan(old, fresh, plan)` moves the plan and areas over by position, because street numbers can change. Changes that no longer fit are left out.
 - Check: `node tests/carry.js some-imported-map.json`.
 
+## Links for turning round
+
+- Where a road has two carriageways, OpenStreetMap often has short links between them that only serve to turn round. Each one makes two junctions, and then the carriageways can't become one street. `unturn` in `import.js` leaves such a link out when it is shorter than 30 m, nothing else joins there, and drivers can turn round within 3 km anyway.
+- Check: `node tests/uturn.js`, or with an .osm file behind it.
+
 ## Growing a map
 
 - An imported map can grow by zones of its own size (`growth()` in `app.js`, limit `ROOM`, about 16 zones of 3 km with all streets, or more with fewer roads). `level.zoned = {at, size, have: [[column, row]], roads: [detail]}`; row 1 is south of row 0.
@@ -161,6 +166,15 @@ A traffic simulator that runs in the browser.
 - People split a street by hand with an entry `{id, type: 'split', pts: [[x, y]]}` in `plan.built`. It cuts the street like a drawn road does, but adds no road. Both parts then have their own lanes, direction and limit. `near` marks splits that came from an old plan and may stand close to a junction.
 - Where just two stretches meet, `node.pass` is set. Vehicles keep their lane and drive on without stopping or giving way. `Network.givesWay` decides where a give way sign makes sense: only where the ways of two streams really meet.
 - Check: `node tests/whole.js data/london.json`.
+
+## Deleted streets
+
+- In a plan: an entry `{id, type: 'gone', pts: [start, between, end], of}` in `plan.built` takes that stretch of a street or drawn road away. It knows both ends by place, so it stays the same when a split or a drawn road next to it goes. `of` only decides between two streets on the same line.
+- `takeAway` cuts the street where needed and marks the pieces with `road.gone`. They keep their numbers and have no lanes. Everything that goes through `level.roads` to find a street has to skip them. At the junctions left behind (`level.loose`), `extend` takes lights and roundabouts away when fewer than three streets remain, and makes a dead end (`node.end`) where only one does. `tidy` also removes the deleted street from the exits and lines of other lanes (`exits`, `joins`) and from the steps of the lights.
+- A deleted street often leaves a gap that locks somebody out until a new road is drawn. Such a plan is allowed: `judge` in `app.js` says why it is not complete, and `broken` keeps that text. Trips without a way are left out, and tests are refused, because they would compare different traffic. `check(…, true)` only asks whether the plan can be built. Plans without a deleted street are refused as before.
+- A street that leaves the map keeps its last 30 m (`STUB`), because drawn roads can't start at the edge.
+- A new road between two ends of one street takes over its name, kind (`cls`) and limit (`links` in `app.js`), so that it counts as the same street at junctions and for through traffic.
+- Check: `node tests/gone.js data/london.json`.
 
 ## Streets on top of each other
 

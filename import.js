@@ -286,8 +286,26 @@ function importOsm(text, want = {}) {
     }
     edges = edges.concat(fresh).filter(e => !dead.has(e));
   }
+  // Short links between the two carriageways of a road that serve only to turn round. They make a junction out of a place where everybody else
+  // drives straight on, and the carriageways can't become one street. They go where drivers can turn round a bit further along as well.
+  function unturn() {
+    const at = touching(), TURN = 30, FAR = 3000, way = (e, n) => e.a === n ? unit(e.pts[0], e.pts[1]) : unit(e.pts[e.pts.length - 2], e.pts[e.pts.length - 1]);
+    for (const e of edges.slice()) {
+      if (!e.one || e.ring || e.len > TURN || isGate(e.a) || isGate(e.b) || e.a === e.b) continue;
+      const A = at.get(e.a).filter(o => o !== e), B = at.get(e.b).filter(o => o !== e); if (A.length !== 2 || B.length !== 2 || [...A, ...B].some(o => !o.one || o.ring || o.cls !== e.cls)) continue;
+      const into = L => L.find((o, k) => o.b === (L === A ? e.a : e.b) && L[1 - k].a === o.b), x = into(A), y = into(B); if (!x || !y) continue;
+      const on = B.find(o => o !== y), p = way(x, e.a), q = way(on, e.b); if (x.level !== y.level || p[0] * q[0] + p[1] * q[1] > -.85) continue;      // not a turn back
+      const from = new Map([[e.a, 0]]), todo = [e.a]; let found = false;      // the other way round, by the shortest distance
+      while (todo.length && !found) {
+        let k = 0; todo.forEach((n, i) => { if (from.get(n) < from.get(todo[k])) k = i; }); const n = todo.splice(k, 1)[0], d = from.get(n); if (d > FAR) break;
+        for (const o of at.get(n)) if (o !== e) for (const [s, t] of o.one ? [[o.a, o.b]] : [[o.a, o.b], [o.b, o.a]]) if (s === n && d + o.len < (from.get(t) ?? Infinity)) { if (!from.has(t) || !todo.includes(t)) todo.push(t); from.set(t, d + o.len); if (t === e.b) found = true; }
+      }
+      if (!found) continue;
+      edges = edges.filter(o => o !== e); decor.push(e.pts); for (const n of [e.a, e.b]) at.set(n, at.get(n).filter(o => o !== e));
+    }
+  }
   const smooth = () => weld(isGate, false);
-  prune(); smooth();
+  unturn(); prune(); smooth();
   if (!edges.length) throw new Error('No street here leads through the area, so there would be no traffic. Choose a larger area.');
 
   // ---- one point for every junction ----
@@ -647,8 +665,10 @@ function planOnWhole(map, plan) {
 function carryPlan(old, fresh, plan, more = []) {                 // more: splits to add
   const at = old.at && fresh.at ? [(old.at[1] - fresh.at[1]) * 111320 * Math.cos(fresh.at[0] * Math.PI / 180), (fresh.at[0] - old.at[0]) * 110574] : [0, 0], mv = p => [p[0] + at[0], p[1] + at[1]];
   const spot = (l, n) => [l.nodes[n].x, l.nodes[n].y], mid = r => { if (r.mid) return r.mid; const c = T.lengths(r.pts); return T.sample(r.pts, c, c[c.length - 1] / 2); };
+  // A plan that takes streets away may have gaps that lock somebody out. It had them before, so they are no reason to leave something out.
+  const gaps = (plan.built || []).some(b => b.type === 'gone'), fits = (l, p, base) => T.check(l, p, base, gaps);
   // Drawn roads move over first, because the numbers of everything else depend on them.
-  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!T.check(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null))) built.push(q); }
+  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!fits(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null)) && (q.type !== 'gone' || T.extend(fresh, {built: [...built, q]}).roads.some(r => r.gone === q.id))) built.push(q); }
   if (!old.marks) old = T.extend(old, plan); fresh = T.extend(fresh, {built});
   const N = new Map(), R = new Map();
   // Number of the same junction or street on the fresh map. Junctions may have moved 12 m. A street may also be drawn the other way round.
@@ -656,7 +676,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   const road = i => {                                            // [new number, turned round?]. Of two one-way streets that lie on each other, the one drawn the same way is the right one
     if (!R.has(i)) {
       const r = old.roads[i]; let b = null, d = 60;
-      if (r) { const A = mv(spot(old, r.a)), B = mv(spot(old, r.b)), M = mv(mid(r)); fresh.roads.forEach((q, j) => { const a = spot(fresh, q.a), z = spot(fresh, q.b); if (dist(a, A) > 60 && dist(a, B) > 60) return; const m = dist(mid(q), M); for (const [x, y, turned] of [[A, B, false], [B, A, true]]) { const e = Math.max(dist(a, x), dist(z, y)), k = m + e + (turned ? .1 : 0); if (e < 30 && m < 35 && k < d) { d = k; b = [j, turned]; } } }); }
+      if (r) { const A = mv(spot(old, r.a)), B = mv(spot(old, r.b)), M = mv(mid(r)); fresh.roads.forEach((q, j) => { if (q.gone) return; const a = spot(fresh, q.a), z = spot(fresh, q.b); if (dist(a, A) > 60 && dist(a, B) > 60) return; const m = dist(mid(q), M); for (const [x, y, turned] of [[A, B, false], [B, A, true]]) { const e = Math.max(dist(a, x), dist(z, y)), k = m + e + (turned ? .1 : 0); if (e < 30 && m < 35 && k < d) { d = k; b = [j, turned]; } } }); }
       R.set(i, b);
     }
     return R.get(i);
@@ -687,8 +707,8 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   }
   const base = new T.Network(plain, null), out = {nodes: {}, roads: {}, ...(built.length ? {built} : {})}, put = (p, L) => { for (const [k, i, e] of L) p[k][i] = e; return p; }, found = items.filter(Boolean);
   const all = put({...out, nodes: {}, roads: {}}, found); let kept = found.length;
-  if (!T.check(fresh, all, base)) Object.assign(out, all);       // usually everything still fits together
-  else { kept = 0; for (const x of found) { const p = put({...out, nodes: {...out.nodes}, roads: {...out.roads}}, [x]); if (!T.check(fresh, p, base)) { Object.assign(out, p); kept++; } } }
+  if (!fits(fresh, all, base)) Object.assign(out, all);       // usually everything still fits together
+  else { kept = 0; for (const x of found) { const p = put({...out, nodes: {...out.nodes}, roads: {...out.roads}}, [x]); if (!fits(fresh, p, base)) { Object.assign(out, p); kept++; } } }
   for (const k of ['days', 'kinds']) if (plan[k]) out[k] = JSON.parse(JSON.stringify(plan[k]));
   if (plan.areas) out.areas = plan.areas.map(a => ({...a, pts: a.pts.map(p => mv(p).map(Math.round))}));
   let edges = []; if (plan.edges) { edges = T.matchEdges(T.edgesOf(plain), plan.edges.map(e => ({...e, at: mv(e.at)})), 60).map(([E, e]) => ({...e, at: E.at.map(Math.round)})); if (edges.length) out.edges = edges; }
