@@ -47,6 +47,15 @@ A traffic simulator that runs in the browser.
 - Vehicles that enter and leave at the edge of the map have the reason `pass` (Passing through) and nothing else.
 - A drawn area can be marked with a `kind` (`KINDS` in `sim.js`). It then gets that kind's typical traffic, scaled by its size, on top of the normal traffic; places the map has inside it are ignored. `out` and `in` multiply the typical traffic. The typical numbers are estimates, change them in `KINDS`. Check: `node tests/kinds.js - data/paris.json`.
 
+## Traffic at the edge of the map
+
+- In a plan: `edges: [{at: [x, y], in, out}]`, where 1 is the usual amount. `at` is the place where a street leaves the map. Like areas, they are traffic and not a change of the streets: they reach the simulation through `settings.edges`, tests use them for today and for the plan, and they are not in the list of changes.
+- `edgesOf(map)` lists these places, the biggest street first. The two carriageways of a highway often end at two junctions, and count as one place when they are within 60 m. `matchEdges` finds the place a setting belongs to. Places are kept by position, so `carryPlan` can move them to a fresh copy of the map. When a map grows and the street no longer ends there, the setting is left out.
+- In `Demand.one` the setting is a factor, like that of an area. A trip from one edge to another gets the higher of the two when both are above 1, and the lower when both are below (`bothEnds`). So doubling a highway at both of its ends doubles its through traffic.
+- Marked areas have an amount of their own. There the setting only changes which way vehicles come and go. City buses keep their timetable.
+- On the page: `edgeHtml` in the panel of a street, `edgesHtml` on the home panel, and "Traffic from outside" in the menu on the map.
+- Check: `node tests/edges.js data/london.json`.
+
 ## Importing a map again
 
 - "Import again" fills in the place, size and name of a saved map, and the fresh map replaces it under the same key. `Traffic.carryPlan(old, fresh, plan)` moves the plan and areas over by position, because street numbers can change. Changes that no longer fit are left out.

@@ -978,6 +978,7 @@ class Demand {
     this.streets = base.roads.filter(r => lengths(r.pts).pop() > 40 && !base.nodes[r.a].gate && !base.nodes[r.b].gate);
     if (!base.targets) base.targets = findTargets(base.level, this.streets);
     if (!base.reach) base.reach = base.gatePairs();
+    this.sides = edgesOf(base.level);
     this.crash = random(seed + 999); this.more = random(seed + 555); this.rebuild();
   }
   // The lists to draw from. Drawn areas make their streets more or less likely as a start or an end.
@@ -996,7 +997,9 @@ class Demand {
     for (const k in this.all) for (const t of this.all[k]) of(t, [t.x, t.y]);
     for (const l of this.entries) { const n = this.base.nodes[l.from]; of(l, [n.x, n.y]); }
     for (const n of this.exits) of(n, [n.x, n.y]);
-    const free = areas.filter(a => !a.kind); this.most = free.reduce((m, a) => Math.max(m, a.out), 1) * free.reduce((m, a) => Math.max(m, a.in), 1);
+    this.edges = this.settings.edges; this.edge = new Map();      // the person's settings for streets at the edge of the map, by junction there
+    for (const [E, e] of matchEdges(this.sides, this.edges)) for (const n of E.nodes) this.edge.set(n, e);
+    const free = areas.filter(a => !a.kind); this.most = free.reduce((m, a) => Math.max(m, a.out), 1) * free.reduce((m, a) => Math.max(m, a.in), 1) * [...this.edge.values()].reduce((m, e) => Math.max(m, e.in, e.out), 1);
     this.from = {}; this.to = {};
     let goals = null;
     if (lv.big && this.streets.length > 140) {                   // on a big map trips end at a fixed set of streets, to save time
@@ -1015,6 +1018,9 @@ class Demand {
     const sum = k => this.all[k].reduce((s, t) => s + t.w, 0), h = sum('home'), w = sum('work'); this.homes = h / Math.max(h + w, 1);
     this.odds = {}; for (const k in WHY) this.odds[k] = k === 'goods' || k === 'ride' || k === 'pass' ? .9 : 1 - Math.exp(-this.all[k].length / WHY[k].enough);
     this.gates = table(this.entries, this.entryW);
+    // Traffic of marked areas has its own amount, so a setting at the edge only changes which way it comes and goes.
+    const inW = this.entries.map((l, i) => this.entryW[i] * (this.edge.get(l.from)?.in ?? 1)); this.waysIn = inW.some(w => w) ? table(this.entries, inW) : null;
+    this.outW = this.exits.map((n, i) => this.exitW[i] * (this.edge.get(n.id)?.out ?? 1)); this.waysOut = this.outW.some(w => w);
   }
   // What a marked area is: one of KINDS, or a kind the person made (settings.kinds).
   kind(a) { return !a.kind ? null : Object.hasOwn(KINDS, a.kind) ? KINDS[a.kind] : this.settings.kinds?.[a.kind] || null; }
@@ -1026,10 +1032,10 @@ class Demand {
     return this._now;
   }
   get rate() { return (this.base.level.flow || 3000) * this.now.busy * this.settings.volume; }    // vehicles per hour, before any area
-  // The trips that start in the next dt seconds. most is the highest factor of any area: that many more trips are drawn, and one()
+  // The trips that start in the next dt seconds. most is the highest factor of any area or street at the edge: that many more trips are drawn, and one()
   // throws away the surplus elsewhere. That way areas raise traffic without changing the other trips.
   *trips(dt) {
-    if ((this.settings.areas || []) !== this.areas && (this.settings.areas || this.areas.length)) this.rebuild();
+    if ((this.settings.areas || []) !== this.areas && (this.settings.areas || this.areas.length) || this.settings.edges !== this.edges) this.rebuild();
     const extra = []; this.due += this.rate * this.most / 3600 * dt;
     while (this.due >= 1) { this.due--; const t = this.one(); if (t) yield t; }
     for (const m of this.marked) this.typical(m.a).forEach((v, k) => {
@@ -1070,8 +1076,9 @@ class Demand {
     if (lorry) why = 'goods';
     const t = {type, why, eager: Y.eager * (.93 + .14 * d[4]), color: Y.paint[Math.floor(d[5] * Y.paint.length)]};
     const spot = d[6] < .5 * this.odds[other] ? (leaving ? this.to : this.from)[other].get(d[7]) : null;     // about half of them live or work on this map
-    if (leaving) { t.from = door; t.street = this.streets[door.i].id; t.dir = d[8] < .5 ? 0 : 1; if (spot) { t.to = spot; t.dest = 'r' + this.streets[spot.i].id; } else t.dest = 'n' + this.exits[pick(this.exitW, d[7])].id; }
-    else { t.to = door; t.dest = 'r' + this.streets[door.i].id; if (spot) { t.from = spot; t.street = this.streets[spot.i].id; t.dir = d[8] < .5 ? 0 : 1; } else { const l = this.gates.get(d[7]); t.entry = l.key; t.gate = l.from; } }
+    if (!spot && !(leaving ? this.waysOut : this.waysIn)) return null;      // every way in or out is set to nothing
+    if (leaving) { t.from = door; t.street = this.streets[door.i].id; t.dir = d[8] < .5 ? 0 : 1; if (spot) { t.to = spot; t.dest = 'r' + this.streets[spot.i].id; } else t.dest = 'n' + this.exits[pick(this.outW, d[7])].id; }
+    else { t.to = door; t.dest = 'r' + this.streets[door.i].id; if (spot) { t.from = spot; t.street = this.streets[spot.i].id; t.dir = d[8] < .5 ? 0 : 1; } else { const l = this.waysIn.get(d[7]); t.entry = l.key; t.gate = l.from; } }
     return t.dest === 'r' + t.street ? null : t;
   }
   // One trip, or null. entry and gate: where it comes in from outside. street and dir: where it starts on the map. dest: see Network.ends.
@@ -1082,7 +1089,7 @@ class Demand {
     const mix = T.tide ? [T.mix[0], both * (.5 + Math.abs(T.tide) * ((T.tide > 0 ? 1 - h : h) - .5)), both * (.5 + Math.abs(T.tide) * ((T.tide > 0 ? h : 1 - h) - .5)), T.mix[3]] : T.mix, kind = pick(mix, d[0]);
     const why = type === LORRY ? 'goods' : TYPES[type].ride ? 'ride' : draw(T.why, d[7]);
     const t = {type, why, eager: TYPES[type].eager * (.93 + .14 * d[2]), color: TYPES[type].paint[Math.floor(d[3] * TYPES[type].paint.length)]};
-    let from = null, to = null, f = 1;
+    let from = null, to = null, f = 1, out = 1;
     if (kind > 1) {                                              // sets out from a place on this map
       const k = why === 'home' ? draw(T.back, d[8]) : why === 'goods' ? 'shop' : d[8] < .8 ? 'home' : 'work';
       from = this.from[k].get(d[4]) || this.from.home.get(d[4]) || this.from.work.get(d[4]);
@@ -1095,10 +1102,48 @@ class Demand {
     else {
       const w = this.exits.map((n, i) => from || n.id !== t.gate && this.base.reach.has(t.gate + '>' + n.id) ? this.exitW[i] : 0);
       if (!w.some(x => x)) return null;
-      const n = this.exits[pick(w, d[5])]; t.dest = 'n' + n.id; f *= this.factor.get(n)[1];
+      const n = this.exits[pick(w, d[5])]; t.dest = 'n' + n.id; f *= this.factor.get(n)[1]; out = this.edge.get(n.id)?.out ?? 1;
     }
+    f *= bothEnds(from ? 1 : this.edge.get(t.gate)?.in ?? 1, out);
     return d[11] * this.most < f ? t : null;
   }
+}
+// The factor for a trip from one edge of the map to another. When both ends ask for more, the higher one counts, and when both ask for less, the
+// lower one. Multiplying them would give four times the through traffic to somebody who doubles a highway at both of its ends.
+const bothEnds = (a, b) => a > 1 && b > 1 ? Math.max(a, b) : a < 1 && b < 1 ? Math.min(a, b) : a * b;
+// The places where streets leave the map, the biggest street first: {name, rank, road: its biggest street, nodes, at: [x, y], out: direction away from
+// the map, comes, goes: can vehicles enter and leave here}. The two carriageways of a highway often end at two junctions. They are one place here.
+function edgesOf(level) {
+  const o = [], where = new Map();
+  level.roads.forEach((r, i) => { for (const e of [0, 1]) { const n = e ? r.b : r.a; if (level.nodes[n].gate) { if (!where.has(n)) where.set(n, []); where.get(n).push({r, i, e}); } } });
+  for (const [n, W] of where) {
+    const size = x => (RANKS[x.r.cls] ?? 1) * 20 + x.r.lanes[0] + x.r.lanes[1], m = W.reduce((a, b) => size(b) > size(a) ? b : a), same = W.filter(x => x.r.name === m.r.name), p = m.e ? m.r.pts.slice().reverse() : m.r.pts;
+    const runs = (L, k) => L.some(x => x.r.lanes[k ? x.e : 1 - x.e] > 0) ? 1 : 0;      // k 0: out of the map, 1: into it. lanes[0] run from a to b
+    o.push({name: m.r.name || '', rank: RANKS[m.r.cls] ?? 1, size: size(m), road: m.i, nodes: [n], at: [level.nodes[n].x, level.nodes[n].y], out: unit(sample(p, lengths(p), 30), p[0]), comes: !!runs(W, 1), goes: !!runs(W, 0), half: runs(same, 1) - runs(same, 0)});
+  }
+  o.sort((a, b) => b.size - a.size);
+  for (let i = 0; i < o.length; i++) {
+    const a = o[i]; if (!a.half) continue; let best = 60, k = -1;
+    o.forEach((b, j) => { const d = dist(a.at, b.at); if (j > i && b.half === -a.half && a.rank === b.rank && (a.name === b.name || !a.name || !b.name) && a.out[0] * b.out[0] + a.out[1] * b.out[1] > .5 && d < best) { best = d; k = j; } });
+    if (k < 0) continue;
+    const [b] = o.splice(k, 1); a.nodes.push(b.nodes[0]); a.at = [(a.at[0] + b.at[0]) / 2, (a.at[1] + b.at[1]) / 2]; a.name = a.name || b.name; a.comes = a.goes = true; a.half = 0;
+  }
+  return o;
+}
+// Finds the places that the settings of a plan belong to. They are kept by position, [{at: [x, y], in, out}], so that they also fit a fresh copy
+// of the map. Returns [[place, setting]]. far: how many metres the place may have moved.
+function matchEdges(places, list, far = 15) {
+  const o = new Map();
+  for (const e of list || []) { let best = far, E = null; for (const p of places) { const d = dist(p.at, e.at); if (d < best && !o.has(p)) { best = d; E = p; } } if (E) o.set(E, e); }
+  return [...o];
+}
+// Vehicles an hour that come in and leave at one place at the edge of the map.
+function countEdge(base, settings, E, tries = 12000) {
+  const D = new Demand(base, 31, settings), per = D.rate * D.most / tries, o = {in: 0, out: 0}, here = new Set(E.nodes), goals = new Set(E.nodes.map(n => 'n' + n));
+  const add = (t, v) => { if (t && here.has(t.gate)) o.in += v; if (t && goals.has(t.dest)) o.out += v; };
+  for (let i = 0; i < tries; i++) add(D.one(), per);
+  for (const m of D.marked) D.typical(m.a).forEach((v, k) => { for (let i = 0; i < 400; i++) add(D.own(m, k), v * (k ? m.a.out : m.a.in) / 400); });
+  return o;
 }
 // How many vehicles an hour set out from an area and arrive in it, and what for.
 function countArea(base, settings, area, tries = 12000) {
@@ -1580,5 +1625,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {BUILD, extend, reseat, shape, project, WHY, KINDS, countArea, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {BUILD, extend, reseat, shape, project, WHY, KINDS, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);
