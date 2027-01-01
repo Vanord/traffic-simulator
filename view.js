@@ -88,6 +88,7 @@ class View {
       if ((!from.widen || from.pass) && !before.some(o => net.lastKmh(o) === r.kmh)) out.push({kind: 'kmh', v: r.kmh, p: beside(Math.min(6, k.len / 3), 2), road: r.id, rank: before.length ? 0 : 2});
       for (const z of l.zones || []) if (z.k >= 0) out.push({kind: 'kmh', v: z.kmh, p: beside(Math.min(z.pos, k.len - 1.1), 2), road: r.id, rank: -1, post: {kind: 'limit', i: r.id, d: l.dir, k: z.k}});      // put up by hand
       if (r.noLorry && (!from.widen || from.pass) && !before.some(o => o.road.noLorry)) out.push({kind: 'lorry', p: beside(Math.min(12, k.len / 2), 2), road: r.id, rank: 0});
+      if (l.only && !l.into.some(o => on(o.road, r) && o.only)) out.push({kind: 'buses', p: beside(Math.min(2, k.len / 3), 2), road: r.id, rank: -1});
       if (n.gate || n.widen || n.end) continue;
       if (one && !l.out.some(o => on(o.road, r) && !o.road.lanes[1 - o.dir])) out.push({kind: 'entry', p: beside(k.len - 1, 2), road: r.id, rank: 3});
       if (l.phase < 0 && !n.ringNode && !n.dome) { const set = l.sign !== 'auto', kind = set ? l.sign : net.givesWay(l) ? 'yield' : null; if (kind) out.push({kind, p: beside(k.len - 3, 2), node: n.origin, rank: set ? 0 : 4}); }
@@ -253,7 +254,7 @@ class View {
         if (i === l.n - 1 && (one || l.dir)) return;
         add(i === l.n - 1 ? solid : dash, T.offsetLine(k.pts, -net.side * W / 2));
       });
-      if (l.bus) add(bus, l.lanes[0].pts);
+      if (l.only) for (const k of l.lanes) add(bus, k.pts); else if (l.bus) add(bus, l.lanes[0].pts);
       if (!n.gate && r.ring === undefined) {
         const a = l.lanes[0], b = l.lanes[l.n - 1], e = l.end, h = W / 2 - .2, s = net.side;
         const p = a.pts[a.pts.length - 1], q = b.pts[b.pts.length - 1];

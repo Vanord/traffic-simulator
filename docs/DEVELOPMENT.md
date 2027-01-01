@@ -145,6 +145,15 @@ A traffic simulator that runs in the browser.
 - `reseat` and `carryPlan` keep both where they stand when streets are cut, renumbered or turned round.
 - On the page a sign or bump is a "post". `mark` is the chosen one, `haul` the one being dragged, and `ghostOf` says what the map shows before the click. Setting the limit of the whole street leaves its signs alone.
 
+## Directions that only buses may use
+
+- `only: [there, back]` on a street of the map, or in `plan.roads[id]`, keeps a whole direction for buses. It is not the same as `bus`, which keeps one lane. `link.only` says it for a link. All buses may use it, as with bus lanes, also coaches and minibuses.
+- `Network.route` has a search of its own for everybody else, which never leads into such a link. A vehicle that is in one when it is made one still finds its way out. Entries and exits, `gatePairs`, `trapped`, `ends`, `seat` and `check` look at what cars can reach, so a plan that would lock cars in or out is refused. Cars for a street that is for buses only in both directions stop round the corner.
+- The importer (`rights`) reads `motor_vehicle`, `vehicle` and `access` with `:forward` or `:backward`, and for bus lanes against a one-way street `oneway:bus=no`, `oneway:psv=no`, `busway=opposite_lane` and `bus:backward`. A direction closed to cars and buses becomes a one-way street. While the importer works, such a street counts as one-way, and `contra` has the number of bus lanes against it.
+- Rules for certain hours (`access:backward:conditional=no @ (05:00-22:00)`) count all day when they cover at least 12 hours, and otherwise not at all, because streets don't change with the time of day.
+- Streets that are closed to cars in both directions are left out of an imported map, as before, also when buses use them. The built-in cities don't have `only` in their data.
+- Check: `node tests/bus-only.js data/london.json`.
+
 ## Through traffic keeps to main roads
 
 - Vehicles that only pass through (`why: 'pass'`) have a route search of their own, which adds `link.shun` to the time of every street: local streets feel twice as long, slow streets a bit longer, and each bump like 8 seconds more (`LOCAL`, `SHUN`, `CALM`, `JOLT` in `sim.js`, all estimates). Queues count as they are, so they do use small streets when the main roads are jammed or there is no other way.
