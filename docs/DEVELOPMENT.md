@@ -188,6 +188,18 @@ A traffic simulator that runs in the browser.
 - `view.js` draws level by level, writes the number on bridges and tunnels (`levelBadges`), and makes vehicles faint where they are under a bridge (`covers`).
 - Check: `node tests/levels.js data/london.json`.
 
+## Hills
+
+- `hills.js` loads the height of the ground from Terrain Tiles on AWS: free pictures in which the colour of each dot is a height. Only the page can read pictures, so `loadHills` needs a page. `makeHills` gets its tiles from a function and also runs in Node.
+- The heights are on a grid of at most about 200 by 200 points, 10 m apart or more. In some places the source includes roofs and bridges, so the middle value of 25 neighbours is taken and then smoothed twice. Short steep bits of a street can get lost that way.
+- A map and a plan hold no heights. `findHills` in `app.js` loads them when a map opens, and keeps them in IndexedDB as `hills:<map>`. It loads them again when the size of the map has changed. Without a connection, or where the page may not reach the server, everything else works and the panel says that the heights are missing.
+- The built-in cities don't say where they are, so `MIDDLE` in `hills.js` does. It was found by comparing their junctions with OpenStreetMap.
+- `groundAlong` measures a street: lowest and highest point, climb, and the steepest stretch of 50 m. On a bridge or in a tunnel it is the ground below or above, not the road.
+- `slopeOf(lv, i, ground)` counts the hill in the slope of a street. A bridge need not follow a valley down, and a tunnel need not follow a hill up. Only streets that people drew or moved get a warning, because real steep streets exist.
+- `setHills` in `view.js` draws the shading once, one dot for each point of the grid, and `ground()` stretches it over the map. `relief` in `LOOK` says how strong it is in each theme.
+- Hills don't change the traffic: `sim.js` and the tests in the page never see them.
+- Check: `node tests/hills.js`.
+
 ## Streets in one piece, and splits
 
 - `T.whole(map)` in `import.js` joins the pieces of a street wherever no other street meets it, so that people see one street. The longest piece decides the lanes, the limit and the name. Pieces stay apart at the start of a one-way part, at a bridge and at a sharp corner. `open()` does this every time; the saved map itself is not changed.

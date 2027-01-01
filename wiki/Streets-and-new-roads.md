@@ -57,8 +57,16 @@ Every street has a level from −5 to +5. Level 0 is the ground, +1 is a bridge,
 - Streets on different levels cross without a junction.
 - A new road can start or end on a street of any level. Click a bridge to join it: the road is then a ramp up to it.
 - One level is about 6 m. A lorry needs a bit more than 5 m under a bridge, and the bridge itself is about 1 m thick.
-- Real roads rise at most about 8 m for every 100 m, so a ramp to the next level needs about 75 m, better 100 m. The page warns you when yours is steeper, but still lets you build it.
+- Real roads rise at most about 8 m for every 100 m, so a ramp to the next level needs about 75 m, better 100 m. A hill counts too: a ramp up the slope gets steeper, and one down the slope gets flatter. The page warns you when yours is steeper, but still lets you build it.
 - Slopes do not slow vehicles down in the simulator.
+
+## Hills
+
+The map is shaded where the ground rises and falls, as if the light came from the top left. Click a street to see how high it lies, how much it climbs and in which direction, and how steep it gets. 5 m in 100 m is a slope of 5%.
+
+- Press **Hide hills** in the menu on the map to turn the shading off.
+- The heights are loaded once for each map and then kept in your browser. Maps that you have already get them when you open them.
+- They are approximate. Small bumps are smoothed away, and on a bridge or in a tunnel you see the height of the ground there, not of the road.
 
 ## Signs
 

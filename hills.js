@@ -17,7 +17,7 @@ async function makeHills(at, size, get) {
   const px = x => (at[1] + x / kx + 180) / 360 * n * TILE - .5, py = y => (1 - Math.asinh(Math.tan((at[0] - y / ky) * rad)) / Math.PI) / 2 * n * TILE - .5;
   const X = Array.from({length: w}, (_, i) => px(size[0] + i * step)), Y = Array.from({length: h}, (_, j) => py(size[1] + j * step));
   for (let x = Math.floor(X[0] / TILE); x <= Math.floor((X[w - 1] + 1) / TILE); x++) for (let y = Math.floor(Y[0] / TILE); y <= Math.floor((Y[h - 1] + 1) / TILE); y++) tiles.set(x + ',' + y, get(z, (x % n + n) % n, y));
-  for (const [k, t] of tiles) tiles.set(k, await t);
+  const keys = [...tiles.keys()], got = await Promise.all(tiles.values()); keys.forEach((k, i) => tiles.set(k, got[i]));
   const one = (x, y) => tiles.get(Math.floor(x / TILE) + ',' + Math.floor(y / TILE))[(y % TILE + TILE) % TILE * TILE + (x % TILE + TILE) % TILE];
   let v = new Float32Array(w * h);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = Math.floor(X[i]), y = Math.floor(Y[j]), a = X[i] - x, b = Y[j] - y; v[j * w + i] = (one(x, y) * (1 - a) + one(x + 1, y) * a) * (1 - b) + (one(x, y + 1) * (1 - a) + one(x + 1, y + 1) * a) * b; }

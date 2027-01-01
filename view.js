@@ -3,15 +3,15 @@
 'use strict';
 const T = Traffic, W = T.LANE;
 // Colours for the light and the dark theme. The second line of each holds the building uses, the third what lies on top:
-// the middle of a roundabout (island), zones that are not imported yet, place names with the glow behind them, and the edge of street names.
+// the middle of a roundabout (island), zones that are not imported yet, place names with the glow behind them, the edge of street names, and how strongly hills are shaded (0 to 1).
 // A new drawing that needs a colour for each theme gets it here and reads it from view.tints.
 const LOOK = {
   light: {ground: '#efebe2', water: '#9fcbe6', park: '#a9d18e', path: '#e0dace', side: '#d3cdc0', kerb: '#4a505c', road: '#666d7a', tunnel: '#a3a8b0', pavement: '#dcd7cb', mark: '#dfe2e6', edge: .22,
     office: '#b5c6e0', shop: '#f6b98a', home: '#f5df8e', health: '#f08a8f', school: '#c9a7e8', civic: '#8fcfc4', transport: '#a8a4b8', parking: '#9fb0ea', lot: '#c9ccd6', other: '#dcd6ca',
-    island: '#8fbd72', zone: '#c2c5c9', zoneEdge: '#f3f4f5', zoneText: '#14181c', place: '#22262e', glow: '#ffffffe0', streetEdge: '#3b414b'},
+    island: '#8fbd72', zone: '#c2c5c9', zoneEdge: '#f3f4f5', zoneText: '#14181c', place: '#22262e', glow: '#ffffffe0', streetEdge: '#3b414b', relief: 1},
   dark: {ground: '#20252b', water: '#1f4259', park: '#35522f', path: '#2b3138', side: '#343b43', kerb: '#0c0f12', road: '#59606b', tunnel: '#3a4048', pavement: '#2f363e', mark: '#c3c8ce', edge: .3,
     office: '#3b4d6b', shop: '#7a5134', home: '#6d6130', health: '#7a3b40', school: '#594173', civic: '#2f6059', transport: '#4b485a', parking: '#46548c', lot: '#3d424d', other: '#3a3f45',
-    island: '#456b3d', zone: '#363b41', zoneEdge: '#555c64', zoneText: '#f1f3f4', place: '#fff', glow: '#14181ce0', streetEdge: '#14181c'}};
+    island: '#456b3d', zone: '#363b41', zoneEdge: '#555c64', zoneText: '#f1f3f4', place: '#fff', glow: '#14181ce0', streetEdge: '#14181c', relief: .45}};
 const USES = {office: 'Offices', shop: 'Shops, food, hotels', home: 'Homes', health: 'Hospitals', school: 'Schools', civic: 'Civic, culture', transport: 'Stations', parking: 'Car parks', other: 'Other', park: 'Parks'};
 // line: a path through the points. add: the same, added to a path that exists.
 const line = (p, close) => { const q = new Path2D(); add(q, p, close); return q; };
@@ -53,7 +53,7 @@ class View {
     const {w, h, v, step, size} = H, cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'), d = g.createImageData(w, h);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const x0 = Math.max(0, i - 1), x1 = Math.min(w - 1, i + 1), y0 = Math.max(0, j - 1), y1 = Math.min(h - 1, j + 1), up = ((v[j * w + x1] - v[j * w + x0]) / (x1 - x0) + (v[y1 * w + i] - v[y0 * w + i]) / (y1 - y0)) / step * .71, k = (j * w + i) * 4;
-      d.data[k] = d.data[k + 1] = d.data[k + 2] = up > 0 ? 255 : 0; d.data[k + 3] = Math.min(up > 0 ? .5 : .38, Math.abs(up) * 3) * 255;
+      d.data[k] = d.data[k + 1] = d.data[k + 2] = up > 0 ? 255 : 0; d.data[k + 3] = Math.tanh(Math.abs(up) * 8) * (up > 0 ? .42 : .2) * 255;
     }
     g.putImageData(d, 0, 0); this.relief = {cv, x: size[0] - step / 2, y: size[1] - step / 2, w: w * step, h: h * step};
   }
@@ -234,7 +234,7 @@ class View {
     g.fillStyle = K.lot; g.fill(this.lots); g.strokeStyle = T.WHY.parking.color; g.lineWidth = Math.max(.6, 1 / z); g.stroke(this.lots);
     g.strokeStyle = K.path; g.lineWidth = 3.5; g.stroke(this.paths); g.strokeStyle = K.side; g.lineWidth = 5; g.stroke(this.sides);
     for (const u in this.shapes) { g.fillStyle = K[u] || K.other; g.fill(this.shapes[u]); g.strokeStyle = `rgba(0,0,0,${K.edge})`; g.lineWidth = .5; g.stroke(this.shapes[u]); }
-    if (this.relief && this.hilly !== false) { const r = this.relief; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(r.cv, r.x, r.y, r.w, r.h); }
+    if (this.relief && this.hilly !== false) { const r = this.relief; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.globalAlpha = K.relief; g.drawImage(r.cv, r.x, r.y, r.w, r.h); g.globalAlpha = 1; }
     if (this.city) for (const [i, w, col] of [[2, 1.4, K.tunnel], [1, z > .2 ? 1.8 : 1.1, K.road], [0, z > .2 ? 4.4 : 3, K.pavement], [0, z > .2 ? 3 : 2, K.kerb]]) { g.lineWidth = w / z; g.strokeStyle = col; g.stroke(this.far[i]); }
     else for (const lv of this.levels) {
       const R = this.roads.filter(x => x.r.level === lv && this.sees(x.r.box)), A = this.areas.filter(a => a.level === lv && this.sees(a.n.box));
