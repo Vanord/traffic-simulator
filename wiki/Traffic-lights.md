@@ -1,6 +1,13 @@
 Click a junction and choose **Lights**. The lights go through a list of steps and then start again. Each step says who has green, and for how long.
 
-![The steps of the lights at a junction in London](images/lights.jpg)
+![The steps of the lights at a junction in London, with one way shown on the map](images/lights.jpg)
+
+## Find the right direction
+
+- Every street at the junction has a letter, on the map and in the panel.
+- Each row in a step is a street that traffic comes from. Each button is a way on, with the letter of the street it leads to.
+- The arrows on the buttons point the same way as on the map. The dot is where the traffic comes from.
+- Point at a button to see that way on the map, green or red. Point at the name of a step to see everything that has green in it. On a phone, tap instead.
 
 ## Choose an order
 
@@ -12,7 +19,7 @@ The **Order** list has three ready-made ones:
 
 ## Make your own steps
 
-- Press an arrow in a step to switch that turn to green or red.
+- Press a button in a step to switch that way to green or red. Every way has a button of its own, also where a street bends and two ways go to the same side.
 - Use **−** and **+** to change how many seconds the step lasts.
 - **Add a step** and **Remove step** change the list.
 - A step with no green at all stops everybody who has a light, as when people cross the street.

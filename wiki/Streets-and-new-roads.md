@@ -9,6 +9,18 @@ Click a street to change:
 
 **Back to today's street** undoes your changes there.
 
+## Delete a street, or draw a part of it again
+
+Click a street and press **Delete this street**. It goes from one junction to the next. This works for every street, also on imported maps.
+
+To replace only a part:
+
+1. Press **Split this street** and click where the part should begin. Do the same where it should end.
+2. Click the part between the two and press **Delete part**.
+3. Press **New road**, choose a kind, and draw from one loose end to the other. The new road takes over the name and speed limit of the street, and vehicles drive straight on.
+
+While a street is missing, some trips may have no way. The page then says so, leaves those trips out, and can't test the plan until you close the gap. **Undo** brings a street back, and so does **Remove** under **My plan**. A street that leaves the map keeps its last 30 m, so that traffic can still come in.
+
 ## Draw a new road
 
 ![A curved new road through a park in New York](images/new-road.jpg)
