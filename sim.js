@@ -735,7 +735,8 @@ class Network {
     }
     this._into();
     // the same network lane by lane, for finding the way
-    this.states = 0; for (const l of this.links) { l.base = this.states; this.states += l.n; }
+    this.states = 0; this.owner = [];            // owner: the link that a state, which is one lane of one link, belongs to
+    for (const l of this.links) { l.base = this.states; this.states += l.n; for (let i = 0; i < l.n; i++) this.owner.push(l); }
     this.back = Array.from({length: this.states}, () => []);
     for (const l of this.links) for (const b of l.out) l.joins.get(b).forEach((to, i) => {
       if (!l.first?.[i]) { for (const j of to) this.back[b.base + j].push([l, i]); return; }
@@ -925,21 +926,24 @@ class Network {
   route(dest, now, lorry, pass) {
     const key = dest + (lorry ? 'L' : '') + (pass ? 'P' : ''), old = this.routes.get(key);
     if (old && now - old.at < old.keep) return old;
-    const N = this.states, next = new Array(N).fill(undefined), cost = new Float64Array(N).fill(Infinity), heap = [];
-    const push = x => { heap.push(x); let i = heap.length - 1; while (i) { const p = i - 1 >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-    const pop = () => { const top = heap[0], x = heap.pop(); if (heap.length) { heap[0] = x; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= heap[i][0]) break; [heap[c], heap[i]] = [heap[i], heap[c]]; i = c; } } return top; };
+    const N = this.states, next = new Array(N).fill(undefined), cost = new Float64Array(N).fill(Infinity);
+    // The heap is two plain lists, costs and states, because this search is where a large map spends most of its time.
+    const H = [], Q = []; let n = 0;
+    const push = (c, s) => { let i = n++; while (i) { const p = i - 1 >> 1; if (H[p] <= c) break; H[i] = H[p]; Q[i] = Q[p]; i = p; } H[i] = c; Q[i] = s; };
+    const drop = () => { const c = H[--n], s = Q[n]; let i = 0; for (;;) { let k = 2 * i + 1; if (k >= n) break; if (k + 1 < n && H[k + 1] < H[k]) k++; if (H[k] >= c) break; H[i] = H[k]; Q[i] = Q[k]; i = k; } if (n) { H[i] = c; Q[i] = s; } };
     const time = this.links.map(l => {
       let t = l.travel;
       for (const k of l.lanes) if (k.cars.length) t = Math.max(t, Math.min(now - k.cars[0].entered, 400));
       return t + (this.nodes[l.to].widen ? 0 : 2) + (lorry && l.noLorry ? 1e5 : 0) + (pass ? l.shun : 0);
     });
-    for (const e of this.ends(dest)) for (let i = 0; i < e.n; i++) { const s = e.base + i; cost[s] = time[e.id]; next[s] = null; push([cost[s], s, e]); }
-    while (heap.length) {
-      const [c, s, l] = pop();
+    for (const e of this.ends(dest)) for (let i = 0; i < e.n; i++) { const s = e.base + i; cost[s] = time[e.id]; next[s] = null; push(cost[s], s); }
+    while (n) {
+      const c = H[0], s = Q[0]; drop();
       if (c > cost[s]) continue;
-      for (const [p, i, via] of this.back[s]) { let k = c + time[p.id]; if (via) for (const o of via) k += time[o.id]; const q = p.base + i; if (k < cost[q]) { cost[q] = k; next[q] = via ? via[0] : l; push([k, q, p]); } }
+      const l = this.owner[s];
+      for (const [p, i, via] of this.back[s]) { let k = c + time[p.id]; if (via) for (const o of via) k += time[o.id]; const q = p.base + i; if (k < cost[q]) { cost[q] = k; next[q] = via ? via[0] : l; push(k, q); } }
     }
-    const r = {at: now, next, cost, keep: this.level.big ? 110 + this.routes.size * 37 % 90 : 30};   // big maps take turns, so that nothing hitches
+    const r = {at: now, next, cost, keep: this.level.big ? (110 + this.routes.size * 37 % 90) * (this.level.span > 10500 ? 2.5 : 1) : 30};   // big maps take turns, so that nothing hitches. On huge ones trips are long and a jam matters later
     this.routes.set(key, r);
     return r;
   }

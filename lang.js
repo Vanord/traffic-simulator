@@ -34,7 +34,7 @@ const SAID = [
   'The file is damaged: it stops half way.', 'This file holds no OpenStreetMap data.', 'This is not an OpenStreetMap file. It should end in .osm.', 'The file is damaged: it stops half way. Download it again.',
   'There are no streets in this file.', 'That file is empty.', 'The map server was too busy and sent a file without all the streets.', 'That is not an OpenStreetMap file.',
   'That file stops half way, so the download was not finished.', 'That file has no streets in it.', 'This area is too small. Choose at least {0} m on each side.',
-  'The file covers more than {0} km, so only its middle is used.', 'Only main streets are on this map, so side streets carry no traffic.', 'There are no streets for cars in this area.',
+  'The file covers more than {0} km, so only its middle is used.', 'Only main streets are on this map, so side streets carry no traffic.', 'Only larger roads are on this map, so smaller streets carry no traffic.', 'Only highways and major roads are on this map, so smaller streets carry no traffic.', 'Some zones of this map have only their larger roads, so smaller streets carry no traffic there.', 'There are no streets for cars in this area.',
   'No street here leads through the area, so there would be no traffic. Choose a larger area.', 'Traffic could not get in and out of this area. Choose a larger one.',
   '1 real roundabout sits too close to other junctions, so it is shown as a plain junction.', '{0} real roundabouts sit too close to other junctions, so they are shown as a plain junction.'];
 const EDGE = later('one edge');                     // what the model calls a way out of the map without a name
