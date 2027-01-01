@@ -940,5 +940,22 @@
  "Airport": "Aeropuerto",
  "Train station": "Estación de tren",
  "Car parks": "Aparcamientos",
- "General": "General"
+ "General": "General",
+ "Crossing with lights removed, {0} from {1}": "Paso de peatones con semáforo quitado, a {0} {1}",
+ "Crossings with lights for people on foot": "Pasos de peatones con semáforo",
+ "It was imported before the page could read these from OpenStreetMap:": "Se importó antes de que la página pudiera leer esto de OpenStreetMap:",
+ "Maps with an Update button were imported before the page could read everything that it reads now. Your changes stay.": "Los mapas con el botón Actualizar se importaron antes de que la página pudiera leer todo lo que lee ahora. Tus cambios se conservan.",
+ "Open to lorries": "Abierto a los camiones",
+ "Speed bump removed, {0} from {1}": "Badén quitado, a {0} {1}",
+ "Speed bumps": "Badenes",
+ "Speed limits that change along a street": "Límites de velocidad que cambian a lo largo de una calle",
+ "Speed sign removed, {0}, after {1}": "Señal de velocidad quitada, {0}, a los {1}",
+ "Streets where lorries may not go": "Calles donde no pueden entrar camiones",
+ "This map can show more now": "Este mapa ya puede mostrar más",
+ "Update": "Actualizar",
+ "Update this map": "Actualizar este mapa",
+ "Update {0}": "Actualizar {0}",
+ "Updating your map": "Actualizando tu mapa",
+ "Your changes stay. The page gets the map from OpenStreetMap again.": "Tus cambios se conservan. La página vuelve a obtener el mapa de OpenStreetMap.",
+ "Your changes stay. The page uses the map file that it kept, so nothing is downloaded.": "Tus cambios se conservan. La página usa el archivo del mapa que guardó, así que no se descarga nada."
 }

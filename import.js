@@ -1,6 +1,11 @@
 // Turns a raw OpenStreetMap file into a map the simulator can use. No page needed: it also runs in Node.
 (function (T) {
 'use strict';
+// What a map knows depends on when it was imported. READS is the present number, and goes into level.reads. NEWS says for each number what came with it: raise
+// READS and add a line when the importer learns to read something more, and the page offers to update saved maps.
+const NEWS = {2: ['Car parks'], 3: ['Speed bumps', 'Crossings with lights for people on foot', 'Speed limits that change along a street', 'Streets where lorries may not go']}, READS = 3;
+// The numbers that a saved map lacks. Maps from before this was counted don't say, but the ones with car parks are not older than those.
+const lacks = level => { const has = level.reads || (level.parking ? 2 : 1); return Object.keys(NEWS).map(Number).filter(n => n > has); };
 // Streets for cars, from big to small, and the usual speed (km/h) where the map gives none.
 const DRIVE = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street'];
 const SPEED = {motorway: 90, trunk: 70, primary: 50, secondary: 50, tertiary: 50, unclassified: 40, residential: 30, living_street: 20};
@@ -17,6 +22,18 @@ const detailOr = (d, or = 'all') => Object.hasOwn(DETAIL, d) ? d : or;
 const detailFor = (span, d) => { const k = Object.keys(DETAIL); return k.slice(k.indexOf(detailOr(d))).find(x => span <= DETAIL[x].max) || 'top'; };
 // Which roads a saved map has. Maps from before there was a choice don't say so, but the ones without local streets have only main streets.
 const detailOf = level => detailOr(level.detail, level.big && !level.roads.some(r => /^(residential|living_street|unclassified)$/.test(r.cls)) ? 'main' : 'all');
+// Limits in words, in km/h. Others, such as "RO:rural", mean different things in different countries, so the usual speed of the street counts.
+const WORDS = [[/^none$/, 120], [/^walk$/, 10], [/^GB:nsl_single$|^nsl_single$/, 96.5], [/^GB:(nsl_dual|motorway)$|^nsl_dual$/, 112.6], [/^GB:nsl_restricted$/, 48.3], [/^[A-Z]{2}:urban$/, 50]];
+// The limit that a tag says, in km/h, or 0.
+const limitOf = v => { const n = parseFloat(v); return n > 0 ? n * (/mph/.test(v) ? 1.609 : 1) : WORDS.find(([r]) => r.test(v || ''))?.[1] || 0; };
+// How fast one may drive along a street, as [[metres, km/h]] in the direction of travel. SHORT: a stretch below this gets no signs of its own.
+const SHORT = 30, pace = (r, d) => { const L = plen(r.pts), S = r.limits?.[d] || [], at = [0, ...S.map(q => q[0]), L]; return at.slice(1).map((m, k) => [m - at[k], k ? S[k - 1][1] : r.kmh]).filter(x => x[0] > 0); };
+// The signs for such a list, where the street itself says kmh.
+function signsFor(list, kmh) {
+  const S = []; for (const [m, v] of list) if (S.length && S.at(-1)[1] === v) S.at(-1)[0] += m; else S.push([m, v]);
+  while (S.length > 1) { const k = S.reduce((b, x, i) => x[0] < S[b][0] ? i : b, 0); if (S[k][0] >= SHORT) break; const to = !k ? 1 : k === S.length - 1 || S[k - 1][0] >= S[k + 1][0] ? k - 1 : k + 1; S[to][0] += S[k][0]; S.splice(k, 1); for (let i = S.length - 1; i; i--) if (S[i][1] === S[i - 1][1]) { S[i - 1][0] += S[i][0]; S.splice(i, 1); } }
+  const out = []; let at = 0, now = kmh; for (const [m, v] of S) { if (v !== now) out.push([Math.round(at), v]); now = v; at += m; } return out;
+}
 // The same for every zone of a map that has grown.
 const zoneDetails = level => level.zoned ? level.zoned.have.map((q, k) => detailOr(level.zoned.roads?.[k], detailOf(level))) : [detailOf(level)];
 // All in metres. MERGE: junctions closer than this become one. SIGNAL: how far a light may stand from its junction. KINK: bends smaller than
@@ -225,6 +242,9 @@ function importOsm(text, want = {}) {
   const roads0 = [...raw.ways.values()].filter(w => roadway(w) && kept(w)), uses = new Map();
   for (const w of roads0) w.refs.forEach((r, i) => uses.set(r, (uses.get(r) || 0) + (i && i < w.refs.length - 1 ? 1 : 2)));
   const num = v => { const n = parseInt(v, 10); return n > 0 ? n : 0; };
+  // Speed bumps and crossings with lights are points on a street: {k: where they go in the finished street, p}. told: those that have one already.
+  const told = new Set(), hump = t => /\b(bump|hump|table|cushion|mini_bumps|double_dip)\b/.test(t.traffic_calming || ''), pressed = t => t.crossing === 'traffic_signals' || t.highway === 'crossing' && t['crossing:signals'] === 'yes';
+  const postOf = r => { const n = raw.nodes.get(r); return told.has(r) ? null : hump(n.tags) ? {k: 'bumps', p: P(n)} : pressed(n.tags) ? {k: 'walks', p: P(n)} : null; };
   for (const w of roads0) {
     const t = w.tags, cls = roadway(w), ring = t.junction === 'roundabout' || t.junction === 'circular';
     const turned = t.oneway === '-1' || t.oneway === 'reverse', single = turned || ['yes', '1', 'true'].includes(t.oneway) || t.oneway !== 'no' && (ring || cls === 'motorway');
@@ -234,7 +254,8 @@ function importOsm(text, want = {}) {
     const f = num(t['lanes:forward']), b = num(t['lanes:backward']), [ahead, behind] = turned || against ? [b, f] : [f, b], rest = behind || (half ? Math.max(1, Math.floor(all / 2)) : 1), busLanes = contra ? clamp(rest, 1, 3) : 0;
     const lanes = contra || half ? [clamp(ahead || (all ? all - rest : big && !t.highway.endsWith('_link') ? 2 : 1), 1, 5), 0] : one ? [clamp(all || (big && !t.highway.endsWith('_link') ? 2 : 1), 1, 5), 0]
       : f && b ? [Math.min(f, 5), Math.min(b, 5)] : all ? [clamp(Math.floor(all / 2), 1, 5), clamp(Math.floor(all / 2), 1, 5)] : big ? [2, 2] : [1, 1];
-    let kmh = parseFloat(t.maxspeed); kmh = kmh > 0 ? kmh * (/mph/.test(t.maxspeed) ? 1.609 : 1) : t.maxspeed === 'walk' ? 10 : miles ? Math.max(1, Math.round(SPEED[cls] / 1.609 / 5)) * 5 * 1.609 : SPEED[cls];
+    const said = limitOf(t.maxspeed) || limitOf(t['maxspeed:type']) || limitOf(t['source:maxspeed']), usual = said || (miles ? Math.max(1, Math.round(SPEED[cls] / 1.609 / 5)) * 5 * 1.609 : SPEED[cls]), inRange = v => Math.round(clamp(v, 10, 120)), ways = [':forward', ':backward'].map(k => inRange(limitOf(t['maxspeed' + k]) || usual)), known = [':forward', ':backward'].map(k => !!(limitOf(t['maxspeed' + k]) || said)); if (turned || against) { ways.reverse(); known.reverse(); }
+    const kmh = ways[0], noLorry = [t.hgv, t.goods].some(v => /^(no|destination|delivery|private)$/.test(v || '')) || undefined;
     const level = clamp(Math.sign(parseInt(t.layer, 10) || (t.bridge && t.bridge !== 'no' ? 1 : t.tunnel && t.tunnel !== 'no' ? -1 : 0)), -1, 1);
     const refs = w.refs.filter(r => raw.nodes.get(r)); if (turned || against) refs.reverse();
     for (let i = 0; i < refs.length - 1;) {
@@ -243,7 +264,8 @@ function importOsm(text, want = {}) {
       for (const c of clipLine(pts, boxes)) {
         if (plen(c.pts) < 1) continue;
         const a = c.cut[0] ? 'g' + gates++ : 'n' + refs[i], z = c.cut[1] ? 'g' + gates++ : 'n' + refs[j];
-        edges.push({a, b: z, pts: c.pts, cls, one, contra: busLanes, lanes, kmh: Math.round(clamp(kmh, 10, 120)), level, name: t.name || t.ref || '', ring, len: plen(c.pts)});
+        const len = plen(c.pts), posts = []; for (let k = i; k <= j; k++) { const q = postOf(refs[k]); if (q && near(q.p, c.pts) < 1) { posts.push(q); told.add(refs[k]); } } if (hump(t)) posts.push({k: 'bumps', p: mid(c.pts)});
+        edges.push({a, b: z, pts: c.pts, cls, one, contra: busLanes, lanes, kmh, pace: ways.map((v, d) => [[len, v, known[d]]]), posts, noLorry, level, name: t.name || t.ref || '', ring, len});
       }
       i = j;
     }
@@ -253,7 +275,7 @@ function importOsm(text, want = {}) {
   place();
   // The edges at every node.
   const touching = () => { const m = new Map(); for (const e of edges) for (const n of e.a === e.b ? [e.a] : [e.a, e.b]) { if (!m.has(n)) m.set(n, []); m.get(n).push(e); } return m; };
-  const flip = e => ({...e, a: e.b, b: e.a, pts: e.pts.slice().reverse(), lanes: [e.lanes[1], e.lanes[0]]});
+  const flip = e => ({...e, a: e.b, b: e.a, pts: e.pts.slice().reverse(), lanes: [e.lanes[1], e.lanes[0]], pace: [e.pace[1], e.pace[0]]});
   function prune() {                      // keep only streets that lie on a way in and a way out
     for (;;) {
       const at = touching(), flow = (seed, forward) => {
@@ -280,7 +302,7 @@ function importOsm(text, want = {}) {
       if (x.b !== n) { if (x.one) [x, y] = [y, x]; else x = flip(x); }
       if (y.a !== n) { if (y.one) continue; y = flip(y); }
       if (x.b !== n || y.a !== n || x.a === y.b || alike && [x.lanes, x.contra].join() !== [y.lanes, y.contra].join()) continue;
-      const main = x.len >= y.len ? x : y, e = {...main, a: x.a, b: y.b, pts: [...x.pts, ...y.pts.slice(1)], len: x.len + y.len, name: main.name || x.name || y.name};
+      const main = x.len >= y.len ? x : y, e = {...main, a: x.a, b: y.b, pts: [...x.pts, ...y.pts.slice(1)], len: x.len + y.len, name: main.name || x.name || y.name, pace: [[...x.pace[0], ...y.pace[0]], [...y.pace[1], ...x.pace[1]]], posts: [...x.posts, ...y.posts]};
       es.forEach(o => dead.add(o)); fresh.push(e);
       for (const k of [e.a, e.b]) at.set(k, at.get(k).map(o => es.includes(o) ? e : o));
     }
@@ -389,7 +411,7 @@ function importOsm(text, want = {}) {
     const back = y.pts.slice().reverse(); if (halves(x.pts, back) > 20) continue;
     const cx2 = lengths(x.pts), cy2 = lengths(back), pts = [];
     for (let k = 0; k <= 24; k++) pts.push(centreOf([sample(x.pts, cx2, x.len * k / 24), sample(back, cy2, y.len * k / 24)]));
-    edges[i] = {...x, one: false, contra: 0, lanes: [x.lanes[0], y.lanes[0]], pts, len: plen(pts), name: x.name || y.name}; edges[j] = null;
+    edges[i] = {...x, one: false, contra: 0, lanes: [x.lanes[0], y.lanes[0]], pts, len: plen(pts), name: x.name || y.name, pace: [x.pace[0], y.pace[0]], posts: [...x.posts, ...y.posts], noLorry: x.noLorry && y.noLorry}; edges[j] = null;
   }
   edges = edges.filter(Boolean);
   // with the islands gone, some junctions are only bends now
@@ -419,7 +441,26 @@ function importOsm(text, want = {}) {
     else if (minis.has(n) && es.length > 2 && !o.gate) { o.mini = true; o.signal = false; }
     return o;
   });
-  const roads = edges.map(e => ({a: ids.get(e.a), b: ids.get(e.b), pts: round(e.pts), cls: e.cls, name: e.name, lanes: e.contra ? [e.lanes[0], e.contra] : e.lanes.slice(), ...(e.contra ? {only: [false, true]} : {}), kmh: e.kmh, level: e.level}));
+  // The limit of a finished street, its signs, bumps and crossings. END: they stand at least this far from a junction. A crossing near a junction with lights
+  // belongs to those lights.
+  const END = {bumps: 12, walks: 18}, APART = {bumps: 12, walks: 20}, along = e => {
+    const o = {}, by = new Map(), L = plen(e.pts), A = [e.a, e.b], on = [0, 1].filter(d => e.lanes[d] || d && e.contra);
+    // where the map says nothing about a piece, the limit of the piece beside it counts there too
+    const P = e.pace.map(list => { const has = list.map((x, k) => k).filter(k => list[k][2]); return list.map(([m, v], k) => [m, has.length ? list[has.reduce((a, b) => Math.abs(b - k) < Math.abs(a - k) ? b : a)][1] : v]); });
+    for (const d of on) for (const [m, v] of P[d]) by.set(v, (by.get(v) || 0) + m);
+    o.kmh = [...by].reduce((a, b) => b[1] > a[1] ? b : a)[0];
+    for (const d of on) { const all = P[d].reduce((s, x) => s + x[0], 0), S = signsFor(P[d].map(([m, v]) => [m * L / all, v]), o.kmh); if (S.length) (o.limits = o.limits || {})[d] = S; }
+    for (const k of ['bumps', 'walks']) {
+      const list = []; for (const q of e.posts) if (q.k === k) {
+        const s = project(q.p, e.pts), room = A.map(n => gate.has(n) ? 8 : END[k] + (spread.get(n) || 0) * .5 + (ringAt(n)?.r || 0)), far = A.map(n => dist(q.p, centre.get(n)) - (ringAt(n)?.r || 0)); if (L < room[0] + room[1] + 4) continue;
+        if (A.some((n, j) => !gate.has(n) && at.get(n).length > 2 && far[j] < (k === 'bumps' ? 5 : lit.has(n) ? 35 : 10))) continue;
+        list.push(clamp(s, room[0], L - room[1]));
+      }
+      list.sort((a, b) => a - b); const kept = []; for (const s of list) if (!kept.length || s - kept.at(-1) >= APART[k]) kept.push(Math.round(s)); if (kept.length) o[k] = kept;
+    }
+    if (e.noLorry) o.noLorry = true; return o;
+  };
+  const roads = edges.map(e => ({a: ids.get(e.a), b: ids.get(e.b), pts: round(e.pts), cls: e.cls, name: e.name, lanes: e.contra ? [e.lanes[0], e.contra] : e.lanes.slice(), ...(e.contra ? {only: [false, true]} : {}), ...along(e), level: e.level}));
   const dirs = () => roads.flatMap((r, i) => [0, 1].filter(d => r.lanes[d]).map(d => ({i, d, from: d ? r.b : r.a, to: d ? r.a : r.b})));
   for (const buses of [false, true]) {     // a direction with no way out would trap cars: close it. Then the same for buses
     const D = dirs().filter(x => buses || !roads[x.i].only?.[x.d]), free = new Set(D.filter(x => nodes[x.to].gate)), todo = [...free], into = nodes.map(() => []);
@@ -528,7 +569,7 @@ function importOsm(text, want = {}) {
   const paths = [];                                              // the lanes inside a car park belong to it and are no streets of their own
   if (!flat) for (const w of raw.ways.values()) if (['pedestrian', 'service'].includes(w.tags.highway) && w.tags.area !== 'yes') for (const c of clipLine(line(w), boxes)) if (plen(c.pts) > 3 && !(w.tags.service === 'parking_aisle' && parking.some(o => inside(mid(c.pts), o.pts)))) paths.push(round(simplify(c.pts, 2)));
 
-  const level = {format: 1, ...(want.flow ? {flow: want.flow} : {}), title: want.name || '', drive_side: want.side === 'left' || want.side === 'right' ? want.side : guessSide(cx, cy), source: '© OpenStreetMap contributors (ODbL)', size: box.map(R1), at: [+cy.toFixed(5), +cx.toFixed(5)], units: miles ? 'mph' : 'kmh',
+  const level = {format: 1, reads: READS, ...(want.flow ? {flow: want.flow} : {}), title: want.name || '', drive_side: want.side === 'left' || want.side === 'right' ? want.side : guessSide(cx, cy), source: '© OpenStreetMap contributors (ODbL)', size: box.map(R1), at: [+cy.toFixed(5), +cx.toFixed(5)], units: miles ? 'mph' : 'kmh',
     nodes, roads, bus_lines: [], side_streets: decor.map(p => round(simplify(p, 2))), paths, buildings, water, green, zones, targets, ...(parking.length ? {parking} : {}), span: Math.round(span), detail: details[0],
     places: [...raw.nodes.values()].filter(n => n.tags.place && n.tags.name && /^(suburb|quarter|neighbourhood|town|village|city)$/.test(n.tags.place) && within(P(n))).map(n => ({name: n.tags.name, x: R1(n.p[0]), y: R1(n.p[1]), k: n.tags.place === 'city' ? 3 : /^(suburb|town|village)$/.test(n.tags.place) ? 2 : 1}))};
   level.places.sort((a, b) => b.k - a.k); if (big) level.big = true;
@@ -638,20 +679,25 @@ async function findFlow(level, step, per) {                      // not when the
   return level.flow = Math.round(best / 50) * 50;
 }
 // A street that no other street joins is one street, also where the map has it in pieces. whole(map) gives the map with such pieces joined,
-// whole(map).from says which old streets each new one is made of. The longest piece decides the lanes, the limit and the name. Pieces stay
+// whole(map).from says which old streets each new one is made of. The longest piece decides the lanes and the name. Where the pieces have other limits, signs along the street say so. Pieces stay
 // apart where the street starts to be one-way or to have a direction for buses only, goes onto a bridge, or turns a sharp corner.
 const wholes = new WeakMap();
 function whole(map) {
   if (wholes.has(map)) return wholes.get(map);
-  const size = r => T.lengths(r.pts).pop(), flip = q => ({...q, r: {...q.r, a: q.r.b, b: q.r.a, pts: q.r.pts.slice().reverse(), lanes: q.r.lanes.slice().reverse(), ...(q.r.only ? {only: q.r.only.slice().reverse()} : {})}, parts: q.parts.slice().reverse().map(x => ({...x, turned: !x.turned}))});
+  const size = r => T.lengths(r.pts).pop(), flip = q => ({...q, r: {...q.r, a: q.r.b, b: q.r.a, pts: q.r.pts.slice().reverse(), lanes: q.r.lanes.slice().reverse(), ...(q.r.only ? {only: q.r.only.slice().reverse()} : {}), ...T.postsTurned(q.r, size(q.r))}, parts: q.parts.slice().reverse().map(x => ({...x, turned: !x.turned}))});
   const at = map.nodes.map(() => []), all = map.roads.map((r, i) => ({r, main: size(r), parts: [{i, turned: false, size: size(r)}]})); for (const q of all) { at[q.r.a].push(q); at[q.r.b].push(q); }
+  // What stands along two pieces that become one street. L: the length of the first one
+  const both = (x, y, kmh, L) => {
+    const o = {limits: undefined}; for (const k of ['bumps', 'walks']) o[k] = x[k] || y[k] ? [...(x[k] || []), ...(y[k] || []).map(m => m + L)] : undefined;
+    for (const d of [0, 1]) if (x.lanes[d]) { const S = signsFor(d ? [...pace(y, 1), ...pace(x, 1)] : [...pace(x, 0), ...pace(y, 0)], kmh); if (S.length) (o.limits = o.limits || {})[d] = S; } return o;
+  };
   const gone = new Set(), live = new Set(all);
   map.nodes.forEach((n, k) => {
     let [x, y] = at[k]; if (at[k].length !== 2 || x === y || n.gate || n.signal || n.ring || n.mini) return;
     const was = [x, y]; if (x.r.b !== k) x = flip(x); if (y.r.a !== k) y = flip(y);
     if (x.r.a === y.r.b || x.r.level !== y.r.level || x.r.lanes.some((v, d) => !v !== !y.r.lanes[d] || !x.r.only?.[d] !== !y.r.only?.[d])) return;
     const P = x.r.pts, Q = y.r.pts, c = T.lengths(P), e = T.lengths(Q), a = T.unit(T.sample(P, c, Math.max(0, c.at(-1) - 8)), P.at(-1)), b = T.unit(Q[0], T.sample(Q, e, Math.min(8, e.at(-1)))); if (a[0] * b[0] + a[1] * b[1] < .5) return;
-    const main = x.main >= y.main ? x : y, q = {r: {...main.r, a: x.r.a, b: y.r.b, pts: [...P, ...Q.slice(1)], name: main.r.name || x.r.name || y.r.name}, main: main.main, parts: [...x.parts, ...y.parts]};
+    const main = x.main >= y.main ? x : y, q = {r: {...main.r, a: x.r.a, b: y.r.b, pts: [...P, ...Q.slice(1)], name: main.r.name || x.r.name || y.r.name, ...both(x.r, y.r, main.r.kmh, c.at(-1))}, main: main.main, parts: [...x.parts, ...y.parts]};
     gone.add(k); live.add(q); for (const o of was) live.delete(o); for (const j of new Set([q.r.a, q.r.b])) at[j] = at[j].map(o => was.includes(o) ? q : o);
   });
   if (!gone.size) { wholes.set(map, map); return map; }
@@ -722,6 +768,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
       if (e.bumps) e.bumps = e.bumps.map(m => L - m).reverse();
       if (e.walks) e.walks = e.walks.map(w => ({...w, at: L - w.at})).reverse();
       for (const f of ['arrows', 'joins', 'extra', 'first', 'exits', 'limits']) if (e[f]) { const q = {}; for (const d in e[f]) q[1 - d] = e[f][d]; e[f] = q; }
+      if (e.off) e.off = T.postsTurned(e.off, L);
     }
     items.push(ok ? ['roads', k[0], e] : null);
   }
@@ -775,5 +822,5 @@ const pack = async text => typeof CompressionStream === 'undefined' ? new Blob([
 const unpack = async b => typeof b === 'string' ? b : b.type === 'application/gzip' ? new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).text() : b.text();
 // Kilometres of lane on a map, a measure of how much traffic it can take.
 const lanesKm = level => { let km = 0; for (const r of level.roads) for (let i = 1; i < r.pts.length; i++) km += dist(r.pts[i - 1], r.pts[i]) * (r.lanes[0] + r.lanes[1]) / 1000; return km; };
-T.DRIVE = DRIVE; T.DETAIL = DETAIL; T.detailOr = detailOr; T.detailFor = detailFor; T.detailOf = detailOf; T.zoneDetails = zoneDetails; T.lanesKm = lanesKm; T.pack = pack; T.unpack = unpack; T.boxOf = boxOf; T.faulty = faulty; T.carryPlan = carryPlan; T.marksOf = marksOf; T.mapOfMarks = mapOfMarks; T.toLink = toLink; T.fromLink = fromLink; T.whole = whole; T.planOnWhole = planOnWhole; T.importOsm = importOsm; T.findFlow = findFlow;
+T.NEWS = NEWS; T.READS = READS; T.lacks = lacks; T.DRIVE = DRIVE; T.DETAIL = DETAIL; T.detailOr = detailOr; T.detailFor = detailFor; T.detailOf = detailOf; T.zoneDetails = zoneDetails; T.lanesKm = lanesKm; T.pack = pack; T.unpack = unpack; T.boxOf = boxOf; T.faulty = faulty; T.carryPlan = carryPlan; T.marksOf = marksOf; T.mapOfMarks = mapOfMarks; T.toLink = toLink; T.fromLink = fromLink; T.whole = whole; T.planOnWhole = planOnWhole; T.importOsm = importOsm; T.findFlow = findFlow;
 })(Traffic);

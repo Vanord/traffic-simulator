@@ -214,6 +214,27 @@ function pick(weights, r) {              // index drawn in proportion to its wei
   return weights.length - 1;
 }
 
+// ---- what stands along a street ----
+// A street of a map can have bumps: [m], walks: [m] (crossings with lights), limits: {dir: [[m, kmh]]} and noLorry, as in a plan, see Network. A plan adds
+// things of its own, and takes away those of the map with off: {bumps: [m], walks: [m], limits: {dir: [m]}}. So a plan from before the map had them
+// still means the same. SAME: how far off may be from the thing it takes away. BESIDE: one of the plan this close stands in place of the one of the map.
+const SAME = 5, BESIDE = {bump: 12, walk: 15, limit: 12};
+// Everything of one kind ('bump', 'walk' or 'limit') along a street, in order: [{m: metres, q: as it is in a plan, own: which one in the plan, or -1 for the map's}].
+// r: the street of the map. e: its changes. A limit that the plan sets for the whole street also replaces the signs of the map.
+function postsAlong(r, e, kind, d) {
+  const of = o => (kind === 'limit' ? o?.limits?.[d] : o?.[kind + 's']) || [], metres = q => typeof q === 'number' ? q : kind === 'limit' ? q[0] : q.at, off = (kind === 'limit' ? e?.off?.limits?.[d] : e?.off?.[kind + 's']) || [];
+  const own = of(e).map((q, k) => ({m: metres(q), q, own: k})), theirs = kind === 'limit' && e?.kmh ? [] : of(r).map(q => ({m: metres(q), q: kind === 'walk' ? {at: q, ...WALK} : q, own: -1}));
+  return [...own, ...theirs.filter(x => !off.some(m => Math.abs(m - x.m) < SAME) && !own.some(y => Math.abs(y.m - x.m) < BESIDE[kind]))].sort((a, b) => a.m - b.m);
+}
+// The things of a map along the part of a street from s to e metres. full: the length of the whole street. A limit that counts at the start of the part goes along.
+function postsIn(r, s, e, full) {
+  const R1 = v => Math.round(v * 10) / 10, o = {}; for (const k of ['bumps', 'walks']) if (r[k]) { const L = r[k].filter(m => m >= s && m < e).map(m => R1(m - s)); o[k] = L.length ? L : undefined; }
+  if (r.limits) { o.limits = undefined; for (const d in r.limits) { const from = +d ? full - e : s, to = +d ? full - s : e, L = r.limits[d].filter(q => q[0] > from && q[0] < to).map(([m, v]) => [R1(m - from), v]), now = r.limits[d].filter(q => q[0] <= from).pop(); if (now) L.unshift([0, now[1]]); if (L.length) (o.limits = o.limits || {})[d] = L; } }
+  return o;
+}
+// The same things seen from the other end of a street that is L metres long.
+const postsTurned = (r, L) => ({...(r.bumps ? {bumps: r.bumps.map(m => L - m).reverse()} : {}), ...(r.walks ? {walks: r.walks.map(m => L - m).reverse()} : {}), ...(r.limits ? {limits: Object.fromEntries(Object.entries(r.limits).map(([d, q]) => [1 - d, q]))} : {})});
+
 // ---- roads that people draw themselves ----
 // What one can build. lanes: [the way it is drawn, back]. kmh: the speed limit to start with. split: a strip between the two directions.
 const BUILD = {
@@ -312,8 +333,8 @@ function cutStreets(lv, stops, chains, least) {
     if (hi < lo) return `${r.name || 'That street'} is too short for another junction.`;
     const s = clamp(m.on - at[0], lo, hi), p = sample(r.pts, lengths(r.pts), s), j = lv.roads.length;
     m.node = lv.nodes.length; lv.nodes.push({x: p[0], y: p[1], gate: false, signal: false});
-    lv.roads[i] = {...r, root: m.root, b: m.node, pts: cut(r.pts, 0, s), at: [at[0], at[1] + full - s]};
-    lv.roads.push({...r, root: m.root, a: m.node, pts: cut(r.pts, s, full), at: [at[0] + s, at[1]]});
+    lv.roads[i] = {...r, root: m.root, b: m.node, pts: cut(r.pts, 0, s), ...postsIn(r, 0, s, full), at: [at[0], at[1] + full - s]};
+    lv.roads.push({...r, root: m.root, a: m.node, pts: cut(r.pts, s, full), ...postsIn(r, s, full, full), at: [at[0] + s, at[1]]});
     if (typeof m.root === 'number') { const ch = chains.get(m.root) || [m.root]; ch.splice(ch.indexOf(i) + 1, 0, j); chains.set(m.root, ch); }
   }
 }
@@ -445,6 +466,9 @@ function reseat(old, fresh, plan) {
     for (const d in plan.roads[i].limits || {}) for (const [m, kmh] of plan.roads[i].limits[d]) { const q = spot(+i, d, m); if (q) { const e = entry(q[0]), L = e.limits || (e.limits = {}); (L[d] || (L[d] = [])).push([q[1], kmh]); } }
     for (const m of plan.roads[i].bumps || []) { const q = spot(+i, 0, m); if (q) { const e = entry(q[0]); (e.bumps || (e.bumps = [])).push(q[1]); } }
     for (const w of plan.roads[i].walks || []) { const q = spot(+i, 0, w.at); if (q) { const e = entry(q[0]); (e.walks || (e.walks = [])).push({...w, at: q[1]}); } }
+    const off = plan.roads[i].off || {}, drop = (j, f) => { const e = entry(j), o = e.off || (e.off = {}); return o[f] || (o[f] = f === 'limits' ? {} : []); };
+    for (const f of ['bumps', 'walks']) for (const m of off[f] || []) { const q = spot(+i, 0, m); if (q) drop(q[0], f).push(q[1]); }
+    for (const d in off.limits || {}) for (const m of off.limits[d]) { const q = spot(+i, d, m); if (q) { const L = drop(q[0], 'limits'); (L[d] || (L[d] = [])).push(q[1]); } }
   }
   for (const i in plan.roads) if (old.roads[i]) for (const f of ['arrows', 'joins', 'extra', 'first', 'exits']) for (const d in plan.roads[i][f] || {}) {
     const end = +d ? 'a' : 'b', j = touch(+i, old.roads[i][end], end), v = plan.roads[i][f][d]; if (j === undefined) continue;
@@ -470,6 +494,7 @@ function reseat(old, fresh, plan) {
 //                      bumps: [m, ...],                        speed bumps across the whole street, m metres along its points
 //                      walks: [{at: m, delay, rest, green, every}],    crossings with lights for people on foot, see WALK
 //                      limits: {dir: [[m, kmh], ...]},         speed signs along the street, m metres after its start in the direction of travel
+//                      off: {bumps, walks, limits},            what the map has along the street and the plan takes away, by its metres, see postsAlong
 //                      extra: {dir: {kerb: m, mid: m}},        one more lane on that side for the last m metres before the junction, or one fewer when m is negative
 //                      joins: {dir: {lane: ['<link key>:<lane>', ...]}},   lanes without joins choose for themselves
 //                      exits: {dir: {lane: [road, ...]}},      lanes into a roundabout: the streets by which they may leave it. Others may use every exit
@@ -486,10 +511,11 @@ class Network {
     this.error = level.wrong || null;
     this.nodes = level.nodes.map((n, i) => ({id: i, x: n.x, y: n.y, gate: n.gate, in: [], out: [], origin: i, end: n.end,
       signal: n.signal, ...pickEdit(plan.nodes[i], n.ring, n.mini)}));
+    const all = (r, e, kind, d) => r.gone ? [] : postsAlong(r, e, kind, d).map(x => x.q);
     this.roads = level.roads.map((r, i) => {
       const e = plan.roads[i] || {};
       return {id: i, key: 'r' + i, a: r.a, b: r.b, pts: r.pts, name: r.name, cls: r.cls, level: r.level, lanes: !r.gone && e.lanes || r.lanes,
-        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!e.noLorry, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, exits: e.exits || {}, extra: e.extra, limits: e.limits || {}, bumps: e.bumps || [], walks: e.walks || [], trim: [0, 0],
+        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!(e.noLorry ?? r.noLorry), arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, exits: e.exits || {}, extra: e.extra, limits: {0: all(r, e, 'limit', 0), 1: all(r, e, 'limit', 1)}, bumps: all(r, e, 'bump'), walks: all(r, e, 'walk'), trim: [0, 0],
         root: r.root ?? i, at: r.at || [0, 0], built: r.built, split: r.split};
     }).filter(r => r.lanes[0] + r.lanes[1] > 0);
     // A point where just two stretches meet is no junction: vehicles drive on, and only the number of lanes may change.
@@ -692,7 +718,7 @@ class Network {
     this.nodes[l.to].in.push(l); this.nodes[l.from].out.push(l);
   }
   // Speed signs and bumps along a link. l.zones = [{pos, v, kmh, k}]: from pos metres on, v is the limit in m/s, up to the next sign or the
-  // end of the link. k: which sign of the plan stands there, or -1 when it stands further back, on an earlier piece of the street. null
+  // end of the link. k: which sign of the street stands there (see postsAlong), or -1 when it stands further back, on an earlier piece of the street. null
   // without signs. l.bumps: where the bumps are, or null. Also sets the time an empty link takes, and how much through traffic shuns it.
   _signs(l, mid) {
     const r = l.road, signs = (r.limits[l.dir] || []).map(([m, kmh], k) => ({m, kmh, k})).sort((a, b) => a.m - b.m); l.zones = l.bumps = null; let slow = 0;
@@ -711,7 +737,7 @@ class Network {
     l.travel = l.free = slow + (l.zones ? l.zones.reduce((t, z, i) => t + ((l.zones[i + 1]?.pos ?? l.length) - z.pos) / z.v, l.zones[0].pos / l.speed) : l.length / l.speed);
     l.shun = r.ring !== undefined ? 0 : l.free * ((l.rank <= LOCAL ? SHUN : 0) + clamp(CALM * l.free / l.length - 1, 0, 1.5) / 2) + (l.bumps ? l.bumps.length * JOLT : 0);
   }
-  // The crossings with lights. walk = {road, k: which one of the plan, p: its middle, d: the way the street runs, w: the width of the street, live: lights and
+  // The crossings with lights. walk = {road, k: which one of the street, p: its middle, d: the way the street runs, w: the width of the street, live: lights and
   // people, see Sim._walk}. link.walks = [{walk, at: [metres along each lane]}] in driving order, or undefined when there are none.
   _walks() {
     this.walks = [];
@@ -1915,5 +1941,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);

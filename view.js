@@ -91,8 +91,8 @@ class View {
       const r = l.road; if (r.ring !== undefined || r.level < 0) continue;
       const k = l.lanes[0], n = net.nodes[l.to], from = net.nodes[l.from], beside = (s, d) => { const q = T.sample(k.pts, k.cum, s), e = T.unit(q, T.sample(k.pts, k.cum, s + 1)), o = (W / 2 + d) * net.side; return [q[0] - e[1] * o, q[1] + e[0] * o]; };
       const before = l.into.filter(o => on(o.road, r)), one = !r.lanes[1 - l.dir];
-      if ((!from.widen || from.pass) && !before.some(o => net.lastKmh(o) === r.kmh)) out.push({kind: 'kmh', v: r.kmh, p: beside(Math.min(6, k.len / 3), 2), road: r.id, rank: before.length ? 0 : 2});
-      for (const z of l.zones || []) if (z.k >= 0) out.push({kind: 'kmh', v: z.kmh, p: beside(Math.min(z.pos, k.len - 1.1), 2), road: r.id, rank: -1, post: {kind: 'limit', i: r.id, d: l.dir, k: z.k}});      // put up by hand
+      if ((!from.widen || from.pass) && !before.some(o => net.lastKmh(o) === r.kmh) && !(l.zones?.[0].pos < 12)) out.push({kind: 'kmh', v: r.kmh, p: beside(Math.min(6, k.len / 3), 2), road: r.id, rank: before.length ? 0 : 2});
+      for (const z of l.zones || []) if (z.k >= 0) out.push({kind: 'kmh', v: z.kmh, p: beside(Math.min(z.pos, k.len - 1.1), 2), road: r.id, rank: -1, post: {kind: 'limit', i: r.id, d: l.dir, k: z.k}});      // along the street
       if (r.noLorry && (!from.widen || from.pass) && !before.some(o => o.road.noLorry)) out.push({kind: 'lorry', p: beside(Math.min(12, k.len / 2), 2), road: r.id, rank: 0});
       if (l.only && !l.into.some(o => on(o.road, r) && o.only)) out.push({kind: 'buses', p: beside(Math.min(2, k.len / 3), 2), road: r.id, rank: -1});
       if (n.gate || n.widen || n.end) continue;
@@ -102,7 +102,7 @@ class View {
     }
     return out.sort((a, b) => a.rank - b.rank);
   }
-  // Where the speed bumps are: {p: the middle, d: the way the street runs there, w: its width, post: which one in the plan}.
+  // Where the speed bumps are: {p: the middle, d: the way the street runs there, w: its width, post: which one of the street}.
   humps(net) {
     return net.roads.flatMap(r => r.bumps.map((m, k) => {
       const P = net.lineOf(r.id), c = T.lengths(P), L = c[c.length - 1]; if (r.span && (m < r.span[0] || m >= L - r.span[1])) return null;
