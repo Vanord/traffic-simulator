@@ -8,11 +8,11 @@ Finished changes that are not on the website yet.
 
 ### New
 
-- **Delete any street, or only a part of it, and draw it again.** This works on built-in and imported maps. Split a street to choose the part. A new road between the two ends becomes part of the same street. ([#NN](https://github.com/Vanord/traffic-simulator/pull/NN))
+- **Delete any street, or only a part of it, and draw it again.** This works on built-in and imported maps. Split a street to choose the part. A new road between the two ends becomes part of the same street. ([#22](https://github.com/Vanord/traffic-simulator/pull/22))
 
 ### Better
 
-- **Fewer needless junctions on imported maps.** Where a road with two separate carriageways becomes an ordinary two-way road, tiny links for turning round no longer break it into pieces. Press **Import this map again** to get this on a map that you have already. ([#NN](https://github.com/Vanord/traffic-simulator/pull/NN))
+- **Fewer needless junctions on imported maps.** Where a road with two separate carriageways becomes an ordinary two-way road, tiny links for turning round no longer break it into pieces. Press **Import this map again** to get this on a map that you have already. ([#22](https://github.com/Vanord/traffic-simulator/pull/22))
 
 ## 1.1 (1 January 2027)
 
