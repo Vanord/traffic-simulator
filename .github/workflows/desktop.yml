@@ -1,0 +1,72 @@
+# Builds the desktop app for Windows and Linux, and adds it to a release when one is published.
+name: Desktop app
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Take the version from the tag
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          v="${TAG#v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+$ ]] && v="$v.0"
+          npm version --no-git-tag-version "$v"
+      - run: npm run build
+      - name: Use the app that was built
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" npm test; else npm test; fi
+      - name: Open the AppImage itself, as people do
+        if: runner.os == 'Linux'
+        run: |
+          timeout 20 xvfb-run -a dist/City-traffic-lab-Linux.AppImage --user-data-dir="$RUNNER_TEMP/lab" || true
+          test -d "$RUNNER_TEMP/lab/Local Storage"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ runner.os }}
+          path: |
+            desktop/dist/City-traffic-lab-*.exe
+            desktop/dist/City-traffic-lab-*.AppImage
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-${{ runner.os }}
+          path: desktop/dist/test
+          retention-days: 14
+  publish:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '[WL]*'
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" City-traffic-lab-* --clobber --repo "$GITHUB_REPOSITORY"

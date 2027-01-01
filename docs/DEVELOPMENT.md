@@ -126,6 +126,13 @@ A traffic simulator that runs in the browser.
 - `tools/pack_home.py <site folder> <output.html>` packs everything into one page that opens with a double-click.
 - "Save only <name>" writes one file with just the map or city that is open (`saveMaps(key)`). "Save all my maps and changes" writes `my-traffic-maps.json` with every own map, its zone files and its changes, and the changes on the built-in cities. Adding that file on the import page brings them in. A map that is already there is never overwritten.
 
+## The desktop app
+
+- `desktop/main.js` opens one Electron window and serves this folder's files under `app://lab/`. The page is the same as on the website and doesn't know that it runs in an app.
+- Saved maps and plans belong to the address `app://lab/`. A different address would lose them.
+- Links open in the person's own browser. A saved file goes through the system's own window for saving.
+- `.github/workflows/desktop.yml` builds and tests it on Windows and Linux. See `desktop/README.md`.
+
 ## Sharing a city
 
 - "Share my city" (`share()` in `app.js`) makes a link that ends in `#city=` and one long text. There is no storage: the text is JSON, packed with deflate and written in base64 with `-` and `_` (`T.toLink`, `T.fromLink`). What stands behind a `#` is never sent to the web host.

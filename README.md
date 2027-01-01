@@ -2,7 +2,7 @@
 
 Try out fixes for real traffic jams, in your browser. City traffic lab simulates traffic on real street maps. Change a junction or a street, then test your plan against today's layout to see whether the jams get better.
 
-**[Open the simulator](https://vanord.github.io/traffic-simulator/)** · [Read the guide](https://github.com/Vanord/traffic-simulator/wiki)
+**[Open the simulator](https://vanord.github.io/traffic-simulator/)** · [Get the desktop app](https://github.com/Vanord/traffic-simulator/releases/latest) · [Read the guide](https://github.com/Vanord/traffic-simulator/wiki)
 
 ![Coloured arrows showing where each lane leads at 7th Avenue and West 42nd Street](docs/lane-lines.png)
 
@@ -29,6 +29,15 @@ Try out fixes for real traffic jams, in your browser. City traffic lab simulates
 London (Bank), Paris (Opéra) and New York (Midtown) are included.
 
 ![Two drawn areas in Paris, a school and shops, with their own traffic](docs/marked-areas.png)
+
+## Desktop app
+
+The simulator is also an app for Windows and Linux, including the Steam Deck. It is free too, and made from the same code as the website. Get it from the [latest release](https://github.com/Vanord/traffic-simulator/releases/latest):
+
+- **Windows:** `City-traffic-lab-Windows-Setup.exe`. Windows may say that the publisher is unknown, because the app is not signed. Choose **More info**, then **Run anyway**.
+- **Linux and Steam Deck:** `City-traffic-lab-Linux.AppImage`. Allow it to run as a program in its properties, then open it.
+
+[desktop/README.md](desktop/README.md) explains how to build it yourself.
 
 ## How far to trust it
 

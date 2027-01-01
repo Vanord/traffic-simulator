@@ -1,0 +1,57 @@
+// Starts the packed app and uses it as a person would. Build it first, then: npm test
+// "npm test -- --map" also imports a small map, which needs the internet. Pictures go to dist/test/.
+const {_electron} = require('playwright-core'), fs = require('fs'), os = require('os'), path = require('path');
+const exe = path.join(__dirname, 'dist', process.platform === 'win32' ? 'win-unpacked/City traffic lab.exe' : 'linux-unpacked/city-traffic-lab');
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-')), shots = path.join(__dirname, 'dist/test'), withMap = process.argv.includes('--map');
+fs.mkdirSync(shots, {recursive: true});
+let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) bad++; };
+const args = ['--user-data-dir=' + home, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.HTTPS_PROXY ? ['--proxy-server=' + process.env.HTTPS_PROXY] : [])];
+async function start() {
+  const app = await _electron.launch({executablePath: exe, args}), page = await app.firstWindow(); page.setDefaultTimeout(20000);
+  page.on('pageerror', e => check(false, 'error in the page: ' + e.message));
+  await page.waitForFunction(() => /[1-9]/.test(document.getElementById('stats')?.textContent ?? ''));
+  return {app, page};
+}
+
+(async () => {
+  let {app, page} = await start();
+  check(page.url() === 'app://lab/', 'the page has its own address');
+  check(await app.evaluate(({app}) => app.isPackaged), 'this is the packed app');
+  await page.screenshot({path: path.join(shots, 'start.png')});
+  const asked = await page.evaluate(() => Promise.all(['sim.js', 'data/paris.json', 'nothing.js', '%2e%2e%2fapp.asar', '..%5capp.asar'].map(f => fetch(f).then(r => r.status))));
+  check(asked.join() === '200,200,404,404,404', 'only the site’s own files are served: ' + asked);
+
+  // A change, found by trying every type of junction. That runs in workers.
+  await page.click('[data-do="go"][data-k="node"]');
+  await page.click('[data-do="try"]'); await page.click('[data-do="usetry"]', {timeout: 120000});
+  check(true, 'every type of junction was tried, and one is in the plan');
+
+  // Saving to a file. The app asks where; the test answers.
+  const file = path.join(home, 'saved.json');
+  await app.evaluate(({session}, f) => session.defaultSession.on('will-download', (_, d) => d.setSavePath(f)), file);
+  for (let i = 0; i < 4 && !await page.isVisible('[data-do="import"]'); i++) await page.click('[data-do="back"]');
+  await page.click('[data-do="import"]'); await page.click('[data-do="savemap"]');
+  for (let i = 0; i < 50 && !fs.existsSync(file); i++) await page.waitForTimeout(100);
+  check(fs.existsSync(file) && !!JSON.parse(fs.readFileSync(file, 'utf8')), 'the city is saved to a file');
+
+  if (withMap) {
+    await page.fill('#where', '51.5560, -1.7714'); await page.selectOption('#span', '600'); await page.click('[data-do="fetchmap"]');
+    await page.waitForFunction(() => document.getElementById('city').selectedOptions[0].value.length > 7 || !document.getElementById('toast').hidden, null, {timeout: 120000});
+    await page.waitForTimeout(3000); await page.screenshot({path: path.join(shots, 'map.png')});
+  }
+  const before = await page.evaluate(() => JSON.stringify([document.getElementById('city').value, localStorage.getItem('ctl-plan-london')]));
+  await app.close();
+
+  ({app, page} = await start());
+  const after = await page.evaluate(() => JSON.stringify([document.getElementById('city').value, localStorage.getItem('ctl-plan-london')]));
+  check(before === after && after.length > 30, 'the map and the plan are still there after a restart: ' + after.slice(0, 120));
+  // Links open in the person's browser, never inside the app. This comes last, because Playwright keeps waiting for a page that the app refused to open.
+  await app.evaluate(({shell}) => { globalThis.opened = []; shell.openExternal = async u => { globalThis.opened.push(u); }; });
+  await page.evaluate(() => { document.getElementById('coffee').click(); document.getElementById('source').click(); });
+  await page.evaluate(() => { const a = document.createElement('a'); a.href = 'file:///etc/hosts'; a.target = '_blank'; document.body.append(a); a.click(); a.remove(); });
+  await page.waitForTimeout(500);
+  const opened = await app.evaluate(() => globalThis.opened);
+  check(opened.length === 2 && opened.every(u => u.startsWith('https://')) && page.url() === 'app://lab/' && app.windows().length === 1, 'links open outside: ' + opened);
+  await app.close(); fs.rmSync(home, {recursive: true, force: true});
+  console.log(bad ? bad + ' failed' : 'all well'); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL', e.message); process.exit(1); });
