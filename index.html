@@ -34,6 +34,12 @@ header button[aria-pressed=true]{background:#fff;border-color:#fff;color:#00407c
 #stats{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:2px 18px;background:var(--bg);border-radius:6px;padding:8px 14px;pointer-events:none;font-size:14px;max-width:calc(100% - 24px)}
 #stats b{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;margin-right:3px}
 #zoom{position:absolute;right:12px;bottom:34px;display:grid;gap:6px}#zoom button{width:44px;font-size:22px;padding:0;background:var(--bg)}
+#menu{position:absolute;left:50%;bottom:34px;translate:-50% 0;max-width:min(760px,calc(100% - 136px));width:max-content;background:var(--bg);border-radius:12px;padding:8px 10px 6px;cursor:default;touch-action:auto}
+#menu p{margin:0 0 6px;text-align:center;font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#menu div{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 6px}
+#menu button{display:grid;justify-items:center;align-content:start;gap:3px;width:72px;min-height:66px;padding:0;border:0;background:none;font-size:13px;line-height:1.15;font-weight:400;color:var(--ink)}
+#menu i{font-style:normal;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--field);border:1px solid var(--line)}#menu svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#menu button:hover:enabled i{border-color:var(--pick)}#menu button[aria-pressed=true]{font-weight:800}#menu button[aria-pressed=true] i{background:var(--pick);color:var(--onpick);border-color:var(--pick)}#menu .ok i{background:#1e8a42;border-color:#1e8a42;color:#fff}#menu .sign i{background:none;border:0}#menu .sign svg{width:42px;height:42px;stroke:none}#menu .sign[aria-pressed=true] i{background:var(--pick)}
+.kinds{display:grid;gap:8px}.kinds button{text-align:left;padding:8px 12px}
 #credit{position:absolute;right:0;bottom:0;background:var(--bg);font-size:13px;padding:2px 8px}
 #toast{position:absolute;pointer-events:none;left:50%;top:76px;translate:-50% 0;background:#14181c;color:#fff;border-radius:6px;padding:10px 16px;max-width:min(440px,calc(100% - 32px));width:max-content}
 #load{position:absolute;inset:0;display:grid;place-content:center;font-size:20px;font-weight:800;background:light-dark(#efebe2,#20252b)}
@@ -66,7 +72,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 .sheet{padding:10px 2px 14px}.paint{position:relative;padding-top:10px;margin-bottom:6px}.paint .hours{background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat;border-top:1px solid var(--line)}.paint .hours i{background:var(--pick)}.paint.can{touch-action:none;cursor:crosshair;user-select:none}
 .paint em{position:absolute;right:0;top:10px;font-style:normal;font-size:12px;color:var(--soft);pointer-events:none;background:var(--bg);padding:0 2px;line-height:1.1;z-index:1}.paint em+em{margin-top:-4px}
 .set{display:flex;flex-wrap:wrap;gap:6px;align-items:end;margin-bottom:10px}.set label{flex:1;font-size:14px;color:var(--soft)}.set select{display:block;width:100%;padding:4px 4px;color:var(--ink);font-size:15px}
-@media(max-width:760px){body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}#panel{border:0;border-top:1px solid var(--line);padding:14px 16px 28px}h1{width:100%;font-size:20px}#stats{font-size:13px;gap:0 12px;padding:6px 10px}#stats b{font-size:16px}header{gap:6px;padding:8px 12px}#toast{top:56px}}
+@media(max-width:760px){body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}#panel{border:0;border-top:1px solid var(--line);padding:14px 16px 28px}h1{width:100%;font-size:20px}#stats{font-size:13px;gap:0 12px;padding:6px 10px}#stats b{font-size:16px}header{gap:6px;padding:8px 12px}#menu{max-width:calc(100% - 16px);padding:6px;bottom:30px}#menu div{flex-wrap:nowrap;justify-content:safe center;overflow-x:auto}#menu button{flex:none;width:56px;min-height:54px;font-size:12px}#menu i{width:36px;height:36px}#menu .sign svg{width:34px;height:34px}#menu p{font-size:13px;margin-bottom:3px}#zoom{top:52px;bottom:auto}#toast{top:56px}}
 </style></head><body>
 <header>
 <h1>City traffic lab</h1>
@@ -77,7 +83,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 <a id="source" href="https://github.com/Vanord/traffic-simulator">Source on GitHub</a>
 </header>
 <main id="stage" tabindex="0" aria-label="Street map with live traffic. Click a junction or a street to change it."><canvas id="ground"></canvas><canvas id="live"></canvas>
-<div id="stats"></div><div id="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button></div>
+<div id="stats"></div><div id="menu" role="toolbar" aria-label="What you can do here" hidden></div><div id="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button></div>
 <div id="credit">© <a href="https://www.openstreetmap.org/copyright" style="color:inherit">OpenStreetMap</a> contributors, Overture Maps</div>
 <div id="toast" role="status" hidden></div><div id="load">Loading the streets</div></main>
 <aside id="panel"></aside>

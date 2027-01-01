@@ -558,6 +558,9 @@ async function findFlow(level, step, per) {                      // per: vehicle
 function carryPlan(old, fresh, plan) {
   const at = old.at && fresh.at ? [(old.at[1] - fresh.at[1]) * 111320 * Math.cos(fresh.at[0] * Math.PI / 180), (fresh.at[0] - old.at[0]) * 110574] : [0, 0], mv = p => [p[0] + at[0], p[1] + at[1]];
   const spot = (l, n) => [l.nodes[n].x, l.nodes[n].y], mid = r => { const c = T.lengths(r.pts); return T.sample(r.pts, c, c[c.length - 1] / 2); };
+  // Drawn roads move over first, because the numbers of everything else depend on them.
+  const built = [], plain = fresh; for (const b of plan.built || []) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!T.check(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null))) built.push(q); }
+  old = T.extend(old, plan); fresh = T.extend(fresh, {built});
   const N = new Map(), R = new Map();
   // Number of the same junction or street on the fresh map. Junctions may have moved 12 m. A street may also be drawn the other way round.
   const node = n => { if (!N.has(n)) { const p = old.nodes[n] && mv(spot(old, n)); let b = -1, d = 12; if (p) fresh.nodes.forEach((q, i) => { const k = q.gate ? 1e9 : dist(p, [q.x, q.y]); if (k < d) { d = k; b = i; } }); N.set(n, b); } return N.get(n); };
@@ -590,13 +593,13 @@ function carryPlan(old, fresh, plan) {
     }
     items.push(ok ? ['roads', k[0], e] : null);
   }
-  const base = new T.Network(fresh, null), out = {nodes: {}, roads: {}}, put = (p, L) => { for (const [k, i, e] of L) p[k][i] = e; return p; }, found = items.filter(Boolean);
-  const all = put({nodes: {}, roads: {}}, found); let kept = found.length;
+  const base = new T.Network(plain, null), out = {nodes: {}, roads: {}, ...(built.length ? {built} : {})}, put = (p, L) => { for (const [k, i, e] of L) p[k][i] = e; return p; }, found = items.filter(Boolean);
+  const all = put({...out, nodes: {}, roads: {}}, found); let kept = found.length;
   if (!T.check(fresh, all, base)) Object.assign(out, all);       // usually everything still fits together
-  else { kept = 0; for (const x of found) { const p = put({nodes: {...out.nodes}, roads: {...out.roads}}, [x]); if (!T.check(fresh, p, base)) { Object.assign(out, p); kept++; } } }
+  else { kept = 0; for (const x of found) { const p = put({...out, nodes: {...out.nodes}, roads: {...out.roads}}, [x]); if (!T.check(fresh, p, base)) { Object.assign(out, p); kept++; } } }
   for (const k of ['days', 'kinds']) if (plan[k]) out[k] = JSON.parse(JSON.stringify(plan[k]));
   if (plan.areas) out.areas = plan.areas.map(a => ({...a, pts: a.pts.map(p => mv(p).map(Math.round))}));
-  return {plan: out, kept, all: items.length};
+  return {plan: out, kept: kept + built.length, all: items.length + (plan.built || []).length};
 }
 // Map files are kept packed, so that more zones can be joined to them later.
 const pack = async text => typeof CompressionStream === 'undefined' ? new Blob([text], {type: 'text/plain'}) : new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip')), {headers: {'content-type': 'application/gzip'}}).blob();

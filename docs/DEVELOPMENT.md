@@ -80,3 +80,19 @@ A traffic simulator that runs in the browser.
 - A day is quicker than a real one: an hour takes 5, 10 or 15 minutes of traffic. The peak is a bit lower than in `TIMES` (`VOLUME`), because rush hours that last for hours lock the streets of London. Real-length hours do so even then, and are not offered.
 - A test runs all 24 hours from 3:00, with 15 minutes for each hour, or 5 on a big map (`TESTED` in `app.js`). `measure` does this when `minutes` is 0 and returns `hours`. "Try every type" keeps to the hour on the clock.
 - Check: `node tests/days.js - data/london.json`.
+
+## Drawn roads
+
+- In a plan: `built: [{id, type, name, kmh, over, pts}]`. `type` is a key of `BUILD` in `sim.js`. A point is `[x, y]`, or `[x, y, 1]` when the bit that leads to it is a curve (`shape`). `over` puts the road on a bridge, so that it joins other streets only at its ends.
+- `extend(map, plan)` returns the map with these roads in it. Streets that they meet are cut in two. The numbers of the map's own junctions and streets stay the same and new ones come after them. `road.root` says which pieces are one street, `road.at` where a piece lies in it. `Network` calls `extend` itself, so it takes either map.
+- In `app.js`, `map` is the plain map and `level` is the one with the drawn roads. Numbers in `plan.nodes` and `plan.roads` count in `level`. Change `plan.built` only through `rebuilt()`, because `reseat()` then moves all other changes to the new numbers.
+- Trips never depend on drawn roads, or a test would compare different traffic. `Network.seat` decides where a trip really ends: on the right piece of a street that was cut, on a drawn road that is closer to the place, or in a car park.
+- A drawn road that ends loose ends at a car park. Half of the cars for places within 150 m (`PARK`) use it. That share is an estimate.
+- Tests add up the time lost by `road.root`, so a street that was cut counts as one.
+- `node tests/built.js data/london.json` draws, bends and removes random roads under live traffic. `carry.js` checks that they survive a new import.
+
+## The menu on the map, and signs
+
+- `menu()` in `app.js` fills `#menu`, the round buttons at the bottom of the map, on every `render()`. It offers only what is possible with what is chosen now. The buttons use the same `data-do` actions as the panel (`press`), and `sub` is the part that is open.
+- `View.posts` decides where signs stand: speed limits where they change, no entry, no lorries, give way and stop. `View.drawSigns` leaves out signs that would overlap. The pictures are in `SIGN` in `app.js`.
+- `brush` is the sign that the next click on a street puts up. Signs are ordinary changes to the plan (`kmh`, `noLorry`, `signs`).

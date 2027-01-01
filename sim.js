@@ -175,6 +175,164 @@ function pick(weights, r) {              // index drawn in proportion to its wei
   return weights.length - 1;
 }
 
+// ---- roads that people draw themselves ----
+// What one can build. lanes: [the way it is drawn, back]. kmh: the speed limit to start with. split: a strip between the two directions.
+const BUILD = {
+  one: {label: 'One-way street', lanes: [1, 0], kmh: 30, cls: 'residential'},
+  two: {label: 'Two-way street', lanes: [1, 1], kmh: 30, cls: 'residential'},
+  dual1: {label: 'Dual carriageway, one way', lanes: [2, 0], kmh: 50, cls: 'secondary'},
+  dual2: {label: 'Dual carriageway, both ways', lanes: [2, 2], kmh: 50, cls: 'secondary', split: true},
+  highway: {label: 'Highway', lanes: [3, 3], kmh: 100, cls: 'motorway', split: true}};
+// JOIN: a drawn road that passes a junction this close joins it. PARK: how far people walk from a car park to where they are going.
+const JOIN = 12, PARK = 150;
+// The line of a drawn road. A point is [x, y] or [x, y, 1]; the 1 makes the bit that leads to it a curve. Curves run on smoothly from the
+// bits next to them, two straight bits meet in a corner.
+function shape(P) {
+  const n = P.length, o = [P[0].slice(0, 2)], way = P.map((p, i) => {
+    const a = i && unit(P[i - 1], p), b = i < n - 1 && unit(p, P[i + 1]);
+    if (!a || !b) return a || b;
+    if (!p[2] !== !P[i + 1][2]) return p[2] ? b : a;            // a curve that meets a straight bit takes over its direction
+    const m = unit([0, 0], [a[0] + b[0], a[1] + b[1]]); return m[0] || m[1] ? m : a;
+  });
+  for (let i = 1; i < n; i++) {
+    const a = P[i - 1], b = P[i], h = dist(a, b) * .38, k = Math.max(4, Math.min(24, Math.ceil(dist(a, b) / 6)));
+    if (!b[2] || n < 3) { o.push(b.slice(0, 2)); continue; }
+    const u = way[i - 1], v = way[i], p1 = [a[0] + u[0] * h, a[1] + u[1] * h], p2 = [b[0] - v[0] * h, b[1] - v[1] * h];
+    for (let j = 1; j <= k; j++) { const t = j / k, q = 1 - t; o.push([0, 1].map(x => q * q * q * a[x] + 3 * q * q * t * p1[x] + 3 * q * t * t * p2[x] + t * t * t * b[x])); }
+  }
+  return o;
+}
+// Where p is closest to a line: {d: how far away, s: metres along the line}.
+function project(p, line) {
+  let d = Infinity, s = 0, run = 0;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], x = line[i][0] - a[0], y = line[i][1] - a[1], L = Math.hypot(x, y), t = L ? clamp(((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (L * L), 0, 1) : 0, k = Math.hypot(p[0] - a[0] - x * t, p[1] - a[1] - y * t);
+    if (k < d) { d = k; s = run + L * t; } run += L;
+  }
+  return {d, s};
+}
+const near = (n, p) => Math.hypot(n.x - p[0], n.y - p[1]);
+const extended = new WeakMap();                                  // the latest results of extend(), by map
+// The map with the drawn roads of a plan in it. plan.built = [{id, type, pts, over, name}]; over: it crosses other streets on a bridge.
+// Numbers of the map's own junctions and streets stay as they are; new ones come after them. Where a drawn road meets a street, that
+// street is cut in two: the first half keeps the number. road.root tells which pieces belong together ('b' and the id for a drawn road),
+// road.at how many metres of the whole street lie before and after the piece. wrong: why it can't be built.
+function extend(map, plan) {
+  map = map.map || map; const built = plan?.built; if (!built?.length) return map;
+  const memo = extended.get(map) || new Map(), key = JSON.stringify(built); extended.set(map, memo);
+  if (memo.has(key)) return memo.get(key);
+  const lv = {...map, map, nodes: map.nodes.slice(), roads: map.roads.slice(), wrong: null, parks: []}, chains = new Map();
+  for (const b of built) { const why = addRoad(lv, b, chains); if (why) { lv.wrong = why; break; } }
+  if (chains.size) lv.bus_lines = (map.bus_lines || []).map(line => {  // buses drive on over all pieces of a street that was cut
+    const legs = [], first = [], size = i => lengths(lv.roads[i].pts).pop(), list = ([i, d]) => { const c = chains.get(i) || [i]; return d ? c.slice().reverse() : c; };
+    for (const leg of line.legs) { first.push(legs.length); for (const i of list(leg)) legs.push([i, leg[1]]); }
+    return {...line, legs, stops: line.stops.map(([k, m]) => { const c = list(line.legs[k]); let j = 0; while (j < c.length - 1 && m > size(c[j])) m -= size(c[j++]); return [first[k] + j, m]; })};
+  });
+  if (memo.size > 12) memo.delete(memo.keys().next().value);
+  memo.set(key, lv); return lv;
+}
+// Adds one drawn road to lv. Returns why that is not possible, or null.
+function addRoad(lv, b, chains) {
+  const B = BUILD[b.type], pts = shape(b.pts), c = lengths(pts), L = c[c.length - 1], name = b.name || 'New road', root = 'b' + b.id;
+  if (L < 20) return 'A new road has to be at least 20 m long.';
+  const meets = [], reach = n => n.ring ? n.ring.r + 14 : JOIN, open = lv.nodes.map((n, i) => i).filter(i => !lv.nodes[i].gate), rootOf = i => lv.roads[i].root ?? i;
+  const join = p => { let best = -1, d = Infinity; for (const i of open) { const k = near(lv.nodes[i], p); if (k < reach(lv.nodes[i]) && k < d) { d = k; best = i; } } return best; };
+  const meet = (s, p, i, end) => { const n = join(p); meets.push(n >= 0 ? {s, node: n, end} : {s, road: i, on: project(p, lv.roads[i].pts).s, end}); };
+  // both ends: at a junction, on a street, or loose
+  for (const end of [0, 1]) {
+    const p = end ? pts[pts.length - 1] : pts[0], s = end ? L : 0; let best = -1, d = 5;
+    if (join(p) >= 0) { meets.push({s, node: join(p), end: true}); continue; }
+    lv.roads.forEach((r, i) => { const k = r.level ? 99 : project(p, r.pts).d; if (k < d) { d = k; best = i; } });
+    if (best >= 0) meet(s, p, best, true);
+  }
+  // every street it crosses on the way becomes a junction, unless it is a bridge
+  const X = pts.map(p => p[0]), Y = pts.map(p => p[1]), box = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)];
+  for (let i = 3; i < pts.length; i++) for (let j = 1; j < i - 1; j++) if (crossing(pts[i - 1], pts[i], pts[j - 1], pts[j])) return 'A new road can’t cross itself.';
+  if (!b.over) lv.roads.forEach((r, i) => {
+    if (r.level) return;
+    for (let k = 1; k < r.pts.length; k++) {
+      const u = r.pts[k - 1], v = r.pts[k]; if (Math.max(u[0], v[0]) < box[0] || Math.min(u[0], v[0]) > box[2] || Math.max(u[1], v[1]) < box[1] || Math.min(u[1], v[1]) > box[3]) continue;
+      for (let j = 1; j < pts.length; j++) { const t = crossing(pts[j - 1], pts[j], u, v); if (t) meet(c[j - 1] + t[0] * (c[j] - c[j - 1]), sample(pts, c, c[j - 1] + t[0] * (c[j] - c[j - 1])), i, false); }
+    }
+  });
+  meets.sort((x, y) => x.s - y.s || !!y.end - !!x.end);
+  const stops = [];                                              // the same junction found twice counts once, and the ends win
+  for (const m of meets) {
+    const was = stops[stops.length - 1], same = was && (m.node !== undefined ? m.node === was.node : m.road === was.road && Math.abs(m.on - was.on) < JOIN);
+    if (same && m.s - was.s < 60) { if (m.end && !was.end) stops[stops.length - 1] = m; continue; }
+    if (was && m.s - was.s < 7) return 'Two streets are too close together where the new road meets them. Move it a little.';
+    stops.push(m);
+  }
+  if (!stops.length) return 'A new road has to join a street. Start or end it on one.';
+  const loose = [stops[0].s > 1, stops[stops.length - 1].s < L - 1];
+  if (loose.some(Boolean) && !B.lanes[1]) return 'A one-way road has to join a street at both ends, or nobody could get in or out.';
+  if (loose[0] && stops[0].s < 12 || loose[1] && L - stops[stops.length - 1].s < 12) return 'The end of the new road is too close to a street. End it on that street, or further away.';
+  if (new Set(stops.filter(m => m.node !== undefined).map(m => m.node)).size < stops.filter(m => m.node !== undefined).length) return 'A new road can’t come back to a junction it has already joined.';
+  for (let s = 32; s < L - 32; s += 6) if (!b.over && stops.every(m => Math.abs(m.s - s) > 30)) {
+    const p = sample(pts, c, s), r = lv.roads.find(r => !r.level && project(p, r.pts).d < 4); if (r) return `The new road lies on top of ${r.name || 'another street'}. Draw it beside that street, or change the street itself.`;
+  }
+  for (const m of stops) if (m.node === undefined) { const i = m.road; m.root = rootOf(i); m.on += lv.roads[i].at?.[0] || 0; }
+  for (const m of stops) if (m.node === undefined) {
+    const mine = lv.roads.map((r, i) => i).filter(i => rootOf(i) === m.root), i = mine.find(i => { const a = lv.roads[i].at?.[0] || 0; return m.on >= a && m.on <= a + lengths(lv.roads[i].pts).pop(); });
+    if (i === undefined) return 'The new road can’t join that street here.';
+    const r = lv.roads[i], full = lengths(r.pts).pop(), at = r.at || [0, 0], room = n => lv.nodes[n].gate ? 24 : 7, lo = room(r.a), hi = full - room(r.b);
+    if (hi < lo) return `${r.name || 'That street'} is too short for another junction.`;
+    const s = clamp(m.on - at[0], lo, hi), p = sample(r.pts, lengths(r.pts), s), j = lv.roads.length;
+    m.node = lv.nodes.length; lv.nodes.push({x: p[0], y: p[1], gate: false, signal: false});
+    lv.roads[i] = {...r, root: m.root, b: m.node, pts: cut(r.pts, 0, s), at: [at[0], at[1] + full - s]};
+    lv.roads.push({...r, root: m.root, a: m.node, pts: cut(r.pts, s, full), at: [at[0] + s, at[1]]});
+    if (typeof m.root === 'number') { const ch = chains.get(m.root) || [m.root]; ch.splice(ch.indexOf(i) + 1, 0, j); chains.set(m.root, ch); }
+  }
+  for (const e of [0, 1]) if (loose[e]) { const p = e ? pts[pts.length - 1] : pts[0], m = {s: e ? L : 0, node: lv.nodes.length}; lv.nodes.push({x: p[0], y: p[1], gate: false, signal: false, park: true}); lv.parks.push(m.node); e ? stops.push(m) : stops.unshift(m); }
+  for (let k = 1; k < stops.length; k++) {
+    const u = stops[k - 1], v = stops[k], P = lv.nodes[u.node], Q = lv.nodes[v.node], a = [P.x, P.y], z = [Q.x, Q.y];
+    let mid = cut(pts, u.s, v.s), skip = p => dist(mid[0], a) > .5 && dist(p, a) < JOIN || dist(mid[mid.length - 1], z) > .5 && dist(p, z) < JOIN;
+    lv.roads.push({a: u.node, b: v.node, pts: [a, ...mid.slice(1, -1).filter(p => !skip(p)), z], cls: B.cls, name, lanes: B.lanes.slice(), kmh: b.kmh || B.kmh, level: b.over ? 1 : 0, root, at: [u.s, L - v.s], built: b.id, split: B.split});
+  }
+  // a street that leaves a junction right beside another one can't be told apart from it
+  for (const m of stops) {
+    const arms = lv.roads.filter(r => r.a === m.node || r.b === m.node).map(r => { const q = r.a === m.node ? r.pts : r.pts.slice().reverse(), k = lengths(q); return {r, d: unit(q[0], sample(q, k, Math.min(22, k[k.length - 1])))}; });
+    for (const x of arms) if (x.r.root === root) for (const y of arms) if (y !== x && Math.abs(angleTo(x.d, y.d)) < .3) return `The new road meets ${y.r.name || 'another street'} at too sharp an angle. Let it arrive more from the side.`;
+  }
+  return null;
+}
+// Where the stretches a-b and c-d cross, as shares of both, or null.
+function crossing(a, b, c, d) {
+  const x = b[0] - a[0], y = b[1] - a[1], u = d[0] - c[0], v = d[1] - c[1], k = x * v - y * u; if (Math.abs(k) < 1e-9) return null;
+  const s = ((c[0] - a[0]) * v - (c[1] - a[1]) * u) / k, t = ((c[0] - a[0]) * y - (c[1] - a[1]) * x) / k;
+  return s >= 0 && s <= 1 && t >= 0 && t <= 1 ? [s, t] : null;
+}
+// Moves the changes of a plan from one set of drawn roads (old) to another (fresh), because streets are cut in other places and numbers
+// shift. Changes at the end of a street stay at the junction they were made for. Both are results of extend() on the same map.
+function reseat(old, fresh, plan) {
+  const own = (old.map || old).nodes.length, rootOf = (lv, i) => lv.roads[i].root ?? i, pieces = lv => { const m = new Map(); lv.roads.forEach((r, i) => { const k = r.root ?? i; if (!m.has(k)) m.set(k, []); m.get(k).push(i); }); return m; };
+  const P = pieces(fresh), O = pieces(old), seen = new Map(), full = (lv, i) => lengths(lv.roads[i].pts).pop(), from = (lv, i) => lv.roads[i].at?.[0] || 0;
+  const node = n => { n = +n; if (n < own) return n; if (!seen.has(n)) { let b = -1, d = JOIN; const q = old.nodes[n]; if (q) for (let i = own; i < fresh.nodes.length; i++) { const k = near(q, [fresh.nodes[i].x, fresh.nodes[i].y]); if (k < d) { d = k; b = i; } } seen.set(n, b); } return seen.get(n); };
+  // the piece of the same street that touches junction n with the same end
+  const touch = (i, n, end) => { const m = node(n); return m < 0 || !old.roads[i] ? undefined : (P.get(rootOf(old, i)) || []).find(j => fresh.roads[j][end] === m); };
+  const arm = (i, n) => old.roads[i] && touch(i, n, old.roads[i].a === +n ? 'a' : 'b');
+  const ref = t => {
+    let m = t.match(/^r(\d+)([<>]):(\d)$/); if (m) { const r = old.roads[m[1]], end = m[2] === '>' ? 'a' : 'b', j = r && touch(+m[1], r[end], end); return j === undefined ? null : `r${j}${m[2]}:${m[3]}`; }
+    m = t.match(/^o(\d+):(\d+)>:(\d)$/); const n = m ? node(m[1]) : -1, j = m ? arm(+m[2], +m[1]) : undefined; return n < 0 || j === undefined ? null : `o${n}:${j}>:${m[3]}`;
+  };
+  const refs = o => Object.fromEntries(Object.entries(o).map(([l, list]) => [l, list.map(ref).filter(Boolean)]).filter(x => x[1].length)), out = {...plan, nodes: {}, roads: {}};
+  for (const n in plan.nodes) {
+    const e = {...plan.nodes[n]}, k = node(n); if (k < 0) continue;
+    for (const f of ['signs', 'joins']) if (e[f]) { const q = {}; for (const a in e[f]) { const j = arm(+a, +n); if (j !== undefined) q[j] = f === 'joins' ? refs(e[f][a]) : e[f][a]; } e[f] = q; }
+    out.nodes[k] = e;
+  }
+  const entry = j => out.roads[j] || (out.roads[j] = {});
+  for (const root of new Set(Object.keys(plan.roads).filter(i => old.roads[i]).map(i => rootOf(old, +i)))) for (const j of P.get(root) || []) {
+    const s = from(fresh, j) + full(fresh, j) / 2, list = O.get(root), i = list.find(i => s >= from(old, i) && s <= from(old, i) + full(old, i)) ?? list[list.length - 1], e = plan.roads[i];
+    if (e) for (const f of ['lanes', 'kmh', 'bus', 'noLorry']) if (e[f] !== undefined) entry(j)[f] = Array.isArray(e[f]) ? e[f].slice() : e[f];
+  }
+  for (const i in plan.roads) if (old.roads[i]) for (const f of ['arrows', 'joins', 'extra', 'first']) for (const d in plan.roads[i][f] || {}) {
+    const end = +d ? 'a' : 'b', j = touch(+i, old.roads[i][end], end), v = plan.roads[i][f][d]; if (j === undefined) continue;
+    entry(j)[f] = {...entry(j)[f], [d]: f === 'joins' ? refs(v) : v};
+  }
+  return out;
+}
+
 // ---- the street network, built from the map plus a plan of changes ----
 // What is what:
 //   road   a street between two junctions, both directions together. road.id is its number in the map, or -1 on a roundabout.
@@ -190,21 +348,23 @@ function pick(weights, r) {              // index drawn in proportion to its wei
 //                      extra: {dir: {kerb: m, mid: m}},        one more lane on that side for the last m metres before the junction, or one fewer when m is negative
 //                      joins: {dir: {lane: ['<link key>:<lane>', ...]}},   lanes without joins choose for themselves
 //                      first: {dir: [lane, ...]}}}}            lanes into a roundabout that leave it at the first exit only
+// plan.built holds the roads people drew, see extend(). Numbers of nodes and roads count in the map that extend() makes.
 // control: 'priority', 'lights', 'mini' (a painted circle that everybody drives round) or 'ring'.
 // Arrow masks: 1 left, 2 straight, 4 right.
 class Network {
   // The order matters: streets are cut for extra lanes first, then roundabouts replace junctions, then lengths are measured, and only
   // then do links, lane choices, signals and bus lines follow.
   constructor(level, plan) {
-    this.level = level; this.plan = plan = plan || {nodes: {}, roads: {}};
+    this.level = level = extend(level, plan); this.plan = plan = plan || {nodes: {}, roads: {}};
     this.side = level.drive_side === 'left' ? -1 : 1;
-    this.error = null;
-    this.nodes = level.nodes.map((n, i) => ({id: i, x: n.x, y: n.y, gate: n.gate, in: [], out: [], origin: i,
+    this.error = level.wrong || null;
+    this.nodes = level.nodes.map((n, i) => ({id: i, x: n.x, y: n.y, gate: n.gate, in: [], out: [], origin: i, park: n.park,
       signal: n.signal, ...pickEdit(plan.nodes[i], n.ring, n.mini)}));
     this.roads = level.roads.map((r, i) => {
       const e = plan.roads[i] || {};
       return {id: i, key: 'r' + i, a: r.a, b: r.b, pts: r.pts, name: r.name, cls: r.cls, level: r.level, lanes: e.lanes || r.lanes,
-        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], noLorry: !!e.noLorry, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, extra: e.extra, trim: [0, 0]};
+        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], noLorry: !!e.noLorry, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, extra: e.extra, trim: [0, 0],
+        root: r.root ?? i, at: r.at || [0, 0], built: r.built, split: r.split};
     }).filter(r => r.lanes[0] + r.lanes[1] > 0);
     this._widen();
     this.rings = {};
@@ -219,6 +379,9 @@ class Network {
     this.pieces = new Map();
     for (const l of this.links) if (l.road.id >= 0) { const k = 'r' + l.road.id + (l.dir ? '<' : '>'); if (!this.pieces.has(k)) this.pieces.set(k, []); this.pieces.get(k).push(l); }
     for (const p of this.pieces.values()) p.sort((a, b) => a.s0 - b.s0);
+    this.chains = new Map();                                     // the same for whole streets, also over the junctions of drawn roads
+    for (const l of this.links) if (l.road.id >= 0) { const k = l.road.root + '<>'[1 - l.dir]; if (!this.chains.has(k)) this.chains.set(k, []); this.chains.get(k).push(l); }
+    for (const p of this.chains.values()) p.sort((a, b) => a.abs - b.abs);
     this._connect();
     this._lanes();
     this._signals();
@@ -255,7 +418,9 @@ class Network {
     }
     this.roads = out;
   }
-  // The pieces of a street in one direction, in driving order. Most streets have just one.
+  // The pieces of a street in one direction, in driving order. Most streets have just one. along: between two junctions, by road number.
+  // chain: the whole street of the map or the whole drawn road, by root.
+  chain(root, d) { return this.chains.get(root + (d ? '<' : '>')) || []; }
   along(id, d) { return this.pieces.get('r' + id + (d ? '<' : '>')) || []; }
   // Replaces junction n by a circle: every street is cut where it meets the circle and gets a node there, and one-way pieces of road join
   // those nodes. When it can't be done, this.error says why and the junction stays an ordinary one.
@@ -345,7 +510,7 @@ class Network {
   // Makes the link for one direction of a road. d: 0 along its points, 1 against them.
   _link(r, d) {
     const n = r.lanes[d], other = r.lanes[1 - d], mid = d ? r.mid.slice().reverse() : r.mid;
-    const l = {id: this.links.length, key: r.keys ? r.keys[d] : r.key + (d ? '<' : '>'), road: r, ext: r.ext ? r.ext[d] : {kerb: 0, mid: 0}, s0: (r.span ? r.span[d] : 0) + r.trim[d], dir: d, from: d ? r.b : r.a, to: d ? r.a : r.b, n,
+    const l = {id: this.links.length, key: r.keys ? r.keys[d] : r.key + (d ? '<' : '>'), road: r, ext: r.ext ? r.ext[d] : {kerb: 0, mid: 0}, s0: (r.span ? r.span[d] : 0) + r.trim[d], abs: (r.at?.[d] || 0) + (r.span ? r.span[d] : 0) + r.trim[d], dir: d, from: d ? r.b : r.a, to: d ? r.a : r.b, n,
       speed: clamp(r.kmh, 10, 120) / 3.6, rank: r.ring !== undefined ? 10 : RANKS[r.cls] ?? 1, level: r.level, lanes: [], out: [], into: [],
       length: lengths(mid).pop(), bus: r.bus[d] && n > 1, noLorry: r.noLorry, phase: -1, loss: 0, flow: 1, count: 0, sumLoss: 0, sumRun: 0};
     for (let i = 0; i < n; i++) {                                // lane 0 is next to the kerb
@@ -394,7 +559,7 @@ class Network {
     into();
   }
   trapped() {                                                    // links that nothing could ever leave
-    const free = new Set(this.links.filter(l => this.nodes[l.to].gate)), todo = [...free];
+    const free = new Set(this.links.filter(l => this.nodes[l.to].gate || this.nodes[l.to].park)), todo = [...free];
     while (todo.length) for (const i of todo.pop().into) if (!free.has(i)) { free.add(i); todo.push(i); }
     return this.links.filter(l => !free.has(l));
   }
@@ -568,6 +733,17 @@ class Network {
     const r = this.level.roads[id];                              // closed: park round the corner
     return this.links.filter(l => [l.from, l.to].some(n => { const o = this.nodes[n].origin; return o === r.a || o === r.b; }));
   }
+  // Where a trip really starts or ends on this layout: {dest, spot}. The trips themselves don't know the drawn roads, so that they stay the
+  // same for every plan. A street that was cut needs the right piece. A place that is closer to a drawn road is reached from there. And when
+  // a drawn road ends at a car park, half of the cars for places within PARK metres go there. luck: a number from 0 to 1 that belongs to the trip; 2 keeps it on its own street.
+  seat(dest, spot, car, luck) {
+    const lv = this.level; if (!lv.map || !spot || dest[0] !== 'r') return {dest, spot};
+    const root = +dest.slice(1), p = [spot.x, spot.y], open = i => this.along(i, 0).length + this.along(i, 1).length > 0;
+    if (car && luck < .5) { let best = null, d = PARK; for (const n of lv.parks) { const k = near(lv.nodes[n], p), i = lv.roads.findIndex(r => r.a === n || r.b === n); if (k < d && open(i)) { d = k; best = {dest: 'r' + i, spot: {x: lv.nodes[n].x, y: lv.nodes[n].y, at: true, park: true}}; } } if (best) return best; }
+    let i = root, d = Infinity; const own = lv.map.roads.length, score = (r, k) => project(p, r.pts).d + k;
+    lv.roads.forEach((r, k) => { if (k !== root && k < own || !open(k)) return; const mine = (r.root ?? k) === root; if (!mine && (luck > 1 || r.built === undefined || r.level || r.cls === 'motorway' || !spot.at)) return; const v = score(r, mine ? 0 : 5); if (v < d) { d = v; i = k; } });
+    return {dest: 'r' + i, spot};
+  }
   // The best way to dest from every lane of the whole map at once: a Dijkstra search backwards from the destination. cost is in seconds and
   // counts today's queues, so drivers avoid jams. The result is shared by everybody going there and renewed when it is older than keep seconds.
   route(dest, now, lorry) {
@@ -653,17 +829,17 @@ class Network {
 function ringFits(level, id, ring) {
   const roads = level.roads.map(r => r.a === id || r.b === id ? r : null), nodes = level.nodes.map((n, i) => ({...n, ring: i === id ? ring : undefined}));
   const keep = roads.filter(Boolean), used = new Map(); keep.forEach(r => { for (const n of [r.a, r.b]) if (!used.has(n)) used.set(n, used.size); });
-  return !new Network({...level, bus_lines: [], nodes: [...used.keys()].map(n => ({...nodes[n], gate: n !== id})), roads: keep.map(r => ({...r, a: used.get(r.a), b: used.get(r.b)}))}, null).badRings.length;
+  return !new Network({...level, map: undefined, bus_lines: [], nodes: [...used.keys()].map(n => ({...nodes[n], gate: n !== id})), roads: keep.map(r => ({...r, a: used.get(r.a), b: used.get(r.b)}))}, null).badRings.length;
 }
 // The control of a junction: what the plan says, or else what is there today.
 const pickEdit = (e, ring, mini) => ({control: ring ? 'ring' : mini ? 'mini' : undefined, ring, signs: {}, ...(e ? {greens: e.greens, split: e.split, signs: e.signs || {}, joins: e.joins, ...(e.control ? {control: e.control, ring: e.ring || ring} : {})} : {})});   // ring: a roundabout that is there today
 
-// Every edit goes through here before it is used. base is the network without a plan: what could be reached today must stay reachable.
+// Every edit goes through here before it is used. level may be the map itself or the one with drawn roads in it. base is the network without a plan: what could be reached today must stay reachable.
 // Can everybody still get everywhere? Returns a reason why not, or null.
 function check(level, plan, base) {
   const net = new Network(level, plan);
   if (net.error) return net.error;
-  if (net.links.some(l => !net.nodes[l.to].gate && !l.out.length)) return 'Traffic on one of these roads would have nowhere to go.';
+  if (net.links.some(l => !net.nodes[l.to].gate && !net.nodes[l.to].park && !l.out.length)) return 'Traffic on one of these roads would have nowhere to go.';
   if (net.trapped().length) return 'Some traffic would get in and never get out again.';
   const now = net.gatePairs(), roads = base.level.roads;
   for (const p of base.pairs || (base.pairs = base.gatePairs())) if (!now.has(p)) {
@@ -901,32 +1077,40 @@ class Sim {
     }
     for (const l of net.links) for (let i = 0; i < l.n; i++) if (l.lanes[i].cars.length) this._move(l, i);
   }
+  // Where a trip comes in from outside. A street that was cut by a drawn road begins with another piece than the trip thinks.
+  _inlet(t) { const l = this.net.byKey.get(t.entry); return l && l.from === t.gate ? l : this.net.nodes[t.gate].out[0]; }
+  // Where a trip sets out. Start and end on the same drawn road would be no trip at all, so then it ends where the map says.
+  _start(t, c) {
+    const a = this.net.seat('r' + t.street, t.from, t.type < 3, c.luck * 7 % 1);
+    if (a.dest === c.dest && t.dest !== 'r' + t.street) { const b = this.net.seat(t.dest, t.to, false, 2); c.dest = b.dest; c.spot = b.spot; c.luck = 2; }
+    return a;
+  }
   // A new vehicle for trip t.
   _car(t, more) {
-    const k = TYPES[t.type];
-    return {id: this.nextId++, type: t.type, length: k.length, width: k.width, accel: k.accel, bend: k.bend, eager: t.eager, color: t.color, dest: t.dest, why: t.why, from: t.from || null, to: t.to || null, door: 0,
+    const k = TYPES[t.type], luck = t.eager * 1e4 % 1, to = t.dest ? this.net.seat(t.dest, t.to, t.type < 3, luck) : {dest: undefined, spot: null};
+    return {goal: t.dest, luck, spot: to.spot || null, id: this.nextId++, type: t.type, length: k.length, width: k.width, accel: k.accel, bend: k.bend, eager: t.eager, color: t.color, dest: to.dest, why: t.why, from: t.from || null, to: t.to || null, door: 0,
       link: null, lane: 0, pos: 0, v: 0, next: undefined, nextLane: 0, turn: null, granted: null, behind: null, prev: null, prevLane: 0,
       line: null, leg: 0, stop: 0, dwell: 0, wait: 0, entered: this.now, halted: false, frozen: 0, born: this.now, ...more};
   }
   // Puts a trip in the queue to enter the map. It is dropped when no way leads to its destination.
   _spawn(t) {
-    const net = this.net, c = this._car(t);
-    let l = t.entry ? net.byKey.get(t.entry) || net.nodes[t.gate].out[0] : null;
+    const net = this.net, c = this._car(t), start = t.entry ? null : this._start(t, c), street = start && +start.dest.slice(1);
+    let l = t.entry ? this._inlet(t) : null;
     if (!l) {
-      l = net.byKey.get('r' + t.street + '<>'[1 - t.dir]) || net.byKey.get('r' + t.street + '<>'[t.dir]) || net.ends('r' + t.street)[0];
+      l = net.byKey.get('r' + street + '<>'[1 - t.dir]) || net.byKey.get('r' + street + '<>'[t.dir]) || net.ends('r' + street)[0];
       if (!l) return;
     }
     let next = this._hop(c, l);
     if (next === undefined && l.road.id >= 0) { const o = net.byKey.get('r' + l.road.id + (l.dir ? '>' : '<')); if (o && !t.entry && this._hop(c, o) !== undefined) { l = o; next = 1; } }
     if (next === undefined) return;
     if (next === null && c.dest[0] === 'r') return;
-    this._queue(c, l, t.entry ? 0 : t.from && t.from.at ? this._along(l, t.from, .15, .6) : l.length * .4);
+    this._queue(c, l, t.entry ? 0 : start.spot && start.spot.at ? this._along(l, start.spot, .15, .6) : l.length * .4);
   }
   // Fill the streets with everybody who set out in the last while and would still be on the way.
   prefill(minutes) {
     const net = this.net, r = random(4711), slow = 1.7, seconds = minutes * 60, held = this.demand.hold; this.demand.hold = true;
     for (let s = 0; s < seconds; s++) for (const t of this.demand.trips(1)) {
-      const c = this._car(t); let left = seconds - s, l = t.entry ? net.byKey.get(t.entry) : net.byKey.get('r' + t.street + '<>'[1 - t.dir]) || net.byKey.get('r' + t.street + '<>'[t.dir]), k = 0;
+      const c = this._car(t); let left = seconds - s, street = t.entry ? 0 : this._start(t, c).dest.slice(1), l = t.entry ? this._inlet(t) : net.byKey.get('r' + street + '<>'[1 - t.dir]) || net.byKey.get('r' + street + '<>'[t.dir]), k = 0;
       if (!l) continue;
       const way = this._way(c); let lane = net.bestLane(way, l), quit = false;
       while (l && lane >= 0 && left > l.free * slow + 6 && k++ < 2000) { left -= l.free * slow + 6; const n = l.road.ring !== undefined && quit && net.leave(way, l, lane) || way.next[l.base + lane]; if (!n) { l = null; break; } if (l.road.ring === undefined) quit = !!l.first?.[lane]; const to = l.joins.get(n)?.[lane] || []; let best = -1; for (const j of to) if (!(quit && n.quits && !n.quits[j]) && (best < 0 || way.cost[n.base + j] < way.cost[n.base + best])) best = j; l = n; lane = best; }
@@ -1031,7 +1215,7 @@ class Sim {
       if (q === 0 && c.next && !c.granted) c.v = Math.min(c.v, Math.max(0, L - c.pos - .2) / DT);   // never past a closed stop line
       if (c.frozen) { if (this.now > c.frozen) c.frozen = 0; else c.v = 0; }
       c.pos += c.v * DT; this.driven += c.v * DT;
-      if (!c.next && (c.pos >= L || c.dest && c.dest[0] === 'r' && !c.line && c.pos > (c.door || (c.door = c.to && c.to.at ? this._along(l, c.to, .25, .85) : l.length * .6)))) {
+      if (!c.next && (c.pos >= L || c.dest && c.dest[0] === 'r' && !c.line && c.pos > (c.door || (c.door = c.spot && c.spot.at ? this._along(l, c.spot, .25, .85) : l.length * .6)))) {
         if (c.pos < L) { const [x, y] = this._point(c, c.pos); this.arrived.push({x, y, why: c.why, to: c.to, t: this.now}); if (this.arrived.length > 60) this.arrived.shift(); }
         this._release(c); list.splice(q, 1); lane.used -= c.length + GAP; this.count--; this.done++; this.time += this.now - c.born; continue;
       }
@@ -1171,7 +1355,7 @@ class Sim {
     const a = r(), b = r(), d = r();
     if (a < rate) this.pending = {road: this.demand.streets[Math.floor(b * this.demand.streets.length)].id, long: 90 + 150 * d};
     if (!this.pending) return;
-    for (const l of this.net.links) if (l.road.id === this.pending.road) for (const k of l.lanes) for (const c of k.cars)
+    for (const l of this.net.links) if (l.road.root === this.pending.road) for (const k of l.lanes) for (const c of k.cars)
       if (!c.line && c.pos > c.length && !c.granted && c.v > 2) { c.frozen = this.now + this.pending.long; this.crashes.push({c}); this.pending = null; return; }
   }
   resetTotals() { this.done = this.made = this.lost = this.driven = this.time = this.vsec = 0; for (const l of this.net.links) l.sumLoss = l.sumRun = 0; }
@@ -1180,21 +1364,23 @@ class Sim {
     const old = this.net, kept = new Set(), cars = [];
     for (const l of old.links) for (const k of l.lanes) for (const c of k.cars) cars.push(c);
     // where a place on the old street is on the new one, now that it may be cut into other pieces
-    const same = l => l.road.id < 0 || !l.road.ext && !net.along(l.road.id, l.dir)[0]?.road.ext;
-    const moved = (l, pos) => { if (same(l)) return net.byKey.get(l.key); const all = net.along(l.road.id, l.dir); let k = all.length - 1; while (k > 0 && all[k].s0 > l.s0 + pos) k--; return all[k]; };
-    const end = l => { if (same(l)) return net.byKey.get(l.key); const was = old.along(l.road.id, l.dir), all = net.along(l.road.id, l.dir); return was[was.length - 1] === l ? all[all.length - 1] : net.byKey.get(l.key); };
+    const was = l => old.chain(l.road.root, l.dir), now = l => net.chain(l.road.root, l.dir), spot = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < .5;
+    const same = l => l.road.id < 0 || was(l).length === 1 && now(l).length === 1, twin = l => l.road.id < 0 ? net.byKey.get(l.key) : now(l)[0];
+    const moved = (l, pos) => { if (same(l)) return twin(l); const all = now(l); let k = all.length - 1; while (k > 0 && all[k].abs > l.abs + pos) k--; return all[k]; };
+    const end = l => { if (same(l)) return twin(l); const list = was(l), all = now(l); return all.find(x => spot(net.nodes[x.to], old.nodes[l.to])) || (list[list.length - 1] === l ? all[all.length - 1] : undefined); };
     const slide = (i, a, b) => same(a) ? i : clamp(i - a.ext.kerb + b.ext.kerb, 0, b.n - 1);
-    cars.sort((a, b) => b.link.s0 + b.pos - a.link.s0 - a.pos);
-    for (const l of old.links) { const t = net.byKey.get(l.key); if (t) { t.travel = l.travel; t.loss = l.loss; t.flow = l.flow; t.sumLoss = l.sumLoss; t.sumRun = l.sumRun; } }
-    for (const n of net.nodes) { const o = old.nodes[n.id]; if (o && !n.ringNode && o.phases.length === n.phases.length) { n.now = o.now; n.clock = o.clock; } }
+    cars.sort((a, b) => b.link.abs + b.pos - a.link.abs - a.pos);
+    for (const l of old.links) { const t = net.byKey.get(l.key); if (t && t.road.root === l.road.root) { t.travel = l.travel; t.loss = l.loss; t.flow = l.flow; t.sumLoss = l.sumLoss; t.sumRun = l.sumRun; } }
+    for (const n of net.nodes) { const o = old.nodes[n.id]; if (o && spot(n, o) && !n.ringNode && o.phases.length === n.phases.length) { n.now = o.now; n.clock = o.clock; } }
     for (const b of net.buses) { const o = old.buses.find(o => o.index === b.index); if (o) b.due = o.due; }
     this._read(net); this.count = 0;
     for (const c of cars) {
       const l = moved(c.link, Math.max(c.pos, 0)), p = c.prev && end(c.prev);
       c.granted = null; c.wait = 0; c.halted = false; c.door = 0;
-      if (l && !same(c.link)) { c.pos += c.link.s0 - l.s0; c.lane = slide(c.lane, c.link, l); }
+      if (l && !same(c.link)) { c.pos += c.link.abs - l.abs; c.lane = slide(c.lane, c.link, l); }
       if (p) c.prevLane = slide(c.prevLane, c.prev, p);
       if (!l || c.lane >= l.n) continue;
+      if (c.goal) { const to = net.seat(c.goal, c.to, c.type < 3, c.luck); c.dest = to.dest; c.spot = to.spot; }
       if (c.line) {
         c.line = net.buses.find(b => b.index === c.line.index) || null;
         c.leg = c.line ? c.line.links.indexOf(l) : 0;
@@ -1220,8 +1406,10 @@ class Sim {
       if (c.next === undefined) { const k = c.link.lanes[c.lane]; this._release(c); k.cars.splice(k.cars.indexOf(c), 1); k.used -= c.length + GAP; this.count--; }
     }
     this.waiting = this.waiting.filter(w => {
-      const l = net.byKey.get(w.link.key) || (old.nodes[w.link.from].gate ? net.nodes[w.link.from].out[0] : null);
+      const gate = old.nodes[w.link.from].gate, k = net.byKey.get(w.link.key), l = gate && !w.at ? k && k.from === w.link.from ? k : net.nodes[w.link.from].out[0] : moved(w.link, w.at);
       if (!l) return false;
+      if (w.at) w.at = Math.max(w.at + w.link.abs - l.abs, 1);
+      if (w.c.goal) { const to = net.seat(w.c.goal, w.c.to, w.c.type < 3, w.c.luck); w.c.dest = to.dest; w.c.spot = to.spot; }
       if (w.c.line) { w.c.line = net.buses.find(b => b.index === w.c.line.index); if (!w.c.line) return false; w.link = w.c.line.links[0]; return true; }
       w.link = l; return this._hop(w.c, l) !== undefined;
     });
@@ -1260,8 +1448,8 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
     if (i % 200 === 0 && onProgress) onProgress(i / total);
   }
   const roads = {}, nodes = {}, run = {};                        // run: metres driven, by street and by roundabout
-  for (const l of net.links) if (l.road.id >= 0) roads[l.road.id] = (roads[l.road.id] || 0) + l.sumLoss; else nodes[l.road.ring] = (nodes[l.road.ring] || 0) + l.sumLoss;
-  for (const l of net.links) { const k = l.road.id >= 0 ? l.road.id : 'o' + l.road.ring; run[k] = (run[k] || 0) + l.sumRun; }
+  for (const l of net.links) if (l.road.id >= 0) roads[l.road.root] = (roads[l.road.root] || 0) + l.sumLoss; else nodes[l.road.ring] = (nodes[l.road.ring] || 0) + l.sumLoss;
+  for (const l of net.links) { const k = l.road.id >= 0 ? l.road.root : 'o' + l.road.ring; run[k] = (run[k] || 0) + l.sumRun; }
   return {hours, run, lost: sim.lost / Math.max(sim.made, 1), made: sim.made, done: sim.done, stuck: sim.stuck, waiting: sim.waiting.length,
     trip: sim.time / Math.max(sim.done, 1), kmh: sim.driven / Math.max(sim.vsec, 1) * 3.6, roads, nodes};
 }
@@ -1270,5 +1458,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {WHY, KINDS, countArea, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {BUILD, extend, reseat, shape, project, WHY, KINDS, countArea, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, LANE, DT, STUCK, AMBER, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);
