@@ -74,7 +74,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 .sheet{padding:10px 2px 14px}.paint{position:relative;padding-top:10px;margin-bottom:6px}.paint .hours{background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat;border-top:1px solid var(--line)}.paint .hours i{background:var(--pick)}.paint.can{touch-action:none;cursor:crosshair;user-select:none}
 .paint em{position:absolute;right:0;top:10px;font-style:normal;font-size:12px;color:var(--soft);pointer-events:none;background:var(--bg);padding:0 2px;line-height:1.1;z-index:1}.paint em+em{margin-top:-4px}
 .set{display:flex;flex-wrap:wrap;gap:6px;align-items:end;margin-bottom:10px}.set label{flex:1;font-size:14px;color:var(--soft)}.set select{display:block;width:100%;padding:4px 4px;color:var(--ink);font-size:15px}
-@media(max-width:760px){body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}#panel{border:0;border-top:1px solid var(--line);padding:14px 16px 28px}h1{width:100%;font-size:20px}#stats{font-size:13px;gap:0 12px;padding:6px 10px}#stats b{font-size:16px}header{gap:6px;padding:8px 12px}#menu{max-width:calc(100% - 16px);padding:6px;bottom:30px}#menu div{flex-wrap:nowrap;justify-content:safe center;overflow-x:auto}#menu button{flex:none;width:56px;min-height:54px;font-size:12px}#menu i{width:36px;height:36px}#menu .sign svg{width:34px;height:34px}#menu p{font-size:13px;margin-bottom:3px}#zoom{top:52px;bottom:auto}#toast{top:56px}}
+@media(max-width:760px){body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}#panel{border:0;border-top:1px solid var(--line);padding:14px 16px 28px}h1{order:-2;flex:1 0 calc(100% - 140px);font-size:20px}#source{order:-1}#share span{display:none}#stats{font-size:13px;gap:0 12px;padding:6px 10px}#stats b{font-size:16px}header{gap:6px;padding:8px 12px}#menu{max-width:calc(100% - 16px);padding:6px;bottom:30px}#menu div{flex-wrap:nowrap;justify-content:safe center;overflow-x:auto}#menu button{flex:none;width:56px;min-height:54px;font-size:12px}#menu i{width:36px;height:36px}#menu .sign svg{width:34px;height:34px}#menu p{font-size:13px;margin-bottom:3px}#zoom{top:52px;bottom:auto}#toast{top:56px}}
 </style></head><body>
 <header>
 <h1>City traffic lab</h1>
@@ -82,6 +82,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 <button id="play">Pause</button>
 <div class="seg" id="speed" role="group" aria-label="Speed"><button data-s="1">1×</button><button data-s="4">4×</button><button data-s="12">12×</button></div>
 <button id="undo">Undo</button><button id="redo">Redo</button>
+<button id="share" aria-label="Share my city">Share<span> my city</span></button>
 <a id="source" href="https://github.com/Vanord/traffic-simulator">Source on GitHub</a>
 </header>
 <main id="stage" tabindex="0" aria-label="Street map with live traffic. Click a junction or a street to change it."><canvas id="ground"></canvas><canvas id="live"></canvas>

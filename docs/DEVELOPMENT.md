@@ -71,6 +71,17 @@ A traffic simulator that runs in the browser.
 - `tools/pack_home.py <site folder> <output.html>` packs everything into one page that opens with a double-click.
 - "Save only <name>" writes one file with just the map or city that is open (`saveMaps(key)`). "Save all my maps and changes" writes `my-traffic-maps.json` with every own map, its zone files and its changes, and the changes on the built-in cities. Adding that file on the import page brings them in. A map that is already there is never overwritten.
 
+## Sharing a city
+
+- "Share my city" (`share()` in `app.js`) makes a link that ends in `#city=` and one long text. There is no storage: the text is JSON, packed with deflate and written in base64 with `-` and `_` (`T.toLink`, `T.fromLink`). What stands behind a `#` is never sent to the web host.
+- Inside: `{v: 1, name, city or map, plan, marks, set}`. `city` is a built-in city. `map` says where an imported map is: `{at, size, side, flow, detail, zones}`. `set` has the time of day, the amount of traffic, breakdowns and pace.
+- `marks` (`T.marksOf`) says where the junctions and streets are that the plan names, because their numbers can be different on another copy of the map. `T.mapOfMarks` turns them into a small old map for `carryPlan`. Changes on streets that are gone from OpenStreetMap are left out, and the page says how many.
+- `openShared()` downloads the map again, with the sender's amount of traffic, and saves it as a map of its own called "… (shared)", so nothing the visitor has is overwritten. A copy of a built-in city has `city` in the list of maps and can't be imported again or grow. `from` recognises a link that was opened before.
+- Everything from a link is checked: `giftMap` for the map, `cleanPlan` for the plan.
+- A link has about 500 characters for 12 changes and 1,400 for 45. Above 2,000 the page warns that some chat apps cut it off.
+- Links lead to the website the page is on. From the one-file copy or a local server they lead to `SITE`.
+- Check: `node tests/share.js data/london.json`. With a newer copy of an imported map as second argument it prints how many changes still fit.
+
 ## Whole days
 
 - "Time of day" offers the five fixed times (`TIMES`) and whole days. A day is `{name, hours}`, where `hours` has 24 numbers for each kind of place: 100 is its busiest hour on an ordinary weekday. Ready-made days are in `DAYS` in `sim.js`. All numbers are estimates.
