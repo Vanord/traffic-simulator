@@ -1,0 +1,53 @@
+## Change a street
+
+Click a street to change:
+
+- **Direction:** both ways, one way, or closed to traffic. A street that leaves the map keeps its direction.
+- **Lanes** and bus lanes, see [[Lanes]].
+- **Speed limit:** in miles or kilometres per hour, as the country does.
+- **No lorries:** lorries then use the street only when there is no other way.
+
+**Back to today's street** undoes your changes there.
+
+## Draw a new road
+
+![A curved new road through a park in New York](images/new-road.jpg)
+
+1. Press **New road** on the map and choose a kind.
+2. Click where the road should start, on a street or a junction.
+3. Click where it should go next. Choose **Straight** or **Curved** for each part.
+4. Click another street to end there, or click the last dot to end the road where it is.
+5. Press the green **Build** button.
+
+| Kind | Lanes |
+| --- | --- |
+| One-way street | 1 |
+| Two-way street | 1 each way |
+| Dual carriageway, one way | 2 |
+| Dual carriageway, both ways | 2 each way |
+| Highway | 3 each way |
+
+Good to know:
+
+- The road makes a junction with every street it crosses. Tick **Cross other streets on a bridge** to go over them instead.
+- A road that ends on its own can have a **car park at the end**. About half of the cars going to places within 150 m will use it. Without one, it is a dead end.
+- To change the shape, drag a dot. Drag the small dot between two others to make a new bend, or tap it to switch that part between straight and curved.
+- You can do this later too: click the road and press **Move its bends**. **Remove this road** takes it away.
+- The page warns you when the road would cut into buildings.
+
+## Signs
+
+Press **Put up signs** on the map, choose a sign, and click a street.
+
+| Sign | What it does |
+| --- | --- |
+| Speed limit | Stands on the side you click, and counts up to the next sign or junction. Choose **Whole street** to set both directions of the whole street. |
+| Speed bump | Lies across all lanes. Vehicles slow down for it. |
+| No lorries | Counts for the whole street. |
+| Give way, Stop, Main road | Go to the nearest junction of that street. |
+
+Drag a speed sign or a bump to move it. Click it with the same sign again to take it away. **Hide signs** clears them from view without changing anything.
+
+## Keep traffic off small streets
+
+Vehicles that only pass through prefer main roads. They take local streets, slow streets and streets with bumps only when there is no other way or when the main roads are jammed. So a lower limit or a few bumps can keep through traffic out of a neighbourhood, as long as the main road still moves.

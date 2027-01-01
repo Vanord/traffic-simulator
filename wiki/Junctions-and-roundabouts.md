@@ -1,0 +1,39 @@
+Click any junction on the map to change it. Streets that arrive there get a letter, such as **A** or **B**, and the panel uses the same letters.
+
+![A busy junction in London, with the lanes that cross it](images/junction.jpg)
+
+## Types of junction
+
+| Type | How it works |
+| --- | --- |
+| **Give way** | No lights. Traffic from the smaller streets waits for the bigger ones, unless you put up other signs. |
+| **Lights** | Streets take turns. See [[Traffic lights|Traffic-lights]]. |
+| **Mini roundabout** | A painted circle that everybody drives round. Real ones suit slow streets with one lane each way. |
+| **Roundabout** | A real island. Traffic already going round has priority. |
+
+Both kinds of roundabout need at least three streets.
+
+Not sure which to choose? **Try every type here** tests them all with the same traffic and puts the best one first. Press **Use** to put one in your plan.
+
+**As today** on the map, or **Back to today's junction** in the panel, undoes your changes there.
+
+## Give way, stop and main road
+
+With **Give way**, the larger street normally has priority. To change that, choose a sign for each street under **Approaches**: by size of street, main road, give way or stop. You can also [put up the sign on the map](Streets-and-new-roads#signs).
+
+## Roundabouts
+
+![A roundabout with two lanes inside](images/roundabout.jpg)
+
+- **Size across** goes from 24 m to 60 m. If a size does not fit because another junction is too close, the page says so.
+- **Lanes inside** can be one or two. With two, you can choose the lanes for entering and leaving.
+- The page warns you when the circle would cut into buildings. The simulator allows it, but a real city might not.
+- **Lights on it** puts lights on the roundabout, for one street or for all. Small roundabouts have little room for waiting vehicles, so lights often make them worse.
+
+Vehicles only enter when the street they want to leave by has room for them, so that they don't block the circle.
+
+### A lane for the first exit only
+
+Under **Approaches**, each grey box is one lane going in, as the driver sees it. Press the arrow to keep that lane for the **first exit only**. Press the circle to open it to every exit again.
+
+[[Lanes]] explains how to draw which lane leads where.

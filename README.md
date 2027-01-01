@@ -2,7 +2,7 @@
 
 Try out fixes for real traffic jams, in your browser. City traffic lab simulates traffic on real street maps. Change a junction or a street, then test your plan against today's layout to see whether the jams get better.
 
-**[Open the simulator](https://vanord.github.io/traffic-simulator/)**
+**[Open the simulator](https://vanord.github.io/traffic-simulator/)** · [Read the guide](https://github.com/Vanord/traffic-simulator/wiki)
 
 ![Coloured arrows showing where each lane leads at 7th Avenue and West 42nd Street](docs/lane-lines.png)
 
