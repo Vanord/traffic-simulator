@@ -16,7 +16,7 @@ Finished changes that are not on the website yet.
 
 ### Better
 
-- **New roads can join a roundabout where you click.** Before, they always ran to its middle, so the page often refused them as too close to another street. Now the road joins at the edge of the circle, and you can drag its end round to another side. This works for roundabouts on the map and for those you make yourself. ([#PRNUM](https://github.com/Vanord/traffic-simulator/pull/PRNUM))
+- **New roads can join a roundabout where you click.** Before, they always ran to its middle, so the page often refused them as too close to another street. Now the road joins at the edge of the circle, and you can drag its end round to another side. This works for roundabouts on the map and for those you make yourself. ([#28](https://github.com/Vanord/traffic-simulator/pull/28))
 - The lanes inside car parks no longer look like streets on imported maps, and car park buildings are no longer coloured as stations. Maps that you have already need **Import this map again**. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
 
 ### Good to know
