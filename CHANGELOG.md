@@ -13,14 +13,14 @@ Finished changes that are not on the website yet.
 - **Choose what an area is right on the map.** Press **Draw an area** and pick a school, shops, homes or one of your own kinds of place from the coloured buttons before you draw. Click an area later to change it the same way. ([#26](https://github.com/Vanord/traffic-simulator/pull/26))
 - **Car parks with a type and a number of places.** Draw an area and choose **Car park**. Then say what it is for (general, hospital, shops, airport or train station) and how many places it has, such as 40. Cars fill it and leave it, and when it is full, drivers go on to the next one. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
 - **Imported maps mark their car parks** with a P and a picture of their type. Click one to use it in your plan. Press **Update this map** to get this on a map that you have already. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
-- **Imported maps bring their speed bumps, crossings with lights, and streets where lorries may not go**, as far as OpenStreetMap knows them. You can move, change or remove each one. ([#PRNUM](https://github.com/Vanord/traffic-simulator/pull/PRNUM))
-- **Update a saved map with one click.** When the page learns to read more from OpenStreetMap, your saved maps show what is new and an **Update this map** button. Your changes stay, and most maps need no download. ([#PRNUM](https://github.com/Vanord/traffic-simulator/pull/PRNUM))
+- **Imported maps bring their speed bumps, crossings with lights, and streets where lorries may not go**, as far as OpenStreetMap knows them. You can move, change or remove each one. ([#31](https://github.com/Vanord/traffic-simulator/pull/31))
+- **Update a saved map with one click.** When the page learns to read more from OpenStreetMap, your saved maps show what is new and an **Update this map** button. Your changes stay, and most maps need no download. ([#31](https://github.com/Vanord/traffic-simulator/pull/31))
 - **Switch between the light and the dark theme** with the moon or sun at the top. Your choice is kept in this browser. Until you press it, the page follows your device, as before. ([#30](https://github.com/Vanord/traffic-simulator/pull/30))
 
 ### Better
 
 - **New roads can join a roundabout where you click.** Before, they always ran to its middle, so the page often refused them as too close to another street. Now the road joins at the edge of the circle, and you can drag its end round to another side. This works for roundabouts on the map and for those you make yourself. ([#28](https://github.com/Vanord/traffic-simulator/pull/28))
-- Speed limits that change along a street, or differ by direction, now show as signs. Before, one limit counted for the whole street. ([#PRNUM](https://github.com/Vanord/traffic-simulator/pull/PRNUM))
+- Speed limits that change along a street, or differ by direction, now show as signs. Before, one limit counted for the whole street. ([#31](https://github.com/Vanord/traffic-simulator/pull/31))
 - The lanes inside car parks no longer look like streets on imported maps, and car park buildings are no longer coloured as stations. Maps that you have already need **Update this map**. ([#27](https://github.com/Vanord/traffic-simulator/pull/27))
 
 ### Good to know
