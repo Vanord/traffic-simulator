@@ -63,7 +63,7 @@ class View {
     this.net = net; this.dirty = true; this.shot = null; this.slow = null;
     this.areas = net.nodes.filter(n => n.mouths.length > 1).map(n => ({n, level: n.mouths.reduce((b, m) => Math.abs(m.road.level) < Math.abs(b) ? m.road.level : b, 9), path: this.junction(n), disc: n.dome ? (q => { q.arc(n.x, n.y, n.room, 0, 7); return q; })(new Path2D()) : null}));
     this.roads = net.roads.map(r => ({r, path: line(r.mid), w: (r.lanes[0] + r.lanes[1]) * W}));
-    this.names = [];
+    this.names = []; this.signs = this.posts(net);
     // for the view of a whole city: all main streets in one shape, all others in another
     this.far = [new Path2D(), new Path2D(), new Path2D()];
     const box = (o, P, m) => { const X = P.map(p => p[0]), Y = P.map(p => p[1]); o.box = [Math.min(...X) - m, Math.min(...Y) - m, Math.max(...X) + m, Math.max(...Y) + m]; };
@@ -78,6 +78,40 @@ class View {
       const q = {name: r.r.name, p, t, L}; put.push(q); this.names.push(q);
     }
   }
+  // Where signs stand: {kind, v, p: the place beside the road, road or node: what a click on it opens, rank: lower ones win when space is short}.
+  posts(net) {
+    const out = [], on = (a, b) => b.name === a.name && b.name && a.root !== undefined;
+    for (const l of net.links) {
+      const r = l.road; if (r.ring !== undefined || r.level < 0) continue;
+      const k = l.lanes[0], n = net.nodes[l.to], from = net.nodes[l.from], beside = (s, d) => { const q = T.sample(k.pts, k.cum, s), e = T.unit(q, T.sample(k.pts, k.cum, s + 1)), o = (W / 2 + d) * net.side; return [q[0] - e[1] * o, q[1] + e[0] * o]; };
+      const before = l.into.filter(o => on(o.road, r)), one = !r.lanes[1 - l.dir];
+      if (!from.widen && !before.some(o => o.road.kmh === r.kmh)) out.push({kind: 'kmh', v: r.kmh, p: beside(Math.min(6, k.len / 3), 2), road: r.id, rank: before.length ? 0 : 2});
+      if (r.noLorry && !from.widen && !before.some(o => o.road.noLorry)) out.push({kind: 'lorry', p: beside(Math.min(12, k.len / 2), 2), road: r.id, rank: 0});
+      if (n.gate || n.widen || n.park) continue;
+      if (one && !l.out.some(o => on(o.road, r) && !o.road.lanes[1 - o.dir])) out.push({kind: 'entry', p: beside(k.len - 1, 2), road: r.id, rank: 3});
+      if (l.phase < 0 && !n.ringNode && !n.dome) { const set = l.sign !== 'auto', kind = set ? l.sign : n.in.some(o => o.prio > l.prio) ? 'yield' : null; if (kind) out.push({kind, p: beside(k.len - 3, 2), node: n.origin, rank: set ? 0 : 4}); }
+      if (n.ringNode || n.dome) out.push({kind: 'yield', p: beside(k.len - 3, 2), node: n.origin, rank: 4});
+    }
+    return out.sort((a, b) => a.rank - b.rank);
+  }
+  // Draws the signs that fit, in pixels, and remembers where they are for signAt.
+  drawSigns(g) {
+    this.seen = []; const z = this.cam.z, a = this.rect; if (z < 1 || !T.signs) return;
+    const R = T.clamp(z * 2.6, 9, 15), far = R * 2 + 6; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    for (const q of this.signs) {
+      if (q.p[0] < a[0] || q.p[0] > a[2] || q.p[1] < a[1] || q.p[1] > a[3] || z < 2.2 && q.rank > 2) continue;
+      const p = this.screen(q.p); if (this.seen.some(o => Math.abs(o.x - p[0]) < far && Math.abs(o.y - p[1]) < far || q.rank && o.q.kind === q.kind && o.q.v === q.v && q.kind === 'kmh' && Math.hypot(o.x - p[0], o.y - p[1]) < 130)) continue;
+      const im = this.picture(q.kind, q.v); if (im.complete && im.naturalWidth) g.drawImage(im, p[0] - R, p[1] - R, R * 2, R * 2);
+      this.seen.push({x: p[0], y: p[1], q});
+    }
+    this.apply(g);
+  }
+  // A sign as a picture, made once. The drawings are in app.js, where the menu uses them too.
+  picture(kind, v) {
+    const code = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 40 40" font-family="Arial, sans-serif">${T.signs[kind](v)}</svg>`, all = this.pictures || (this.pictures = new Map());
+    if (!all.has(code)) { const im = new Image(); im.src = 'data:image/svg+xml,' + encodeURIComponent(code); all.set(code, im); } return all.get(code);
+  }
+  signAt(x, y) { return (this.seen || []).find(o => Math.hypot(o.x - x, o.y - y) < 14)?.q || null; }
   main(r) { return /^(motorway|trunk|primary|secondary)/.test(r.cls || ''); }
   // Is any part of this frame on the screen? look() works out what part of the map the screen shows.
   sees(b) { const v = this.rect; return b[2] > v[0] && b[0] < v[2] && b[3] > v[1] && b[1] < v[3]; }
@@ -125,6 +159,7 @@ class View {
       if (z > .9) this.markings(g, K, lv);
     }
     if (z > 2 && this.level.targets) for (const [k, x, y] of this.level.targets) if (x > this.rect[0] && x < this.rect[2] && y > this.rect[1] && y < this.rect[3]) { g.beginPath(); g.arc(x, y, Math.max(1.1, 3.2 / z), 0, 7); g.fillStyle = T.WHY[k].color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = Math.max(.25, 1 / z); g.stroke(); }
+    if (!this.city) for (const n of this.level.parks || []) this.carPark(g, n, K);
     if (!this.city) for (const {n} of this.areas) if (n.dome && this.sees(n.box)) this.dome(g, n, K);
     if (!this.city) for (const id in net.rings) {
       const r = net.rings[id], q = r.r - r.half;
@@ -134,6 +169,14 @@ class View {
     g.restore();
     for (const q of [...this.free, ...this.gaps]) { g.fillStyle = this.dark ? '#363b41' : '#c2c5c9'; g.fillRect(q.b[0], q.b[1], q.b[2] - q.b[0], q.b[3] - q.b[1]); g.strokeStyle = this.dark ? '#555c64' : '#f3f4f5'; g.lineWidth = 2 / z; g.strokeRect(q.b[0], q.b[1], q.b[2] - q.b[0], q.b[3] - q.b[1]); }
     this.cost = performance.now() - t0;
+  }
+  // the car park at the end of a drawn road: a paved square with bays and a P
+  carPark(g, id, K) {
+    const r = this.level.roads.find(r => r.a === id || r.b === id), n = this.level.nodes[id]; if (!r) return;
+    const q = r.a === id ? r.pts : r.pts.slice().reverse(), d = T.unit(T.sample(q, T.lengths(q), 8), [n.x, n.y]), at = (f, s) => [n.x + d[0] * f - d[1] * s, n.y + d[1] * f + d[0] * s], box = e => line([at(-4 - e, -11 - e), at(14 + e, -11 - e), at(14 + e, 11 + e), at(-4 - e, 11 + e)], true);
+    g.fillStyle = K.pavement; g.fill(box(2)); g.fillStyle = K.road; g.fill(box(0));
+    g.strokeStyle = K.mark; g.lineWidth = .25; const bays = new Path2D(); for (let s = -11; s <= 11; s += 2.75) add(bays, [at(9, s), at(14, s)]); g.stroke(bays);
+    const c = at(3, 0); g.fillStyle = '#00539f'; g.fillRect(c[0] - 3.4, c[1] - 3.4, 6.8, 6.8); g.fillStyle = '#fff'; g.font = '800 6px Overpass, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('P', c[0], c[1] + .4);
   }
   // the painted circle of a mini roundabout, with three arrows round it
   dome(g, n, K) {
@@ -191,6 +234,7 @@ class View {
       }
       if (one && r.ring === undefined && l.length > 30) l.lanes.forEach(k => { const p = T.sample(k.pts, k.cum, k.len / 2), q = T.sample(k.pts, k.cum, k.len / 2 + 1); this.arrow(arrows, p, T.unit(p, q), 2); });
     }
+    g.strokeStyle = K.pavement; g.lineWidth = .9; for (const x of this.roads) if (x.r.split && x.r.level === lv && x.r.lanes[0] && x.r.lanes[1] && this.sees(x.r.box)) g.stroke(line(T.offsetLine(x.r.mid, (x.r.lanes[1] - x.r.lanes[0]) * W / 2 * -net.side)));
     g.strokeStyle = '#d0142e66'; g.lineWidth = W - .5; g.stroke(bus);
     g.strokeStyle = K.mark; g.lineWidth = .28; g.stroke(solid); g.setLineDash([3, 4]); g.stroke(dash); g.setLineDash([]);
     g.lineWidth = .7; g.stroke(stop); g.lineWidth = .5; g.setLineDash([.7, .5]); g.stroke(give); g.setLineDash([]);
@@ -216,7 +260,7 @@ class View {
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.cv[1].width, this.cv[1].height); this.apply(g);
     g.lineCap = 'butt'; g.lineJoin = 'round';
     if (extra.delta) {
-      for (const x of this.roads) { const d = extra.delta[x.r.id] || 0; if (Math.abs(d) < .3) continue; g.strokeStyle = d > 0 ? '#e0261d' : '#1677e0'; g.globalAlpha = T.clamp(.35 + Math.abs(d) / 6, 0, .9); g.lineWidth = Math.max(x.w, 3 / z); g.stroke(x.path); }
+      for (const x of this.roads) { const d = extra.delta[x.r.root] || 0; if (Math.abs(d) < .3) continue; g.strokeStyle = d > 0 ? '#e0261d' : '#1677e0'; g.globalAlpha = T.clamp(.35 + Math.abs(d) / 6, 0, .9); g.lineWidth = Math.max(x.w, 3 / z); g.stroke(x.path); }
       g.globalAlpha = 1;
     } else if (this.city) {
       const t = performance.now();
@@ -263,6 +307,8 @@ class View {
       const p = l.lanes[0].pts, q = l.lanes[l.n - 1].pts, A = p[p.length - 1], B = q[q.length - 1], e = l.end, h = 1.3 * net.side;
       g.beginPath(); g.moveTo(A[0] - e[1] * h, A[1] + e[0] * h); g.lineTo(B[0] + e[1] * h, B[1] - e[0] * h); g.stroke();
     }
+    if (extra.signs && !this.city) this.drawSigns(g); else this.seen = [];
+    if (extra.pave) this.paving(g, extra.pave);
     this.pluses(g, extra.zone);
     if (extra.joins) this.dots(g, extra.joins);
     if (extra.route) this.pin(g, extra.route);
@@ -284,6 +330,21 @@ class View {
       if (text) { g.font = '700 14px Overpass, Arial, sans-serif'; g.fillStyle = this.dark ? '#f1f3f4' : '#14181c'; g.fillText('Import', p[0], y + 32); g.fillText('surrounding zone', p[0], y + 49); }
     }
     this.apply(g);
+  }
+  // The road being drawn: its surface, where it joins other streets, and the dots to drag. P is `pave` in app.js.
+  paving(g, P) {
+    const B = T.BUILD[P.type], z = this.cam.z, w = 1 / z, all = P.at && P.pts.length ? [...P.pts, P.at] : P.pts, dot = (p, r, fill, rim = '#fff') => { g.beginPath(); g.arc(p[0], p[1], r * w, 0, 7); g.fillStyle = fill; g.fill(); g.strokeStyle = rim; g.lineWidth = 2.5 * w; g.stroke(); };
+    if (!B) return;
+    if (all.length > 1) {
+      const L = T.shape(all), q = line(L), wide = Math.max((B.lanes[0] + B.lanes[1]) * W, 5 * w), c = T.lengths(L), len = c[c.length - 1];
+      g.lineCap = 'round'; g.strokeStyle = '#fff'; g.lineWidth = wide + 5 * w; g.stroke(q); g.strokeStyle = P.why && !P.open ? '#c8201a' : '#00539f'; g.lineWidth = wide + 1.5 * w; g.stroke(q); g.lineCap = 'butt';
+      g.strokeStyle = '#fff'; g.lineWidth = Math.max(.3, 1.2 * w); if (B.lanes[1]) { g.setLineDash(B.split ? [] : [3, 3]); g.stroke(q); g.setLineDash([]); }
+      else { const t = new Path2D(), h = Math.max(1.3, 6 * w); for (let s = Math.min(12, len / 2); s < len; s += Math.max(24, 50 * w)) { const p = T.sample(L, c, s), d = T.unit(p, T.sample(L, c, s + 1)); add(t, [[p[0] - d[0] * h - d[1] * h, p[1] - d[1] * h + d[0] * h], p, [p[0] - d[0] * h + d[1] * h, p[1] - d[1] * h - d[0] * h]]); } g.lineWidth = Math.max(.5, 2 * w); g.stroke(t); }
+      if (!P.at && !P.hold) for (const m of P.meets || []) { g.beginPath(); g.arc(m.p[0], m.p[1], 13 * w, 0, 7); g.strokeStyle = m.park ? '#f2b705' : '#1e9e4a'; g.lineWidth = 4 * w; g.stroke(); }
+      if (!P.at) for (let i = 1; i < P.pts.length; i++) { const a = T.project(P.pts[i - 1], L).s, b = T.project(P.pts[i], L).s; if ((b - a) * z > 50) dot(T.sample(L, c, (a + b) / 2), 5, '#fff', '#00539f'); }
+    }
+    P.pts.forEach((p, i) => dot(p, P.pick === i ? 11 : 8, P.pick === i ? '#f0862e' : P.open && i && i === P.pts.length - 1 ? '#1e9e4a' : '#00539f'));
+    if (P.at) dot(P.at, 7, '#2f8fe8');
   }
   // drawn areas, and the one being drawn
   outlines(g, areas, pen) {

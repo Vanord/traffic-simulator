@@ -12,9 +12,9 @@ const own = async f => { const e = document.getElementById('own:' + f); if (e) r
 const view = new View(stage, $('ground'), $('live'));
 const opt = {city: 'london', time: 'morning', volume: 1, accidents: 'off', speed: 4, ...store.get('ctl-options')};
 if (!T.TIMES[opt.time]) opt.time = 'morning';
-// level: the map. base: its network as it is today. plan: the person's changes (see Network in sim.js). net: the network with the plan.
+// map: the map as it is saved. level: the same with the roads of the plan drawn into it, see extend() in sim.js. base: its network as it is today. plan: the person's changes (see Network in sim.js). net: the network with the plan.
 // sel: what is chosen, one of {node}, {road}, {car} or {area}. screen: which panel shows when nothing is chosen.
-let level, base, plan = blank(), net, sim, undo = [], redo = [], sel = null, hover = null, screen = 'home', running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let map, level, base, plan = blank(), net, sim, undo = [], redo = [], sel = null, hover = null, screen = 'home', running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 // draft: lines that don't work yet, kept apart from the plan. joins: what lay() shows. grip: the dot being dragged. armed: a dot that was
 // tapped and waits for its target. pull: a lane being added or removed. fly: the camera on its way.
 let draft = null, joins = null, grip = null, armed = null, fly = null, pull = null;   // lane connections being drawn
@@ -22,6 +22,7 @@ let draft = null, joins = null, grip = null, armed = null, fly = null, pull = nu
 let result = null, tried = null, busy = null, load = 0;
 const cities = {}, SIZES = [[12, 'Small, 24 m'], [16, 'Medium, 32 m'], [22, 'Large, 44 m'], [30, 'Very large, 60 m']];
 const settings = () => ({time: opt.time, volume: opt.volume, accidents: opt.accidents, areas: plan.areas || NONE}), NONE = [];
+let pave = null, brush = null, sub = null;                         // a road being drawn, a sign to put up, the open part of the menu on the map
 let overZone = null, pen = null, knob = null;                     // an area being drawn, a corner being moved
 // Steps of the sliders for an area.
 const STEPS = [0, .25, .5, .75, 1, 1.5, 2, 3, 4, 6, 10];
@@ -50,7 +51,7 @@ const approaches = n => {
 };
 // The roundabout of a junction, what is there today, and what is there in the plan.
 const ringOf = (p, n) => p.nodes[n]?.ring || level.nodes[n].ring;
-const todayKind = n => level.nodes[n].ring ? 'ring' : level.nodes[n].mini ? 'mini' : base.nodes[n].phases.length ? 'lights' : 'priority';
+const todayKind = n => level.nodes[n].ring ? 'ring' : level.nodes[n].mini ? 'mini' : n < map.nodes.length && base.nodes[n].phases.length ? 'lights' : 'priority';
 const kindOf = n => { const e = plan.nodes[n]; return e && e.control || (level.nodes[n].ring ? 'ring' : level.nodes[n].mini ? 'mini' : level.nodes[n].signal && base.nodes[n].phases.length ? 'lights' : 'priority'); };
 
 // ---- changing the plan ----
@@ -60,14 +61,16 @@ function toast(text) { $('toast').textContent = text; $('toast').hidden = false;
 const MAC = /Mac|iP(hone|ad)/.test(navigator.platform), ctrl = e => e.ctrlKey || MAC && e.metaKey;
 // Removes everything from a plan that changes nothing, so that an undone edit leaves no trace.
 function tidy(p) {
+  if (p.built && !p.built.length) delete p.built;
+  const lv = T.extend(map, p);
   if (p.areas && !p.areas.length) delete p.areas;
   for (const k of ['nodes', 'roads']) for (const i in p[k]) {
-    const e = p[k][i];
+    const e = p[k][i]; if (!lv[k][i]) { if (!lv.wrong) delete p[k][i]; continue; }
     if (e.joins) for (const d in e.joins) { for (const l in e.joins[d]) if (!e.joins[d][l]?.length) delete e.joins[d][l]; if (!Object.keys(e.joins[d]).length) delete e.joins[d]; }
     if (e.first) for (const d in e.first) if (!e.first[d]?.length) delete e.first[d];
     if (e.extra) for (const d in e.extra) { for (const s in e.extra[d]) if (!e.extra[d][s]) delete e.extra[d][s]; if (!Object.keys(e.extra[d]).length) delete e.extra[d]; }
     for (const f in e) if (e[f] === undefined || e[f] === null || typeof e[f] === 'object' && !Array.isArray(e[f]) && !Object.keys(e[f]).length) delete e[f];
-    if (k === 'roads') { const r = level.roads[i]; if (e.lanes && e.lanes[0] === r.lanes[0] && e.lanes[1] === r.lanes[1]) delete e.lanes; if (e.kmh === r.kmh) delete e.kmh; if (e.bus && !e.bus[0] && !e.bus[1]) delete e.bus; if (!e.noLorry) delete e.noLorry; }
+    if (k === 'roads') { const r = lv.roads[i]; if (e.lanes && e.lanes[0] === r.lanes[0] && e.lanes[1] === r.lanes[1]) delete e.lanes; if (e.kmh === r.kmh) delete e.kmh; if (e.bus && !e.bus[0] && !e.bus[1]) delete e.bus; if (!e.noLorry) delete e.noLorry; }
     if (!Object.keys(e).length) delete p[k][i];
   }
   return p;
@@ -82,7 +85,8 @@ function edit(change) {
 // Makes p the plan: new network, vehicles moved over, map drawn again, plan saved.
 function use(p) {
   draft = null; joins = null; grip = null; armed = null; pull = null;
-  const streets = sim && net && JSON.stringify([p.nodes, p.roads]) !== JSON.stringify([plan.nodes, plan.roads]);      // an area alone changes no street
+  const streets = sim && net && JSON.stringify([p.nodes, p.roads, p.built]) !== JSON.stringify([plan.nodes, plan.roads, plan.built]);      // an area alone changes no street
+  const was = level; level = T.extend(map, p); view.level = level; if (was && was !== level && (was.roads.length !== level.roads.length || was.nodes.length !== level.nodes.length) && sel?.area === undefined && !sel?.car) sel = hover = null;      // numbers have shifted
   plan = p; if (!sim || streets) net = new T.Network(level, plan); if (sim) { if (streets) sim.adopt(net); Object.assign(sim.demand.settings, settings()); }
   knob = null; if (sel?.area !== undefined && !plan.areas?.[sel.area]) sel = null;
   view.closed = new Set(Object.keys(p.roads).filter(i => p.roads[i].lanes && !p.roads[i].lanes[0] && !p.roads[i].lanes[1]).map(Number));
@@ -136,6 +140,7 @@ function changes() {
     if (e.kmh) t.push(`${shown(e.kmh)} ${unit()}`); if (e.bus) t.push('bus lane'); if (e.noLorry) t.push('no lorries'); if (e.extra) { const v = Object.values(e.extra).flatMap(x => Object.values(x)); if (v.some(x => x > 0)) t.push('extra lane before the junction'); if (v.some(x => x < 0)) t.push('one lane fewer before the junction'); }; if (e.arrows || e.joins) t.push('lane directions'); if (e.first) t.push('lane for the first exit only');
     out.push({kind: 'road', id: +i, name: roadName(i), text: t.join(', ')});
   }
+  for (const b of plan.built || []) out.push({kind: 'built', id: b.id, name: b.name, text: `new ${T.BUILD[b.type].label.toLowerCase()}${b.over ? ' on a bridge' : ''}, ${far(T.lengths(T.shape(b.pts)).pop())}`});
   return out;
 }
 const lanes = n => n + (n === 1 ? ' lane' : ' lanes');
@@ -149,16 +154,18 @@ const pickOne = (id, items, now, more = '') => `<select id="${id}" ${more}>${ite
 function render() {
   if (!sim) return;
   const keep = panel.scrollTop, focus = document.activeElement && panel.contains(document.activeElement) ? [...panel.querySelectorAll('button,select,input')].indexOf(document.activeElement) : -1;
-  panel.innerHTML = busy ? busyHtml() : screen === 'result' ? resultHtml() : screen === 'import' ? importHtml() : screen === 'zone' ? zoneHtml() : pen ? penHtml() : sel ? sel.area !== undefined ? areaHtml(sel.area) : sel.car ? carHtml(sel.car) : sel.node !== undefined ? nodeHtml(sel.node) : roadHtml(sel.road) : homeHtml();
+  panel.innerHTML = busy ? busyHtml() : screen === 'result' ? resultHtml() : screen === 'import' ? importHtml() : screen === 'zone' ? zoneHtml() : pave ? paveHtml() : brush ? brushHtml() : pen ? penHtml() : sel ? sel.area !== undefined ? areaHtml(sel.area) : sel.car ? carHtml(sel.car) : sel.node !== undefined ? nodeHtml(sel.node) : roadHtml(sel.road) : homeHtml();
   panel.scrollTop = keep;
   if (focus >= 0) panel.querySelectorAll('button,select,input')[focus]?.focus({preventScroll: true});
-  if (!sel && !pen && !busy && screen === 'home') { jams(); aims(); }
+  if (!sel && !pen && !pave && !brush && !busy && screen === 'home') { jams(); aims(); }
+  menu();
 }
 function busyHtml() { if (busy.plain) return `<h2>${busy.title}</h2><p class="soft">${busy.plain}</p><progress max="1" ${busy.value === undefined ? '' : `value="${busy.value}"`}></progress>${busy.quits ? '<p style="margin-top:14px"><button data-do="stop">Cancel</button></p>' : ''}`; return `<h2>${busy.title}</h2><p class="soft">Running the same trips through each layout, ${busy.note}.</p><progress id="bar" max="1" value="0"></progress><p style="margin-top:14px"><button data-do="stop">Cancel</button></p>`; }
 function homeHtml() {
   const c = changes(), K = LOOK[view.dark ? 'dark' : 'light'];
   return `<button class="full" data-do="import" style="margin-bottom:${mine[opt.city] ? 8 : 14}px">${Object.keys(mine).length ? 'Import a map, or manage my maps' : 'Import my own map'}</button>${mine[opt.city] ? `<div class="pair" style="margin-bottom:14px"><button data-do="again" data-v="${esc(opt.city)}">Import this map again</button><button data-do="dropmap" data-v="${esc(opt.city)}">Remove this map</button></div>${view.free?.length ? `<p class="soft">Click a grey zone round the map to add it with all its streets.${level.zoned?.have.length > 1 ? '' : ' That way a map can grow to about 12 km across.'}</p>` : ''}${level.zoned?.have.length > 1 ? `<button class="full" data-do="dropzone" style="margin-bottom:14px">Remove the zone added last</button>` : ''}` : ''}<h2>Where it jams now</h2><ul class="list" id="jams"></ul>
   <p class="soft" style="margin-top:10px">Click any junction or street on the map to change it.</p>
+  <h3>New roads</h3><p class="soft">Draw a local road, a link to a car park or a highway, straight or curved.</p><button class="full" data-do="newroad">Draw a new road</button>
   <h3>Your plan</h3>${c.length ? `<ul class="list">${c.map(x => `<li class="row" style="margin:0"><button class="jam" data-do="go" data-k="${x.kind}" data-v="${x.id}"><b>${esc(x.name)}</b><br><span class="soft">${esc(x.text)}</span></button><button data-do="drop" data-k="${x.kind}" data-v="${x.id}" aria-label="Remove the change at ${esc(x.name)}">Remove</button></li>`).join('')}</ul>` : '<p class="soft">No changes yet. This is the street layout on the map today.</p>'}
   <p style="margin-top:12px"><button class="main" data-do="test" ${c.length ? '' : 'disabled'}>Test my plan against today</button></p>${c.length ? '<button data-do="clear" class="full">Remove all changes</button>' : ''}
   <h3>Traffic from one area</h3><p class="soft">Draw round a housing estate, a shopping street or any other part of the map, then raise or lower its traffic. You can also mark it as a school, shops, homes and so on.</p>
@@ -201,7 +208,7 @@ function areaHtml(i) {
   <label for="areaName" class="soft">Name</label><input class="text" id="areaName" maxlength="40" value="${esc(a.name)}">
   <p class="soft" style="margin-top:12px">Drag the blue corners on the map to change the shape.</p><button class="full" data-do="noarea">Delete this area</button>`;
 }
-const goal = c => c.to ? (c.to.name ? esc(c.to.name) : `on ${esc(level.roads[+c.dest.slice(1)]?.name || 'an unnamed street')}`) : 'outside this map';
+const goal = c => c.spot?.park ? `the car park on ${esc(level.roads[+c.dest.slice(1)]?.name || 'the new road')}${c.to?.name ? ', for ' + esc(c.to.name) : ''}` : c.to ? (c.to.name ? esc(c.to.name) : `on ${esc(level.roads[+c.dest.slice(1)]?.name || 'an unnamed street')}`) : 'outside this map';
 function carHtml(c) {
   if (c.line) return `<button class="back" data-do="back">Back</button><h2>City bus ${esc(c.line.ref)}</h2><p>It follows its real line and stops along the way.</p><p id="carNow" class="soft"></p>`;
   const W = T.WHY[c.why], o = c.from && Object.entries(sim.demand.all).filter(([, L]) => L.includes(c.from)).map(x => x[0]), k = o && (o.find(x => x !== 'work') || o[0]);
@@ -216,13 +223,13 @@ function wayOf(c) {                              // the line ahead of a vehicle,
   for (let n = 0; l && n < 400; n++) {
     const ring = l.road.ring !== undefined; if (!c.line && !ring) quit = n ? net.quitting(sim._way(c), l) : !!l.first?.[c.lane];
     const next = c.line ? c.line.links[c.leg + n + 1] || null : n ? sim._hop(c, l, undefined, quit) : c.next, end = l.lanes[Math.min(i, l.n - 1)].len;
-    cut(l, i, Math.min(from, end), !next && c.to?.at ? Math.max(from, sim._along(l, c.to, .25, .85)) : !next && c.dest?.[0] === 'r' ? Math.max(from, l.length * .6) : end);
+    cut(l, i, Math.min(from, end), !next && c.spot?.at ? Math.max(from, sim._along(l, c.spot, .25, .85)) : !next && c.dest?.[0] === 'r' ? Math.max(from, l.length * .6) : end);
     if (!next) break;
     const to = l.joins.get(next)?.[i], j = !n && l === c.link && !c.line ? c.nextLane : to && to.length ? to[0] : 0;
     try { pts.push(...net.turn(l, Math.min(i, l.n - 1), next, Math.min(j, next.n - 1)).pts); } catch {}
     i = j; l = next; from = 0;
   }
-  return {pts, at: c.to?.at ? [c.to.x, c.to.y] : null, color: c.line ? '#d0142e' : T.WHY[c.why].color};
+  return {pts, at: c.spot?.at ? [c.spot.x, c.spot.y] : null, color: c.line ? '#d0142e' : T.WHY[c.why].color};
 }
 // The five junctions with the most vehicles held up.
 function jamList() {
@@ -300,13 +307,13 @@ function nodeHtml(n) {
     h += (kind === 'ring' ? firstHtml(a) : laneHtml(a)) + '</div>';
   }
   if (kind !== 'ring') h += '<p class="soft">These buttons do the same for whole turns, as the driver sees them. Switch a turn off in every lane to ban it. They replace lines you drew on that street.</p>';
-  if (plan.nodes[n] || A.some(a => plan.roads[a.i]?.arrows?.[a.dir] || plan.roads[a.i]?.joins?.[a.dir] || plan.roads[a.i]?.extra?.[a.dir] || plan.roads[a.i]?.first?.[a.dir])) h += '<button class="full" data-do="reset">Back to today’s junction</button>';
+  if (plan.nodes[n] || A.some(a => plan.roads[a.i]?.arrows?.[a.dir] || plan.roads[a.i]?.joins?.[a.dir] || plan.roads[a.i]?.extra?.[a.dir] || plan.roads[a.i]?.first?.[a.dir])) h += `<button class="full" data-do="reset">${n < map.nodes.length ? 'Back to today’s junction' : 'Undo my changes to this junction'}</button>`;
   return h;
 }
 function roadHtml(i) {
   const r = level.roads[i], e = plan.roads[i] || {}, L = e.lanes || r.lanes, edge = level.nodes[r.a].gate || level.nodes[r.b].gate, now = !L[0] && !L[1] ? 'closed' : !L[1] ? 0 : !L[0] ? 1 : 'both', kmh = e.kmh || r.kmh, bus = e.bus || [false, false];
   const extra = L[0] + L[1] - r.lanes[0] - r.lanes[1];
-  let h = `<button class="back" data-do="back">Back</button><h2>${esc(roadName(i))}</h2><p class="soft" id="roadNow"></p><h3>Direction</h3>`;
+  let h = `<button class="back" data-do="back">Back</button><h2>${esc(roadName(i))}</h2><p class="soft" id="roadNow"></p>${r.built ? `<p>You drew this road.</p><div class="pair"><button data-do="bends">Move its bends</button><button data-do="noroad">Remove this road</button></div><label for="roadName" class="soft" style="display:block;margin-top:10px">Name</label><input class="text" id="roadName" maxlength="40" value="${esc(r.name)}">` : ''}<h3>Direction</h3>`;
   h += edge ? '<p class="soft">This street leaves the map, so its direction stays as it is.</p>' : `<div class="row"><label for="dirs">Traffic runs</label>${pickOne('dirs', [['both', 'Both ways'], [0, bound(i, 0) + ' only'], [1, bound(i, 1) + ' only'], ['closed', 'Closed to traffic']], now)}</div>`;
   h += '<h3>Lanes</h3>';
   for (const d of [0, 1]) if (L[d]) h += `<div class="row"><span>${bound(i, d)}</span>${step('lanes', L[d], '', `data-d="${d}"`, 'lanes ' + bound(i, d))}</div><label class="check"><input type="checkbox" data-bus="${d}" id="bus${d}" ${bus[d] && L[d] > 1 ? 'checked' : ''} ${L[d] < 2 ? 'disabled' : ''}>Kerb lane for buses only${L[d] < 2 ? ' (needs two lanes)' : ''}</label>`;
@@ -314,7 +321,7 @@ function roadHtml(i) {
   if (extra > 0) h += `<p class="worse">Needs about ${(extra * T.LANE).toFixed(1)} m more width than today.</p>`;
   h += `<h3>Rules</h3><div class="row"><label for="kmh">Speed limit</label>${pickOne('kmh', limits(kmh), kmh)}</div><label class="check"><input type="checkbox" id="lorry" ${e.noLorry ? 'checked' : ''}>No lorries, unless there is no other way</label>
   <h3>Junctions at each end</h3><ul class="list">${[r.a, r.b].filter(n => !level.nodes[n].gate && roadsAt(n).length > 2).map(n => `<li><button class="full" style="text-align:left" data-do="go" data-k="node" data-v="${n}">${esc(nodeName(n))}</button></li>`).join('')}</ul>`;
-  if (plan.roads[i]) h += '<p style="margin-top:14px"><button class="full" data-do="reset">Back to today’s street</button></p>';
+  if (plan.roads[i]) h += `<p style="margin-top:14px"><button class="full" data-do="reset">${r.built ? 'Undo my changes to this street' : 'Back to today’s street'}</button></p>`;
   return h;
 }
 function resultHtml() {
@@ -335,7 +342,7 @@ async function startWorkers(n) {
     const code = await own('sim.js');
     runner = URL.createObjectURL(new Blob([code + `;onmessage=e=>{const m=e.data;if(m.level){self.level=m.level;return}postMessage({job:m.job,out:Traffic.measure(self.level,m.plan,m.seed,m.settings,m.minutes,p=>postMessage({job:m.job,p}))})}`], {type: 'text/javascript'}));
   }
-  return Array.from({length: n}, () => { const w = new Worker(runner); w.postMessage({level}); return w; });
+  return Array.from({length: n}, () => { const w = new Worker(runner); w.postMessage({level: map}); return w; });
 }
 // Runs every plan for a number of days and returns the measurements as [plan][day]. The same day has the same trips for every plan.
 // null: it was cancelled or went wrong.
@@ -365,10 +372,10 @@ async function simulate(plans, days, title, note) {
 // On a big map one junction is lost in the total, so the comparison looks at the streets within 700 m of the changes.
 function focus(runs, places) {
   if (!level.big) return runs;
-  const near = p => places.some(q => T.dist(p, q) < 700), R = new Set(level.roads.map((r, i) => near(r.pts[r.pts.length >> 1]) ? i : -1)), N = new Set(level.nodes.map((n, i) => near([n.x, n.y]) ? i : -1));
+  const near = p => places.some(q => T.dist(p, q) < 700), R = new Set(level.roads.map((r, i) => near(r.pts[r.pts.length >> 1]) ? r.root ?? i : -1)), N = new Set(level.nodes.map((n, i) => near([n.x, n.y]) ? i : -1));
   return runs.map(x => { let lost = 0, m = 0; for (const i of R) { lost += x.roads[i] || 0; m += x.run[i] || 0; } for (const i of N) { lost += x.nodes[i] || 0; m += x.run['o' + i] || 0; } return {...x, whole: x.lost, lost: lost / Math.max(m / (miles() ? 1000 * MILE : 1000), .1), near: m ? 1 : 0}; });
 }
-const spots = p => [...Object.keys(p.nodes).map(n => [level.nodes[n].x, level.nodes[n].y]), ...Object.keys(p.roads).map(i => { const q = level.roads[i].pts; return q[q.length >> 1]; })];
+const spots = p => [...Object.keys(p.nodes).map(n => [level.nodes[n].x, level.nodes[n].y]), ...Object.keys(p.roads).map(i => { const q = level.roads[i].pts; return q[q.length >> 1]; }), ...(p.built || []).flatMap(b => b.pts.map(q => q.slice(0, 2)))];
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 function compare(A, B) {                      // the same days side by side: is the gap bigger than chance?
   const d = A.map((a, i) => B[i].lost / a.lost - 1), m = mean(d), se = Math.sqrt(d.reduce((s, x) => s + (x - m) * (x - m), 0) / (d.length - 1) / d.length);
@@ -384,8 +391,9 @@ async function test() {
     const avg = k => X => mean(X.map(x => x[k])) / (k === 'kmh' && miles() ? MILE : 1), pack = X => Object.fromEntries(['lost', 'kmh', 'done', 'stuck', 'whole'].map(k => [k, avg(k)(X)]));
     const delta = {}, by = new Map();
     level.roads.forEach((r, i) => {
+      const k = r.root ?? i; if (k in delta) return;             // one number for all pieces of a street
       if (level.big && !at.some(q => T.dist(q, r.pts[r.pts.length >> 1]) < 700)) return;   // far away it is only chance
-      const v = mean(R[1].map(x => x.roads[i] || 0)) / secs - mean(R[0].map(x => x.roads[i] || 0)) / secs; delta[i] = v;
+      const v = mean(R[1].map(x => x.roads[k] || 0)) / secs - mean(R[0].map(x => x.roads[k] || 0)) / secs; delta[k] = v;
       const key = r.name || 'Unnamed street', o = by.get(key) || {name: key, v: 0, id: i, top: 0}; o.v += v; if (Math.abs(v) > o.top) { o.top = Math.abs(v); o.id = i; } by.set(key, o);
     });
     const all = [...by.values()].filter(x => Math.abs(x.v) > .5 && x.name !== 'Unnamed street').sort((a, b) => a.v - b.v);
@@ -414,17 +422,17 @@ async function tryAll(n) {
 
 // ---- what the panel's controls do ----
 // One listener serves all buttons: data-do is the action, data-v its value.
-panel.addEventListener('click', ev => {
+const press = ev => {                             // also used by the menu on the map
   const b = ev.target.closest('[data-do]'); if (!b) return;
   const v = b.dataset.v, n = sel?.node, i = sel?.road;
   const act = {
-    go: () => choose({[b.dataset.k]: +v}, true),
-    back: () => { want.join = null; screen = 'home'; result = null; sel = null; panel.scrollTop = 0; render(); },
-    draw: () => { pen = {pts: [], at: null}; sel = null; joins = null; hover = null; panel.scrollTop = 0; stage.style.cursor = 'crosshair'; render(); },
+    go: () => { if (b.dataset.k !== 'built') return choose({[b.dataset.k]: +v}, true); const k = pieceOf(+v); if (k >= 0) choose({road: k}, true); },
+    back: () => { want.join = null; joins = null; armed = null; draft = null; sub = null; screen = 'home'; result = null; sel = null; panel.scrollTop = 0; render(); },
+    draw: () => { pave = null; brush = null; pen = {pts: [], at: null}; sel = null; joins = null; hover = null; panel.scrollTop = 0; stage.style.cursor = 'crosshair'; render(); },
     shut: shutPen, unpen: () => { pen.pts.pop(); render(); }, nopen: () => { pen = null; render(); },
     noarea: () => edit(p => { p.areas.splice(sel.area, 1); }),
-    drop: () => edit(p => { delete p[b.dataset.k + 's'][v]; }),
-    clear: () => edit(p => { p.nodes = {}; p.roads = {}; }),
+    drop: () => b.dataset.k === 'built' ? rebuilt(L => L.filter(x => x.id !== +v)) : edit(p => { delete p[b.dataset.k + 's'][v]; }),
+    clear: () => edit(p => { p.nodes = {}; p.roads = {}; delete p.built; }),
     import: showImport, fetchmap: getMap, openmap: () => open(v), dropmap: () => dropMap(v, b), again: () => again(v), dropzone: () => dropZone(), getzones: () => getZones(), savemaps: () => saveMaps(), savemap: () => saveMaps(opt.city),
     test, stop: () => busy.stop(), try: () => tryAll(n),
     usetry: () => { const keep = tried, r = tried.rows[v]; undo.push(plan); redo = []; use(r.plan); keep.rows.forEach(x => { x.now = x === r; }); const at = r.lost; keep.rows.forEach(x => { x.d = x.lost / at - 1; x.sure = Math.abs(x.d) > .05; }); tried = null; render(); toast(r.label + ' is now in your plan.'); },
@@ -453,8 +461,16 @@ panel.addEventListener('click', ev => {
     undraft: () => { draft = null; armed = null; render(); },
     autolanes: () => { draft = null; edit(p => { if (p.nodes[n]) delete p.nodes[n].joins; for (const a of approaches(n)) if (p.roads[a.i]?.joins) delete p.roads[a.i].joins[a.dir]; }); },
     copy: () => navigator.clipboard.writeText($('code').value).then(() => toast('Plan copied.'), () => { $('code').select(); toast('Press Ctrl+C to copy the selected text.'); }),
-    paste: () => loadPlan($('code').value)};
+    paste: () => loadPlan($('code').value), ...paving(b, v, i)};
   act[b.dataset.do]();
+};
+panel.addEventListener('click', press); $('menu').addEventListener('click', press);
+// The way traffic runs in street i: 'both', 0, 1 or 'closed'.
+const setDirs = (i, way) => edit(p => {
+  const e = road(p, i), r = level.roads[i], L = e.lanes || r.lanes, all = Math.max(L[0] + L[1] || r.lanes[0] + r.lanes[1], 1);
+  e.lanes = {both: all > 1 ? [Math.ceil(all / 2), Math.floor(all / 2)] : [1, 1], 0: [Math.min(all, 5), 0], 1: [0, Math.min(all, 5)], closed: [0, 0]}[way];
+  if (way === 'both' && r.lanes[0] && r.lanes[1]) e.lanes = r.lanes.slice();
+  delete e.arrows; delete e.joins; delete e.bus; delete e.extra; delete e.first;
 });
 panel.addEventListener('change', ev => {
   const t = ev.target, n = sel?.node, i = sel?.road;
@@ -471,12 +487,10 @@ panel.addEventListener('change', ev => {
   if (t.id === 'size') edit(p => control(p, n, 'ring', {ring: {...ringOf(p, n), r: +t.value}}));
   if (t.id === 'split') edit(p => { const e = node(p, n); e.control = 'lights'; e.split = t.checked || undefined; delete e.greens; });
   if (t.dataset.sign) edit(p => { const e = node(p, n); e.signs = {...e.signs}; if (t.value === 'auto') delete e.signs[t.dataset.sign]; else e.signs[t.dataset.sign] = t.value; });
-  if (t.id === 'dirs') edit(p => {
-    const e = road(p, i), r = level.roads[i], L = e.lanes || r.lanes, all = Math.max(L[0] + L[1] || r.lanes[0] + r.lanes[1], 1);
-    e.lanes = {both: all > 1 ? [Math.ceil(all / 2), Math.floor(all / 2)] : [1, 1], 0: [Math.min(all, 5), 0], 1: [0, Math.min(all, 5)], closed: [0, 0]}[t.value];
-    if (t.value === 'both' && r.lanes[0] && r.lanes[1]) e.lanes = r.lanes.slice();
-    delete e.arrows; delete e.joins; delete e.bus; delete e.extra; delete e.first;
-  });
+  if (t.id === 'dirs') setDirs(i, t.value);
+  if (t.id === 'roadName') { const k = level.roads[i].built; rebuilt(L => L.map(x => x.id === k ? {...x, name: t.value.trim().slice(0, 40) || 'New road'} : x)); }
+  if (t.id === 'roadType' && pave) setType(t.value);
+  if (t.id === 'over' && pave) { pave.over = t.checked; paved(); }
   if (t.id === 'kmh') edit(p => { road(p, i).kmh = +t.value; });
   if (t.id === 'lorry') edit(p => { road(p, i).noLorry = t.checked; });
   if (t.dataset.bus) edit(p => { const e = road(p, i); e.bus = (e.bus || [false, false]).slice(); e.bus[t.dataset.bus] = t.checked; });
@@ -488,6 +502,12 @@ panel.addEventListener('input', ev => {
 function saveOpt() { store.set('ctl-options', opt); if (sim) Object.assign(sim.demand.settings, settings()); }
 function cleanPlan(p) {                         // text from outside: keep only what the simulator knows
   const okRef = t => /^(r\d+[<>]|o\d+:\d+>):\d$/.test(t), o = blank(), num = (v, a, b) => T.clamp(Math.round(+v) || a, a, b);
+  if (Array.isArray(p.built)) for (const b of p.built.slice(0, 200)) {
+    if (!Object.hasOwn(T.BUILD, b?.type) || !Array.isArray(b.pts)) continue;
+    const pts = b.pts.slice(0, 60).filter(q => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1])).map(q => [+(+q[0]).toFixed(1), +(+q[1]).toFixed(1), ...(q[2] ? [1] : [])]), id = (o.built || (o.built = [])).some(x => x.id === b.id) || !(Number.isInteger(b.id) && b.id > 0) ? 1 + Math.max(0, ...o.built.map(x => x.id)) : b.id;
+    if (pts.length > 1) o.built.push({id, type: b.type, name: String(b.name || 'New road').slice(0, 40), ...(b.kmh ? {kmh: num(b.kmh, 10, 120)} : {}), ...(b.over ? {over: true} : {}), pts});
+  }
+  const level = T.extend(map, o);                // the numbers below count in the map with the drawn roads
   for (const n in p.nodes || {}) if (level.nodes[n] && !level.nodes[n].gate) {
     const e = p.nodes[n], q = o.nodes[+n] = {};
     if (['ring', 'mini', 'lights', 'priority'].includes(e.control)) q.control = e.control;
@@ -535,6 +555,7 @@ function carAt(x, y) {                           // the vehicle right under the 
 // What a click at this point chooses.
 function pickAt(x, y) {
   const z = view.zoneAt(view.world(x, y)); if (z) return {zone: [z.i, z.j]};
+  const q = view.signAt(x, y); if (q) return q.node !== undefined ? {node: q.node} : {road: q.road, sub: 'kmh'};
   const s = hit(x, y); if (s?.node !== undefined) return s;       // junctions first: they are what people come to change
   const c = carAt(x, y); if (c) return {car: c}; if (s) return s;
   const w = view.world(x, y), i = (plan.areas || []).findLastIndex(a => T.inPoly(w, a.pts)); return i < 0 ? null : {area: i};
@@ -542,13 +563,14 @@ function pickAt(x, y) {
 // Chooses something and shows its panel. move: also bring it into view.
 function choose(s, move) {
   if (s?.zone) return addZones([s.zone]);
+  sub = s?.sub || null; brush = null; if (s?.sub) s = {road: s.road};
   sel = s; draft = null; joins = null; armed = null; grip = null; result = null; screen = 'home'; tried = null; panel.scrollTop = 0; render();
   if (s?.car) { s.way = wayOf(s.car); stats(); }
   if (!s) return;
   if (s.node !== undefined) {                    // fill the map with the junction, so that every lane can be grabbed
-    const n = level.nodes[s.node], ring = net.rings[s.node], M = [...net.nodes[s.node].mouths.map(m => m.p), ...(lay(), joins ? joins.pads.map(q => q.p).filter(p => T.dist(p, [n.x, n.y]) < 90) : [])], X = M.map(p => p[0]), Y = M.map(p => p[1]);
+    const n = level.nodes[s.node], ring = net.rings[s.node], low = $('menu').offsetHeight / 2 + 12, M = [...net.nodes[s.node].mouths.map(m => m.p), ...(lay(), joins ? joins.pads.map(q => q.p).filter(p => T.dist(p, [n.x, n.y]) < 90) : [])], X = M.map(p => p[0]), Y = M.map(p => p[1]);
     const [x0, x1, y0, y1] = ring || !M.length ? [Math.min(...X, n.x - 40), Math.max(...X, n.x + 40), Math.min(...Y, n.y - 40), Math.max(...Y, n.y + 40)] : [Math.min(...X) - 12, Math.max(...X) + 12, Math.min(...Y) - 12, Math.max(...Y) + 12];
-    glide((x0 + x1) / 2, (y0 + y1) / 2, T.clamp(Math.min(view.w / (x1 - x0), (view.h - 70) / (y1 - y0)) * .92, 3.5, 13));
+    const z = T.clamp(Math.min(view.w / (x1 - x0), (view.h - 50 - 2 * low) / (y1 - y0)) * .92, 3.5, 13); glide((x0 + x1) / 2, (y0 + y1) / 2 + low / z, z);      // above the menu
   }
   else if (s.area !== undefined) { if (move) { const P = plan.areas[s.area].pts, X = P.map(p => p[0]), Y = P.map(p => p[1]), a = Math.min(...X), b = Math.max(...X), c = Math.min(...Y), d = Math.max(...Y); glide((a + b) / 2, (c + d) / 2, Math.min(view.w / (b - a + 40), view.h / (d - c + 40)) * .85); } }
   else if (s.car) return;
@@ -560,6 +582,168 @@ function glide(x, y, z) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { Object.assign(c, {x, y, z}); view.clampCam(); return; }
   fly = {t: performance.now(), a: {...c}, b: {x, y, z}};
 }
+
+// ---- drawing new roads ----
+// pave: the road being drawn or changed. {id: of a road that exists already, type: see BUILD in sim.js, name, kmh, over, pts: as in the plan,
+//   bend: 1 when the next bit is a curve, open: clicks still add points, at: where the pointer is, hold: what is being dragged, pick: the
+//   chosen bend, why: what is wrong with it, line: how it runs, meets: the junctions it makes, cuts: buildings in its way}
+const far = m => `${Math.round(m)} m`;
+// Limits that suit the type of road, in round numbers of the country's unit.
+const startKmh = type => { const v = T.BUILD[type].kmh; return miles() ? Math.round({30: 20, 50: 30, 100: 70}[v] * MILE) : v; };
+const pieceOf = id => { let b = -1, d = 0; level.roads.forEach((r, i) => { const L = r.built === id ? T.lengths(r.pts).pop() : 0; if (L > d) { d = L; b = i; } }); return b; };
+// Changes the list of drawn roads. All other changes move along, because streets are cut in other places.
+const rebuilt = change => edit(p => { const built = change(p.built || []), q = {...p, built}, lv = T.extend(map, q); if (!lv.wrong) Object.assign(p, T.reseat(level, lv, q)); else p.built = built; });
+const asBuilt = () => ({id: pave.id || newId(), type: pave.type, name: pave.name, kmh: pave.kmh, ...(pave.over ? {over: true} : {}), pts: pave.pts.map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10, ...(q[2] ? [1] : [])])});
+let lastId = 0; const newId = () => Math.max(lastId, 0, ...(plan.built || []).map(b => b.id)) + 1;
+function newRoad() {
+  if (busy) return toast('Wait for the test to finish, or cancel it.');
+  choose(null); pen = null; pave = {type: null, pts: [], bend: 0, open: true, pick: null, hold: null, at: null}; panel.scrollTop = 0; render();
+}
+function setType(type) {
+  const old = pave.type; Object.assign(pave, {type, kmh: startKmh(type)}); if (!old || type === 'highway' || old === 'highway') pave.over = type === 'highway'; if (!pave.name) { let n = 1; while (level.roads.some(r => r.name === 'New road ' + n)) n++; pave.name = 'New road ' + n; } paved();
+}
+// The chosen road, ready for its bends to be moved.
+function reshape(i) {
+  const b = plan.built.find(b => b.id === level.roads[i].built); if (!b) return;
+  choose(null); pave = {...clone(b), bend: b.pts.at(-1)[2] || 0, open: false, pick: null, hold: null, at: null}; paved();
+  const X = b.pts.map(p => p[0]), Y = b.pts.map(p => p[1]), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), z = Math.min(view.w / (x1 - x0 + 60), (view.h - 160) / (y1 - y0 + 60), 8); glide((x0 + x1) / 2, (y0 + y1) / 2 + 50 / z, z);
+}
+// After every change: how the road runs now, and whether it can be built.
+function paved() {
+  const P = pave; P.why = null; P.meets = []; P.cuts = 0; P.length = 0;
+  if (P.pts.length > 1) {
+    P.line = T.shape(P.pts); P.length = T.lengths(P.line).pop();
+    const b = asBuilt(), list = plan.built || [], lv = T.extend(map, {built: P.id ? list.map(x => x.id === P.id ? b : x) : [...list, b]}), root = 'b' + b.id;
+    P.why = lv.wrong; if (!lv.wrong) P.meets = [...new Set(lv.roads.filter(r => r.root === root).flatMap(r => [r.a, r.b]))].map(n => ({p: [lv.nodes[n].x, lv.nodes[n].y], park: lv.nodes[n].park}));
+    if (!P.over) { const w = (T.BUILD[P.type].lanes[0] + T.BUILD[P.type].lanes[1]) * T.LANE / 2, X = P.line.map(p => p[0]), Y = P.line.map(p => p[1]), box = [Math.min(...X) - w, Math.min(...Y) - w, Math.max(...X) + w, Math.max(...Y) + w]; P.cuts = level.buildings.filter(q => q.pts.some(p => p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3]) && (q.pts.some(p => T.project(p, P.line).d < w) || P.line.some(p => T.inPoly(p, q.pts)))).length; }
+  }
+  render();
+}
+// The nearest junction or street to end on, or the spot itself.
+function snap(q) {
+  const w = view.world(...q), s = map.size, z = view.cam.z, p = [T.clamp(w[0], s[0] + 5, s[2] - 5), T.clamp(w[1], s[1] + 5, s[3] - 5)]; let best = null, d = Math.max(9, 15 / z);
+  level.nodes.forEach((n, i) => { if (n.gate || n.park) return; const k = T.dist(p, [n.x, n.y]), r = ringOf(plan, i) ? ringOf(plan, i).r : 0; if (k < d + r && level.roads.some(r => (r.a === i || r.b === i) && !r.level && r.built !== (pave.id || -1))) { d = k - r; best = [n.x, n.y]; } });
+  if (best) return {p: best, on: true};
+  d = 13 / z; level.roads.forEach(r => { if (r.level || r.built === (pave.id || -1)) return; const k = T.project(p, r.pts), e = k.d - (r.lanes[0] + r.lanes[1]) * T.LANE / 2; if (e < d) { d = e; best = T.sample(r.pts, T.lengths(r.pts), k.s); } });
+  return best ? {p: best, on: true} : {p, on: false};
+}
+// The handle in the middle of each bit: drag it for a new bend, tap it to switch between straight and curved.
+const middle = i => { const a = pave.pts[i - 1], b = pave.pts[i], L = pave.line, c = T.lengths(L), s = (T.project(a, L).s + T.project(b, L).s) / 2; return T.sample(L, c, s); };
+function grabRoad(q) {
+  pave.hold = null; let d = 18; pave.pts.forEach((p, i) => { const k = px(p, q); if (k < d) { d = k; pave.hold = {i}; } });
+  if (!pave.hold && pave.pts.length > 1) for (let i = 1; i < pave.pts.length; i++) { const k = px(middle(i), q); if (k < 14 && px(pave.pts[i], pave.pts[i - 1] && view.screen(pave.pts[i - 1])) > 50) pave.hold = {i, mid: true}; }
+}
+function dragRoad(q) {
+  const h = pave.hold; if (h.mid) { pave.pts.splice(h.i, 0, [0, 0, ...(pave.pts[h.i][2] ? [1] : [])]); h.mid = false; }
+  const end = h.i === 0 || h.i === pave.pts.length - 1, p = end ? snap(q).p : view.world(...q); pave.pts[h.i] = [p[0], p[1], ...(pave.pts[h.i][2] ? [1] : [])]; pave.at = null; h.moved = true;
+  if (pave.pts.length > 1) pave.line = T.shape(pave.pts);
+}
+function hoverRoad(q, away) {
+  const over = pave.pts.some(p => px(p, q) < 18) || pave.pts.length > 1 && pave.pts.some((p, i) => i && px(middle(i), q) < 14);
+  hover = null; pave.at = pave.open && !away && !over ? [...snap(q).p, ...(pave.bend ? [1] : [])] : null; stage.style.cursor = over ? 'move' : pave.open ? 'crosshair' : 'grab';
+}
+function liftRoad(q, up) {
+  const h = pave.hold; pave.hold = null;
+  if (h?.moved) return paved();
+  if (!up || moved > 5 || fingers.size) return;
+  if (h?.mid) { const p = pave.pts[h.i]; pave.pts[h.i] = p[2] ? p.slice(0, 2) : [...p, 1]; if (pave.pts.length < 3) toast('Drag the small dot sideways to bend this road.'); return paved(); }
+  if (h) { if (pave.open && h.i === pave.pts.length - 1 && h.i) { pave.open = false; pave.pick = null; } else pave.pick = pave.pick === h.i ? null : h.i; return paved(); }
+  if (!pave.open) { pave.pick = null; return render(); }
+  const s = snap(q); pave.pts.push([...s.p, ...(pave.bend && pave.pts.length ? [1] : [])]); pave.at = null;
+  if (s.on && pave.pts.length > 1) pave.open = false;             // it has arrived at a street
+  paved();
+}
+function unpave() { if (pave.pts.length) { pave.pts.pop(); pave.open = true; pave.pick = null; paved(); } else if (pave.type && !pave.id) { pave.type = null; render(); } else { pave = null; render(); } }
+function unbend() { if (pave.pts.length > 2) pave.pts.splice(pave.pick, 1); pave.pts[0].length = 2; pave.pick = null; paved(); }
+function finish() {
+  if (pave.pts.length < 2) return toast('Click at least two places on the map first.'); if (pave.why) return toast(pave.why);
+  const b = asBuilt(), id = pave.id, keep = pave; pave = null;
+  if (!rebuilt(L => id ? L.map(x => x.id === id ? b : x) : [...L, b])) { pave = keep; return render(); }
+  lastId = Math.max(lastId, b.id); choose({road: pieceOf(b.id)}); toast(id ? 'The road is changed.' : keep.meets.some(m => m.park) ? 'The road is open. It ends at a car park, so some cars will now park there.' : 'The road is open. Drivers find it by themselves.');
+}
+function paveHtml() {
+  const P = pave, B = T.BUILD[P.type], n = P.pts.length;
+  if (!B) return `<h2>Draw a new road</h2><p>What kind of road is it?</p><div class="kinds">${Object.entries(T.BUILD).map(([k, b]) => `<button data-do="type" data-v="${k}"><b>${b.label}</b><br><span class="soft">${b.lanes[1] ? `${lanes(b.lanes[0])} each way` : lanes(b.lanes[0])}, ${shown(startKmh(k))} ${unit()}</span></button>`).join('')}</div><p style="margin-top:12px"><button class="full" data-do="nopave">Cancel</button></p>`;
+  return `<h2>${P.id ? esc(P.name) : 'Draw the road'}</h2><div class="row"><label for="roadType">Kind</label>${pickOne('roadType', Object.entries(T.BUILD).map(([k, b]) => [k, b.label]), P.type)}</div>
+  <p>${!n ? 'Click where the road should start, on a street or a junction.' : P.open ? n < 2 ? 'Click where it should go next.' : 'Keep clicking to go on. Click a street to end there, or click the last dot to end it here.' : 'Press the green tick when you are happy with it.'}</p>
+  ${B.lanes[1] ? '' : '<p class="soft">Traffic runs the way you draw it.</p><p><button class="full" data-do="turnround" ' + (n < 2 ? 'disabled' : '') + '>Turn the direction round</button></p>'}
+  <label class="check"><input type="checkbox" id="over" ${P.over ? 'checked' : ''}>Cross other streets on a bridge</label><p class="soft">${P.over ? 'It joins other streets only at its two ends.' : 'It makes a junction with every street it crosses.'}</p>
+  ${n > 1 ? `<p class="${P.why ? P.open ? 'soft' : 'worse' : P.cuts ? 'worse' : 'soft'}">${P.why ? esc(P.why) : `${far(P.length)} long. ${P.cuts ? `It would cut into ${P.cuts} building${P.cuts > 1 ? 's' : ''}. The simulator allows it, a real city might not.` : P.over ? '' : 'It fits without touching a building.'}`}</p>${!P.why && P.meets.some(m => m.park) ? `<p class="soft">It ends at a car park. About half of the cars going to places within 150 m will use it. That share is an estimate.</p>` : ''}` : ''}
+  <p><button class="main" data-do="finish" ${n < 2 || P.why ? 'disabled' : ''}>${P.id ? 'Keep these changes' : 'Build this road'}</button></p>
+  <h3>Moving bends</h3><p class="soft">Drag a dot to move it. Drag the small dot between two others to make a new bend, or tap it to switch that bit between straight and curved. Tap a dot to choose it, then remove it with the menu on the map.</p>
+  <button class="full" data-do="nopave">Cancel</button>`;
+}
+
+// ---- signs ----
+// The sign pictures, for a box of 40 by 40. view.js draws the same signs on the map from them.
+const SIGN = T.signs = {
+  kmh: v => miles() && map.drive_side !== 'left' ? `<rect x="6" y="2" width="28" height="36" rx="3" fill="#fff" stroke="#14181c" stroke-width="2"/><text x="20" y="13" font-size="8" font-weight="800" text-anchor="middle" fill="#14181c">LIMIT</text><text x="20" y="32" font-size="18" font-weight="800" text-anchor="middle" fill="#14181c">${shown(v)}</text>` : `<circle cx="20" cy="20" r="16" fill="#fff" stroke="#d0142e" stroke-width="5"/><text x="20" y="26.5" font-size="${shown(v) > 99 ? 13 : 17}" font-weight="800" text-anchor="middle" fill="#14181c">${shown(v)}</text>`,
+  lorry: () => '<circle cx="20" cy="20" r="16" fill="#fff" stroke="#d0142e" stroke-width="5"/><path d="M10 15h12v9H10zM23 18h4l3 3v3h-7z" fill="#14181c"/><circle cx="14" cy="25" r="2.2" fill="#14181c"/><circle cx="26" cy="25" r="2.2" fill="#14181c"/>',
+  entry: () => '<circle cx="20" cy="20" r="18" fill="#d0142e" stroke="#fff" stroke-width="2"/><rect x="8" y="16" width="24" height="8" fill="#fff"/>',
+  yield: () => '<path d="M4 7h32L20 35z" fill="#fff" stroke="#d0142e" stroke-width="5" stroke-linejoin="round"/>',
+  stop: () => '<path d="M13 2h14l11 11v14L27 38H13L2 27V13z" fill="#c8201a" stroke="#fff" stroke-width="2"/><text x="20" y="25" font-size="12" font-weight="800" text-anchor="middle" fill="#fff">STOP</text>',
+  main: () => '<path d="M20 2l18 18-18 18L2 20z" fill="#fff" stroke="#14181c" stroke-width="1.5"/><path d="M20 9l11 11-11 11L9 20z" fill="#f2b705"/>'};
+const streetAt = (x, y) => { const p = view.world(x, y); let b = -1, d = Math.max(5, 10 / view.cam.z); level.roads.forEach((r, i) => { const k = T.project(p, r.pts).d - (r.lanes[0] + r.lanes[1]) * T.LANE / 2; if (k < d) { d = k; b = i; } }); return b; };
+const roundLimits = () => (miles() ? [10, 20, 30, 40, 50, 60, 70].map(v => Math.round(v * MILE)) : [20, 30, 50, 70, 90, 100, 120]);
+// Puts the chosen sign on the street under the pointer. The same sign again takes it away.
+function putSign(x, y) {
+  const i = streetAt(x, y); if (i < 0) return; const e = plan.roads[i] || {}, r = level.roads[i], {k, v} = brush;
+  if (k === 'kmh') { const was = e.kmh || r.kmh, off = Math.abs(shown(was) - shown(v)) < 1; if (off && !e.kmh) return toast(`${roadName(i)} has that limit already.`); return edit(p => { if (off) delete road(p, i).kmh; else road(p, i).kmh = v; }); }
+  if (k === 'lorry') return edit(p => { road(p, i).noLorry = !e.noLorry; });
+  const w = view.world(x, y), ends = [r.a, r.b].map((n, j) => ({n, dir: j ? 0 : 1, d: T.dist(w, [level.nodes[n].x, level.nodes[n].y])})).filter(q => !level.nodes[q.n].gate && roadsAt(q.n).length > 2).sort((a, b) => a.d - b.d), q = ends[0];
+  if (!q) return toast('This street has no junction for that sign.'); if (kindOf(q.n) !== 'priority') return toast('That junction has lights or a roundabout, so this sign would change nothing there.');
+  if (!net.along(i, q.dir).length) return toast('No traffic comes to that junction from this street.');
+  edit(p => { const s = node(p, q.n); s.signs = {...s.signs}; if (s.signs[i] === k) delete s.signs[i]; else s.signs[i] = k; });
+}
+const NAMES = {lorry: 'No lorries', yield: 'Give way', stop: 'Stop', main: 'Main road'};
+const brushHtml = () => `<h2>Put up signs</h2><p>${brush.k ? `Now click a street to put up this sign: <b>${brush.k === 'kmh' ? `${shown(brush.v)} ${unit()}` : NAMES[brush.k]}</b>.` : 'Choose a sign in the menu on the map, then click a street.'}</p><p class="soft">Speed limits and “no lorries” count for the street from one junction to the next. Give way, stop and main road signs go to the nearest junction of that street. Click with the same sign again to take it away.</p><button class="full" data-do="nobrush">Done</button>`;
+
+// ---- the menu on the map ----
+// A row of round buttons at the bottom of the map. It offers only what is possible with what is chosen now.
+const ICON = {
+  road: 'M7 21L10 3M17 21L14 3M12 5v2M12 11v2M12 17v2', area: 'M5 8l8-4 7 7-5 9-9-3z', sign: 'M12 14v8M12 2a6 6 0 100 12 6 6 0 000-12zM9 8h6', eye: 'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z', done: 'M6 6l12 12M18 6L6 18', check: 'M5 13l5 5L20 7',
+  priority: 'M4 6h16L12 20z', lights: 'M8 2h8v20H8zM12 6v.1M12 12v.1M12 18v.1', mini: 'M12 10a2 2 0 100 4 2 2 0 000-4zM5 9a8 8 0 0113-2M19 15a8 8 0 01-13 2', ring: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 9a3 3 0 100 6 3 3 0 000-6z', reset: 'M5 5v5h5M5 10a8 8 0 112 8', straight: 'M5 19L19 5', curve: 'M4 19C4 9 11 5 20 5',
+  bridge: 'M2 9h20M5 9v9M19 9v9M5 16c2-5 12-5 14 0', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', bends: 'M4 19l6-11 5 6 5-9M4 19h.1M10 8h.1M15 14h.1M20 5h.1', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', lanes: 'M5 3v18M19 3v18M12 4v3M12 10v4M12 17v3', both: 'M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4', arrow: 'M12 21V4M6 10l6-6 6 6', closed: 'M12 3a9 9 0 100 18 9 9 0 000-18zM6 6l12 12', flip: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4', back: 'M15 5l-7 7 7 7',
+  one: 'M12 21V4M6 10l6-6 6 6', two: 'M8 20V5M5 8l3-3 3 3M16 4v15M13 16l3 3 3-3', dual1: 'M8 20V5M5 8l3-3 3 3M16 20V5M13 8l3-3 3 3', dual2: 'M12 3v18M5 20V5M8 20V5M16 4v15M19 4v15', highway: 'M3 21L8 3M21 21L16 3M11 21V3M13 21V3'};
+let menuWas = '';
+function menu() {
+  const box = $('menu'), svg = (k, turn) => `<svg viewBox="0 0 24 24"${turn === undefined ? '' : ` style="rotate:${Math.round(turn)}deg"`}><path d="${ICON[k]}"/></svg>`;
+  const dot = (act, icon, label, o = {}) => `<button data-do="${act}" ${o.v === undefined ? '' : `data-v="${o.v}"`} ${o.more || ''} ${o.on === undefined ? '' : `aria-pressed="${!!o.on}"`} ${o.off ? 'disabled' : ''} class="${o.cls || ''}"><i>${o.sign ? `<svg viewBox="0 0 40 40">${icon}</svg>` : svg(icon, o.turn)}</i>${label}</button>`;
+  const speed = (act, now) => roundLimits().map(v => dot(act, SIGN.kmh(v), unit(), {v, sign: true, cls: 'sign', on: now !== undefined && Math.abs(shown(now) - shown(v)) < 1, more: `aria-label="Speed limit ${shown(v)} ${unit()}"`}));
+  let title = '', L = [];
+  if (!sim || busy || screen !== 'home') L = [];
+  else if (pave && !pave.type) { title = 'What kind of road?'; L = [...Object.keys(T.BUILD).map(k => dot('type', k, {one: 'One-way', two: 'Two-way', dual1: 'Dual, one way', dual2: 'Dual, both ways', highway: 'Highway'}[k], {v: k})), dot('nopave', 'done', 'Cancel')]; }
+  else if (pave) {
+    const n = pave.pts.length, whole = !pave.open && n > 1, all = k => whole ? pave.pts.slice(1).every(p => !!p[2] === !!k) : !!pave.bend === !!k; title = !pave.open && pave.why || `${T.BUILD[pave.type].label}${n > 1 ? ', ' + far(pave.length) : ''}`;
+    L = [dot('bend', 'straight', 'Straight', {v: 0, on: all(0)}), dot('bend', 'curve', 'Curved', {v: 1, on: all(1)}), ...(whole ? [dot('further', 'plus', 'Go on drawing')] : []), ...(pave.pick !== null && n > 2 ? [dot('unbend', 'bin', 'Remove this bend')] : []), ...(n && pave.open ? [dot('unpave', 'undo', 'Last dot back')] : []), ...(T.BUILD[pave.type].lanes[1] || n < 2 ? [] : [dot('turnround', 'flip', 'Turn round')]), dot('nopave', 'done', 'Cancel'), ...(n > 1 ? [dot('finish', 'check', pave.id ? 'Keep' : 'Build', {off: !!pave.why, cls: 'ok'})] : [])];
+  } else if (brush) { title = brush.k ? 'Click a street to put up this sign' : 'Choose a sign'; L = [...speed('sign', brush.k === 'kmh' ? brush.v : undefined), ...Object.keys(NAMES).map(k => dot('sign', SIGN[k](), NAMES[k], {v: k, sign: true, cls: 'sign', on: brush.k === k})), dot('nobrush', 'done', 'Done')]; }
+  else if (pen) { title = 'Draw an area'; L = [...(pen.pts.length ? [dot('unpen', 'undo', 'Last corner back')] : []), dot('nopen', 'done', 'Cancel'), ...(pen.pts.length > 2 ? [dot('shut', 'check', 'Close outline', {cls: 'ok'})] : [])]; }
+  else if (sel?.area !== undefined) { title = plan.areas[sel.area].name; L = [dot('noarea', 'bin', 'Delete'), dot('back', 'done', 'Done')]; }
+  else if (sel?.car) { title = T.TYPES[sel.car.type].name; L = [dot('back', 'done', 'Done')]; }
+  else if (sel?.node !== undefined) {
+    const n = sel.node, few = roadsAt(n).length < 3, now = kindOf(n); title = nodeName(n);
+    L = [['priority', 'Give way'], ['lights', 'Lights'], ['mini', 'Mini round­about', few], ['ring', 'Round­about', few]].map(([k, l, off]) => dot('kind', k, l, {v: k, on: now === k, off}));
+    if (plan.nodes[n]) L.push(dot('reset', 'reset', n < map.nodes.length ? 'As today' : 'As drawn')); L.push(dot('back', 'done', 'Done'));
+  } else if (sel?.road !== undefined) {
+    const i = sel.road, r = level.roads[i], e = plan.roads[i] || {}, W = e.lanes || r.lanes, edge = level.nodes[r.a].gate || level.nodes[r.b].gate, p = r.pts, turn = d => { const a = d ? p.at(-1) : p[0], b = d ? p[0] : p.at(-1); return Math.atan2(b[0] - a[0], a[1] - b[1]) * 180 / Math.PI; }; title = roadName(i);
+    const back = dot('sub', 'back', 'Back', {v: ''}), now = !W[0] && !W[1] ? 'closed' : !W[1] ? 0 : !W[0] ? 1 : 'both';
+    if (sub === 'kmh') L = [...speed('limit', e.kmh || r.kmh), back];
+    else if (sub === 'way') L = [dot('way', 'both', 'Both ways', {v: 'both', on: now === 'both', turn: turn(0)}), ...[0, 1].map(d => dot('way', 'arrow', bound(i, d), {v: d, on: now === d, turn: turn(d)})), dot('way', 'closed', 'Closed', {v: 'closed', on: now === 'closed'}), back];
+    else if (sub === 'lanes') L = [...[0, 1].filter(d => W[d]).flatMap(d => [dot('lanes', 'minus', `${bound(i, d)}, one fewer`, {v: -1, more: `data-d="${d}"`, off: W[d] < 2}), dot('lanes', 'plus', `${bound(i, d)}, one more`, {v: 1, more: `data-d="${d}"`, off: W[d] > 4})]), back];
+    else L = [dot('sub', SIGN.kmh(e.kmh || r.kmh), 'Speed limit', {v: 'kmh', sign: true, cls: 'sign'}), ...(edge ? [] : [dot('sub', 'both', 'Direction', {v: 'way', turn: turn(0)})]), ...(W[0] + W[1] ? [dot('sub', 'lanes', 'Lanes', {v: 'lanes'})] : []), dot('nolorry', SIGN.lorry(), 'No lorries', {sign: true, cls: 'sign', on: !!e.noLorry}), ...(r.built ? [dot('bends', 'bends', 'Move bends'), dot('noroad', 'bin', 'Remove road')] : []), ...(plan.roads[i] ? [dot('reset', 'reset', r.built ? 'As drawn' : 'As today')] : []), dot('back', 'done', 'Done')];
+  } else L = [dot('newroad', 'road', 'New road'), dot('signs', 'sign', 'Put up signs'), dot('draw', 'area', 'Draw an area'), dot('eye', 'eye', opt.signs === false ? 'Show signs' : 'Hide signs')];
+  const html = L.length ? `${title ? `<p>${esc(title)}</p>` : ''}<div>${L.join('')}</div>` : '';
+  if (html === menuWas) return; menuWas = html;
+  const at = [...box.querySelectorAll('button')].indexOf(document.activeElement); box.innerHTML = html; box.hidden = !html; if (at >= 0) box.querySelectorAll('button')[at]?.focus({preventScroll: true});
+}
+// What the buttons for roads, signs and the menu do. They join the list in press().
+const paving = (b, v, i) => ({
+  newroad: newRoad, type: () => setType(v), nopave: () => { pave = null; render(); }, finish, unpave, unbend, bends: () => reshape(i), noroad: () => { const id = level.roads[i].built; if (rebuilt(L => L.filter(x => x.id !== id))) { sel = null; render(); toast('The road is gone. Undo brings it back.'); } },
+  bend: () => { pave.bend = +v; if (!pave.open) pave.pts = pave.pts.map((p, k) => +v && k ? [p[0], p[1], 1] : p.slice(0, 2)); if (!pave.open && +v && pave.pts.length < 3) toast('Drag the small dot sideways to bend this road.'); paved(); },
+  further: () => { pave.open = true; pave.pick = null; render(); },
+  turnround: () => { const P = pave.pts, flags = P.slice(1).map(p => p[2]).reverse(); pave.pts = P.slice().reverse().map((p, k) => [p[0], p[1], ...(k && flags[k - 1] ? [1] : [])]); paved(); },
+  signs: () => { choose(null); brush = {}; if (opt.signs === false) { opt.signs = true; saveOpt(); } render(); }, sign: () => { brush = isNaN(v) ? {k: v} : {k: 'kmh', v: +v}; render(); }, nobrush: () => { brush = null; render(); }, eye: () => { opt.signs = opt.signs === false; saveOpt(); render(); },
+  sub: () => { sub = v || null; render(); }, limit: () => edit(p => { road(p, i).kmh = +v; }), way: () => setDirs(i, v), nolorry: () => edit(p => { road(p, i).noLorry = !plan.roads[i]?.noLorry; })});
 
 // ---- drawing lane connections on the map ----
 const DYES = ['#ff5a5f', '#ffb400', '#3ddc84', '#35b8ff', '#c77dff', '#ff8fd0', '#b8e04a', '#ff8a3d', '#4fe0d0', '#93a2ff', '#ffe066', '#e58a72'];
@@ -623,13 +807,16 @@ function hit(px, py) {
 const fingers = new Map(); let moved = 0;
 const local = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 // In order of importance: corner of an area, handle or dot at the chosen junction, then the map itself.
-stage.addEventListener('pointerdown', e => { if (e.target.tagName !== 'CANVAS') return; fly = null; stage.setPointerCapture(e.pointerId); fingers.set(e.pointerId, local(e)); if (fingers.size > 1) { knob = null; moved = 99; grip = null; pull = null; if (joins) joins.pull = null; return; } moved = 0;
+stage.addEventListener('pointerdown', e => { if (e.target.tagName !== 'CANVAS') return; fly = null; stage.setPointerCapture(e.pointerId); fingers.set(e.pointerId, local(e)); if (fingers.size > 1) { knob = null; if (pave) pave.hold = null; moved = 99; grip = null; pull = null; if (joins) joins.pull = null; return; } moved = 0;
+  if (pave?.type && !busy) { grabRoad(local(e)); return; }
   if (sel?.area !== undefined && !pen && !busy) { const P = plan.areas[sel.area].pts, q = local(e); let b = 20; P.forEach((p, i) => { const d = px(p, q); if (d < b) { b = d; knob = {i, pts: P.map(p => p.slice())}; } }); if (knob) return; }
   if (joins && !busy) { const p = view.world(...local(e)); const a = near(joins.pads, p); grip = near(joins.from, p); if (a && (!grip || T.dist(a.p, p) < T.dist(grip.p, p))) { grip = null; pull = joins.pull = {pad: a, less: a.has < 0 || ctrl(e)}; armed = null; joins.active = null; return; } if (grip) { joins.active = grip; joins.at = null; } }
 });
 stage.addEventListener('pointermove', e => {
   const p = local(e), q = fingers.get(e.pointerId);
   if (knob && q) { moved += T.dist(p, q); fingers.set(e.pointerId, p); knob.pts[knob.i] = view.world(...p); return; }
+  if (pave?.type && !busy) { if (pave.hold && q) { moved += T.dist(p, q); fingers.set(e.pointerId, p); if (moved > 5) dragRoad(p); return; } if (!q) { hoverRoad(p, e.pointerType === 'touch' || e.target.tagName !== 'CANVAS'); return; } pave.at = null; }
+  if (brush && !q && !busy && e.target.tagName === 'CANVAS') { const i = streetAt(...p); hover = i < 0 ? null : {road: i}; stage.style.cursor = hover ? 'copy' : 'grab'; return; }
   if (pen) { pen.close = pen.pts.length > 2 && px(pen.pts[0], p) < 16; pen.at = e.pointerType === 'touch' ? null : view.world(...p); if (!q) { stage.style.cursor = pen.close ? 'pointer' : 'crosshair'; return; } }
   if (pull) { if (q) { moved += T.dist(p, q); fingers.set(e.pointerId, p); pull.px = p; if (moved > 5) stretch(view.world(...p), pull.pad.has < 0 || ctrl(e)); } return; }
   if (joins) {
@@ -642,7 +829,7 @@ stage.addEventListener('pointermove', e => {
   }
   overZone = !q && level && !busy && e.target.tagName === 'CANVAS' ? view.zoneAt(view.world(...p)) : null;
   if (overZone) { hover = null; stage.style.cursor = 'pointer'; return; }
-  if (!q) { if (level && e.target.tagName === 'CANVAS') { if (sel?.area !== undefined && plan.areas[sel.area].pts.some(k => px(k, p) < 16)) { hover = null; stage.style.cursor = 'move'; return; } hover = hit(...p); if (hover?.road !== undefined && carAt(...p)) { hover = null; stage.style.cursor = 'pointer'; return; } stage.style.cursor = hover ? 'pointer' : 'grab'; } return; }
+  if (!q) { if (level && e.target.tagName === 'CANVAS') { if (sel?.area !== undefined && plan.areas[sel.area].pts.some(k => px(k, p) < 16)) { hover = null; stage.style.cursor = 'move'; return; } if (view.signAt(...p)) { hover = null; stage.style.cursor = 'pointer'; return; } hover = hit(...p); if (hover?.road !== undefined && carAt(...p)) { hover = null; stage.style.cursor = 'pointer'; return; } stage.style.cursor = hover ? 'pointer' : 'grab'; } return; }
   if (fingers.size === 1) { view.cam.x -= (p[0] - q[0]) / view.cam.z; view.cam.y -= (p[1] - q[1]) / view.cam.z; view.clampCam(); moved += T.dist(p, q); }
   else { const o = [...fingers].find(f => f[0] !== e.pointerId)[1]; view.zoom(T.dist(p, o) / Math.max(T.dist(q, o), 1), (p[0] + o[0]) / 2, (p[1] + o[1]) / 2); moved = 99; }
   fingers.set(e.pointerId, p);
@@ -651,6 +838,8 @@ stage.addEventListener('pointermove', e => {
 const lift = e => {
   const was = fingers.delete(e.pointerId), up = e.type === 'pointerup';
   if (was && knob) { const k = knob, i = sel?.area; knob = null; if (up && moved > 4 && i !== undefined && !busy) edit(p => { p.areas[i].pts = k.pts.map(q => q.map(Math.round)); }); return; }
+  if (was && pave) { if (pave.type && !busy) liftRoad(local(e), up); return; }
+  if (was && brush) { if (up && moved < 6 && !fingers.size && !busy) putSign(...local(e)); return; }
   if (was && pen) {
     if (!up || moved > 6 || fingers.size || busy) return;
     const q = local(e); if (pen.pts.length > 2 && px(pen.pts[0], q) < 20) return shutPen();
@@ -680,21 +869,22 @@ stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel
 stage.addEventListener('wheel', e => { e.preventDefault(); fly = null; if (level) view.zoom(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)), ...local(e)); }, {passive: false});
 $('in').onclick = () => view.zoom(1.5); $('out').onclick = () => view.zoom(1 / 1.5);
 $('play').onclick = () => { running = !running; bar(); };
-$('undo').onclick = () => { if (pen) { if (pen.pts.length) pen.pts.pop(); else pen = null; render(); return; } if (draft) { draft = null; joins = null; render(); return; } if (undo.length && !busy) { redo.push(plan); use(undo.pop()); } };
-$('redo').onclick = () => { if (redo.length && !busy && !pen) { undo.push(plan); use(redo.pop()); } };
+$('undo').onclick = () => { if (pave) return unpave(); if (pen) { if (pen.pts.length) pen.pts.pop(); else pen = null; render(); return; } if (draft) { draft = null; joins = null; render(); return; } if (undo.length && !busy) { redo.push(plan); use(undo.pop()); } };
+$('redo').onclick = () => { if (redo.length && !busy && !pen && !pave) { undo.push(plan); use(redo.pop()); } };
 $('speed').onclick = e => { if (e.target.dataset.s) { opt.speed = +e.target.dataset.s; saveOpt(); bar(); } };
 $('city').onchange = e => { if (busy) { e.target.value = opt.city; return toast('Wait for the test to finish, or cancel it.'); } if (e.target.value === 'import') { e.target.value = opt.city; showImport(); } else open(e.target.value); };
 function bar() { $('play').textContent = running ? 'Pause' : 'Play'; for (const b of $('speed').children) b.setAttribute('aria-pressed', +b.dataset.s === opt.speed); }
 addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !level) return;
   const k = e.key, pan = 80 / view.cam.z, mod = e.ctrlKey || e.metaKey;
+  if (pave && (k === 'Enter' && e.target.tagName !== 'BUTTON' || k === 'Escape' || k === 'Backspace' || k === 'Delete')) { e.preventDefault(); if (k === 'Enter') finish(); else if (k === 'Escape') { pave = null; render(); } else if (pave.pick != null) unbend(); else unpave(); return; }
   if (pen && (k === 'Enter' && e.target.tagName !== 'BUTTON' || k === 'Escape' || k === 'Backspace')) { e.preventDefault(); if (k === 'Enter') shutPen(); else { if (k === 'Escape') pen = null; else pen.pts.pop(); render(); } return; }
   if (mod && k.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); } else if (mod && k.toLowerCase() === 'y') { e.preventDefault(); $('redo').click(); }
   else if (mod || e.altKey) return;
   else if (k === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('play').click(); }
   else if (k === '+' || k === '=') view.zoom(1.3); else if (k === '-') view.zoom(1 / 1.3);
   else if (k === 'Escape' && pull) { pull = null; if (joins) joins.pull = null; }
-  else if (k === 'Escape' && !busy) { if (armed || draft) { armed = null; draft = null; joins = null; render(); } else choose(null); }
+  else if (k === 'Escape' && !busy) { if (brush || sub) { brush = null; sub = null; render(); } else if (armed || draft) { armed = null; draft = null; joins = null; render(); } else choose(null); }
   else if (k.startsWith('Arrow') && e.target === stage) { e.preventDefault(); view.cam.x += k === 'ArrowLeft' ? -pan : k === 'ArrowRight' ? pan : 0; view.cam.y += k === 'ArrowUp' ? -pan : k === 'ArrowDown' ? pan : 0; view.clampCam(); }
 });
 for (const how of ['keydown', 'keyup']) addEventListener(how, e => {  // Ctrl turns every + into a −, also in the middle of a drag
@@ -717,8 +907,8 @@ async function open(city) {
   if (turn !== load) return;
   if (cities[city].big) await new Promise(r => setTimeout(r, 40));   // let the message appear first
   if (turn !== load) return;
-  opt.city = city; $('city').value = city; level = cities[city]; level.units = level.units || (level.at ? T.unitsAt(...level.at) : 'kmh'); base = new T.Network(level, null); base.pairs = base.gatePairs();
-  sim = null; undo = []; redo = []; sel = null; pen = null; knob = null; result = null; screen = 'home';
+  opt.city = city; $('city').value = city; map = level = cities[city]; level.units = level.units || (level.at ? T.unitsAt(...level.at) : 'kmh'); base = new T.Network(level, null); base.pairs = base.gatePairs();
+  sim = null; undo = []; redo = []; sel = null; pen = null; pave = null; brush = null; sub = null; knob = null; result = null; screen = 'home';
   let p = cleanPlan(store.get('ctl-plan-' + city) || {}); if (T.check(level, p, base)) p = blank();
   view.setLevel(level); view.setZones(growth()); use(p); saveOpt();
   sim = new T.Sim(net, new T.Demand(base, 1, settings()));
@@ -734,7 +924,7 @@ function stats() {
   let v = 0, n = 0; for (const l of net.links) for (const k of l.lanes) for (const c of k.cars) { v += c.v; n++; }
   $('stats').innerHTML = `<span><b>${n}</b>vehicles</span><span><b>${n ? shown(v / n * 3.6) : 0}</b>${unit()} average</span><span><b>${sim.stuck}</b>stuck over a minute</span>${view.city ? '<span>Orange is slow, red is jammed. Zoom in to see vehicles.</span>' : ''}`;
   if (busy) return;
-  if (!sel && !pen && screen === 'home') { jams(); aims(); }
+  if (!sel && !pen && !pave && !brush && screen === 'home') { jams(); aims(); }
   if (sel?.car) { const c = sel.car, on = alive(c), el = $('carNow'); if (el) el.textContent = on ? `${c.frozen ? 'Broken down' : c.v < .3 ? 'Standing still' : `Driving at ${shown(c.v * 3.6)} ${unit()}`}. On the road for ${Math.floor((sim.now - c.born) / 60)} min ${Math.round((sim.now - c.born) % 60)} s.` : 'It has arrived.'; if (on) sel.way = wayOf(c); else sel.way = null; }
   const el = $('nodeNow'), rl = $('roadNow');
   if (el) { let q = 0, w = 0; for (const l of net.links) { if (net.nodes[l.to].origin !== sel.node) continue; q += l.loss; for (const k of l.lanes) if (k.cars[0]) w = Math.max(w, sim.now - k.cars[0].entered); } el.textContent = `${Math.round(q)} vehicles held up here now. Longest wait at the front: ${Math.round(w)} s.`; }
@@ -759,7 +949,7 @@ function frame(t) {
   const areas = (plan.areas || []).map((a, i) => ({pts: knob && sel?.area === i ? knob.pts : a.pts, sel: sel?.area === i, kind: a.kind}));
   const plates = (tags || []).concat((plan.areas || []).map((a, i) => { const X = areas[i].pts.map(p => p[0]), Y = areas[i].pts; return {text: `${a.name}: ${a.out === a.in ? percent(a.out) : percent(a.out) + ' out, ' + percent(a.in) + ' in'}`, at: [[(Math.min(...X) + Math.max(...X)) / 2, Math.min(...Y.map(p => p[1])) - 16 / view.cam.z]]}; }));
   if (sel?.car && sel.way && alive(sel.car)) { const c = sel.car; sel.way.pts[0] = sim.pose(c, running && !busy ? c.v * acc : 0).slice(0, 2); if (sel.last !== c.link || (tick === 0)) { sel.last = c.link; sel.way = wayOf(c); } }
-  view.frame(sim, acc, {zone: overZone, areas, pen, dye: opt.dye, car: sel?.car, route: sel?.car ? sel.way : null, sel: sel?.area !== undefined || sel?.car ? null : sel, hover: pen ? null : hover, tags: plates, joins, delta: screen === 'result' && result ? result.delta : null});
+  view.frame(sim, acc, {zone: overZone, areas, pen, pave: busy ? null : pave, signs: opt.signs !== false && screen !== 'result', dye: opt.dye, car: sel?.car, route: sel?.car ? sel.way : null, sel: sel?.area !== undefined || sel?.car ? null : sel, hover: pen ? null : hover, tags: plates, joins, delta: screen === 'result' && result ? result.delta : null});
 }
 
 // ---- maps of one's own ----
@@ -778,7 +968,7 @@ function listMaps() {
   if (Object.keys(mine).length) { const g = document.createElement('optgroup'); g.label = 'My maps'; for (const k in mine) g.append(new Option(mine[k].name, k)); box.append(g); }
   box.append(new Option('Import my own map…', 'import')); box.value = opt.city;
 }
-function showImport() { if (busy) return toast('Wait for the test to finish, or cancel it.'); if (want.again) want = {...want, where: '', mapname: '', side: 'auto', span: '1000', detail: 'all', link: null, again: null}; want.join = null; pen = null; sel = null; joins = null; result = null; screen = 'import'; panel.scrollTop = 0; render(); }
+function showImport() { if (busy) return toast('Wait for the test to finish, or cancel it.'); if (want.again) want = {...want, where: '', mapname: '', side: 'auto', span: '1000', detail: 'all', link: null, again: null}; want.join = null; pen = null; pave = null; brush = null; sel = null; joins = null; result = null; screen = 'import'; panel.scrollTop = 0; render(); }
 // The same place, size and name as before, so that only the download is left to do.
 async function again(key) {
   if (busy) return toast('Wait for the test to finish, or cancel it.');
@@ -968,7 +1158,7 @@ if (!HOME && window.claude?.use) window.claude.use('downloads').then(d => { save
 // A file with saved maps starts with this, so it can be told from a map file. to64: a file as base64, to put it into JSON.
 const MARK = '{"city-traffic-lab":1';
 const to64 = b => new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => fail(r.error); r.readAsDataURL(b); });
-const changed = p => !!p && !!(Object.keys(p.nodes || {}).length || Object.keys(p.roads || {}).length || p.areas?.length);
+const changed = p => !!p && !!(Object.keys(p.nodes || {}).length || Object.keys(p.roads || {}).length || p.areas?.length || p.built?.length);
 async function saveMaps(only) {                  // only: the key of one map or city; without it everything is saved
   if (busy) return toast('Wait for the test to finish, or cancel it.');
   const parts = [MARK + ',"maps":['], plans = {}; let n = 0;
