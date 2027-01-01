@@ -98,6 +98,23 @@ A traffic simulator that runs in the browser.
 - "Import again" fills in the place, size and name of a saved map, and the fresh map replaces it under the same key. `Traffic.carryPlan(old, fresh, plan)` moves the plan and areas over by position, because street numbers can change. Changes that no longer fit are left out.
 - Check: `node tests/carry.js some-imported-map.json`.
 
+## Updating a saved map
+
+- `level.reads` says what the importer could read when a map was made. `READS` in `import.js` is the number of today, and `NEWS` says what came with each number. `T.lacks(level)` gives the numbers that a map lacks. Maps without `reads` count as 1, or as 2 when they have car parks.
+- To make the importer read something more: raise `READS` and add a line to `NEWS`. The names there need translations.
+- The page then shows "This map can show more now" (`newsHtml`) and an Update button in the list of maps (`stale`). `freshen()` builds the map again from the map files that the browser keeps (`raw:…`), so nothing is downloaded. Maps without those files go through "Import again". Both move the plan over with `carryPlan`.
+- The amount of traffic is worked out again, because bumps and crossings take time.
+
+## What an import reads along a street
+
+- On a street of the map: `bumps: [metres]`, `walks: [metres]` (crossings with lights), `limits: {direction: [[metres, km/h]]}` and `noLorry`. They mean the same as in a plan. A crossing starts with the times in `WALK`, because OpenStreetMap doesn't say them.
+- Bumps come from `traffic_calming` (bump, hump, table, cushion and the like, not islands or chicanes). Crossings come from `crossing=traffic_signals`, but not near a junction with lights, because those belong to its lights. Lorry bans come from `hgv` and `goods` (no, destination, delivery, private).
+- While the importer joins and straightens streets, an edge has `pace`, the length and limit of its pieces in each direction, and `posts`, the places of bumps and crossings. `along` turns them into metres at the end. A piece shorter than 30 m (`SHORT`) gets no signs, and a piece without a limit on the map takes the one beside it.
+- `whole()` keeps the limits of the pieces that it joins as signs, so maps saved earlier get those too.
+- A plan adds its own things, and `roads[id].off = {bumps, walks, limits}` takes those of the map away, by metres. So plans and links from before still mean the same. `postsAlong` puts both together: something of the plan close to one of the map (`BESIDE`) stands in its place, and a limit for the whole street (`kmh`) replaces the signs of the map. `noLorry: false` opens a street to lorries.
+- Not read yet: lane arrows, bus lanes beside other lanes, turn bans, give way and stop signs. The built-in cities have none of this, because their data is made in another way.
+- Check: `node tests/reads.js`, or with an .osm file behind it.
+
 ## Links for turning round
 
 - Where a road has two carriageways, OpenStreetMap often has short links between them that only serve to turn round. Each one makes two junctions, and then the carriageways can't become one street. `unturn` in `import.js` leaves such a link out when it is shorter than 30 m, nothing else joins there, and drivers can turn round within 3 km anyway.
@@ -216,6 +233,7 @@ A traffic simulator that runs in the browser.
 
 - In a plan: `roads[id].limits = {direction: [[metres, km/h]]}`, measured from the start of the street in that direction. A sign counts up to the next sign or junction. `roads[id].bumps = [metres]` goes along the points of the street, and a bump lies across all lanes.
 - `Network._signs` turns them into `link.zones` and `link.bumps`. Vehicles brake early and gently (`EASE`) in `Sim._move`. Everything that compares a speed with the limit has to use `limitAt(link, metres)`.
+- Imported maps have signs and bumps of their own, see "What an import reads along a street".
 - `reseat` and `carryPlan` keep both where they stand when streets are cut, renumbered or turned round.
 - On the page a sign or bump is a "post". `mark` is the chosen one, `haul` the one being dragged, and `ghostOf` says what the map shows before the click. Setting the limit of the whole street leaves its signs alone.
 
@@ -227,7 +245,7 @@ A traffic simulator that runs in the browser.
 - `walk.live` holds the lights and the people. `Sim.adopt` keeps it for a crossing that stays in its place. People have random numbers of their own, drawn from the place and the seed, so the trips stay the same whatever the plan.
 - `Sim._held` is how far a vehicle may drive before it has to wait there, also for a crossing just after the next junction. Vehicles don't stop on the crossing when a queue stands behind it. While it is red, `_roomBefore` keeps vehicles from waiting on the junction in front of it, and `_revoke` takes back a turn that was granted already.
 - On the page a crossing is a post like a bump (`kind: 'walk'`), and `walkHtml` is its panel. At junctions, "Add a step for people on foot" adds an ordinary empty step, and `View.walkers` draws people there for show.
-- The importer does not make crossings. It only uses `crossing=traffic_signals` to find lights at junctions, as before.
+- An import brings the crossings of the map, see "What an import reads along a street".
 - Check: `node tests/walks.js data/london.json`.
 
 ## Directions that only buses may use
