@@ -3,7 +3,7 @@
 <title>City traffic lab</title>
 <meta name="description" content="A city traffic simulator on real street maps, seen from above: London, Paris, New York, or any place you import from OpenStreetMap. You click a junction or a street to turn a crossroads into a roundabout, retime traffic lights, set priority signs, draw which lane leads where by dragging coloured arrows, draw round an area to raise or lower its traffic, see where every vehicle is going (home, work, school, shops, pub, hospital), add bus lanes, speed limits and one-way streets, then test the plan against today's streets to see if the jams improve. Similar to traffic management mods for city-building games.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cookie&family=Overpass:wght@400;600;800&display=swap">
 <style>
 :root{color-scheme:light dark;--sign:light-dark(#00539f,#004077);--bg:light-dark(#fff,#15191e);--ink:light-dark(#14181c,#eef1f3);--soft:light-dark(#5a636b,#a5afb8);--line:light-dark(#d9dde0,#333b43);--field:light-dark(#f1f3f4,#232a31);--pick:light-dark(#00539f,#7cbcf5);--onpick:light-dark(#fff,#07131f);--bad:light-dark(#c8201a,#ff7468)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -12,7 +12,9 @@
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Overpass,"Helvetica Neue",Arial,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 372px;overflow:hidden}
 header{grid-column:1/-1;background:var(--sign);color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px}
-#links{margin-left:auto;display:flex;flex-wrap:wrap;gap:2px 12px;font-size:14px}#links a{color:#fff}
+#links{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:14px}#links a{color:#fff}
+/* The colours and font of the button that buymeacoffee.com makes. Theirs is a script from their server; a plain link also works offline. */
+#coffee{display:flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid #000;border-radius:6px;background:#FF5F5F;font:22px/1.2 Cookie,cursive;text-decoration:none;white-space:nowrap}#coffee:hover{background:#f04e4e}#coffee svg{height:20px}
 h1{font-size:22px;line-height:1.05;font-weight:800;margin:0 4px 0 0}
 h2{font-size:21px;line-height:1.15;font-weight:800;margin:0 0 4px}
 h3{font-size:16px;font-weight:800;margin:22px 0 8px}
@@ -75,7 +77,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 .sheet{padding:10px 2px 14px}.paint{position:relative;padding-top:10px;margin-bottom:6px}.paint .hours{background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat;border-top:1px solid var(--line)}.paint .hours i{background:var(--pick)}.paint.can{touch-action:none;cursor:crosshair;user-select:none}
 .paint em{position:absolute;right:0;top:10px;font-style:normal;font-size:12px;color:var(--soft);pointer-events:none;background:var(--bg);padding:0 2px;line-height:1.1;z-index:1}.paint em+em{margin-top:-4px}
 .set{display:flex;flex-wrap:wrap;gap:6px;align-items:end;margin-bottom:10px}.set label{flex:1;font-size:14px;color:var(--soft)}.set select{display:block;width:100%;padding:4px 4px;color:var(--ink);font-size:15px}
-@media(max-width:760px){body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}#panel{border:0;border-top:1px solid var(--line);padding:14px 16px 28px}h1{order:-2;flex:1 0 calc(100% - 140px);font-size:20px}#links{order:-1;flex-direction:column;align-items:flex-end}#share span{display:none}#stats{font-size:13px;gap:0 12px;padding:6px 10px}#stats b{font-size:16px}header{gap:6px;padding:8px 12px}#menu{max-width:calc(100% - 16px);padding:6px;bottom:30px}#menu div{flex-wrap:nowrap;justify-content:safe center;overflow-x:auto}#menu button{flex:none;width:56px;min-height:54px;font-size:12px}#menu i{width:36px;height:36px}#menu .sign svg{width:34px;height:34px}#menu p{font-size:13px;margin-bottom:3px}#zoom{top:52px;bottom:auto}#toast{top:56px}}
+@media(max-width:760px){body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}#panel{border:0;border-top:1px solid var(--line);padding:14px 16px 28px}h1{order:-2;flex:1 0 calc(100% - 170px);font-size:20px}#links{order:-1;flex-direction:column;align-items:flex-end}#share span{display:none}#stats{font-size:13px;gap:0 12px;padding:6px 10px}#stats b{font-size:16px}header{gap:6px;padding:8px 12px}#menu{max-width:calc(100% - 16px);padding:6px;bottom:30px}#menu div{flex-wrap:nowrap;justify-content:safe center;overflow-x:auto}#menu button{flex:none;width:56px;min-height:54px;font-size:12px}#menu i{width:36px;height:36px}#menu .sign svg{width:34px;height:34px}#menu p{font-size:13px;margin-bottom:3px}#zoom{top:52px;bottom:auto}#toast{top:56px}}
 </style></head><body>
 <header>
 <h1>City traffic lab</h1>
@@ -85,7 +87,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 <button id="undo">Undo</button><button id="redo">Redo</button>
 <button id="share" aria-label="Share my city">Share<span> my city</span></button>
 <div id="links"><a id="source" href="https://github.com/Vanord/traffic-simulator">Source on GitHub</a>
-<a id="coffee" href="https://buymeacoffee.com/vanord" target="_blank" rel="noopener" translate="no">Buy Me a Coffee</a></div>
+<a id="coffee" href="https://buymeacoffee.com/vanord" target="_blank" rel="noopener" translate="no"><svg viewBox="0 0 16 20" aria-hidden="true" stroke="#000" stroke-linejoin="round"><path d="M3 6l1.5 13h7L13 6z" fill="#fff"/><path d="M3.5 10l.7 5.5h7.6l.7-5.5z" fill="#FFDD00"/><path d="M1.5 3.5h13V6h-13zM3.5 1h9l1 2.5h-11z" fill="#fff"/></svg>Buy me a coffee</a></div>
 </header>
 <main id="stage" tabindex="0" aria-label="Street map with live traffic. Click a junction or a street to change it."><canvas id="ground"></canvas><canvas id="live"></canvas>
 <div id="stats"></div><div id="menu" role="toolbar" aria-label="What you can do here" hidden></div><div id="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button></div>
