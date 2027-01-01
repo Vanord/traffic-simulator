@@ -26,6 +26,8 @@ node tests/kinds.js - data/paris.json
 node tests/first-exit.js .. data/london.json
 node tests/days.js - data/london.json
 node tests/built.js data/london.json
+node tests/posts.js data/london.json
+node tests/whole.js data/london.json
 ```
 
 There is no test runner. Each script prints its counts: overlaps, `bad` and `nan` should be 0, and no line should say `FAIL`. They take up to a minute each, so run the ones for what you changed. `big.js` and `carry.js` need an imported map saved as JSON. Also open the page and try the change, because nothing tests `app.js` and `view.js`.
@@ -40,6 +42,7 @@ There is no test runner. Each script prints its counts: overlaps, `bad` and `nan
 - A `Network` is never changed after it is built. Every edit builds a new one and `Sim.adopt` moves the vehicles over.
 - Roads that people draw (`plan.built`) cut streets in two and shift numbers. Use `rebuilt()` to change them, and `road.root` to compare a street with today's.
 - Every change to a plan goes through `edit()` in `app.js`. A new field in a plan also needs `tidy`, `cleanPlan`, `changes` and `carryPlan`.
+- The page works on `T.whole(map)`, where a street that nothing joins is one piece. Plans without `form: 2` count on the map before that, see `T.planOnWhole`.
 - Plans and maps are saved in visitors' browsers (`ctl-*` in localStorage, `city-traffic-lab` in IndexedDB). Keep old ones readable.
 - Text from maps, plans or people goes through `esc()` before it becomes HTML.
 - Keep vehicles and streets simple to draw. Large maps have thousands of vehicles.

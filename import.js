@@ -554,12 +554,53 @@ async function findFlow(level, step, per) {                      // per: vehicle
   }
   return level.flow = Math.round(best / 50) * 50;
 }
+// A street that no other street joins is one street, also where the map has it in pieces. whole(map) gives the map with such pieces joined,
+// whole(map).from says which old streets each new one is made of. The longest piece decides the lanes, the limit and the name. Pieces stay
+// apart where the street starts to be one-way, goes onto a bridge, or turns a sharp corner.
+const wholes = new WeakMap();
+function whole(map) {
+  if (wholes.has(map)) return wholes.get(map);
+  const size = r => T.lengths(r.pts).pop(), flip = q => ({...q, r: {...q.r, a: q.r.b, b: q.r.a, pts: q.r.pts.slice().reverse(), lanes: q.r.lanes.slice().reverse()}, parts: q.parts.slice().reverse().map(x => ({...x, turned: !x.turned}))});
+  const at = map.nodes.map(() => []), all = map.roads.map((r, i) => ({r, main: size(r), parts: [{i, turned: false, size: size(r)}]})); for (const q of all) { at[q.r.a].push(q); at[q.r.b].push(q); }
+  const gone = new Set(), live = new Set(all);
+  map.nodes.forEach((n, k) => {
+    let [x, y] = at[k]; if (at[k].length !== 2 || x === y || n.gate || n.signal || n.ring || n.mini) return;
+    const was = [x, y]; if (x.r.b !== k) x = flip(x); if (y.r.a !== k) y = flip(y);
+    if (x.r.a === y.r.b || x.r.level !== y.r.level || x.r.lanes.some((v, d) => !v !== !y.r.lanes[d])) return;
+    const P = x.r.pts, Q = y.r.pts, c = T.lengths(P), e = T.lengths(Q), a = T.unit(T.sample(P, c, Math.max(0, c.at(-1) - 8)), P.at(-1)), b = T.unit(Q[0], T.sample(Q, e, Math.min(8, e.at(-1)))); if (a[0] * b[0] + a[1] * b[1] < .5) return;
+    const main = x.main >= y.main ? x : y, q = {r: {...main.r, a: x.r.a, b: y.r.b, pts: [...P, ...Q.slice(1)], name: main.r.name || x.r.name || y.r.name}, main: main.main, parts: [...x.parts, ...y.parts]};
+    gone.add(k); live.add(q); for (const o of was) live.delete(o); for (const j of new Set([q.r.a, q.r.b])) at[j] = at[j].map(o => was.includes(o) ? q : o);
+  });
+  if (!gone.size) { wholes.set(map, map); return map; }
+  const list = [...live].sort((x, y) => Math.min(...x.parts.map(p => p.i)) - Math.min(...y.parts.map(p => p.i))), num = []; let n = 0; map.nodes.forEach((_, i) => { num[i] = gone.has(i) ? -1 : n++; });
+  const where = new Map(); list.forEach((q, j) => { const L = q.parts.reduce((s, p) => s + p.size, 0); let s = 0; for (const p of q.parts) { where.set(p.i, {j, turned: p.turned, from: p.turned ? L - s - p.size : s, back: p.turned ? s : L - s - p.size}); s += p.size; } });
+  const out = {...map, nodes: map.nodes.filter((_, i) => !gone.has(i)), roads: list.map(q => ({...q.r, a: num[q.r.a], b: num[q.r.b]}))};
+  out.bus_lines = (map.bus_lines || []).map(line => {
+    const legs = [], of = []; for (const [i, d] of line.legs) { const w = where.get(i), e = w.turned ? 1 - d : d, l = legs[legs.length - 1]; if (!l || l[0] !== w.j || l[1] !== e) legs.push([w.j, e]); of.push([legs.length - 1, d ? w.back : w.from]); }
+    return {...line, legs, stops: line.stops.map(([k, m]) => [of[k][0], Math.round((of[k][1] + m) * 10) / 10])};
+  });
+  Object.defineProperty(out, 'from', {value: list.map(q => q.parts.map(p => p.i))});      // not copied into workers or files
+  Object.defineProperty(out, 'gone', {value: [...gone]}); wholes.set(map, out); return out;
+}
+// Takes a plan made on the map with its pieces over to the map with whole streets. Where somebody changed one piece, the street stays split.
+function planOnWhole(map, plan) {
+  const to = whole(map), p = JSON.parse(JSON.stringify(plan)); if (to === map || !Object.keys(p.nodes || {}).length && !Object.keys(p.roads || {}).length) return p;
+  const before = T.extend(map, p), splits = [];      // near: these may stand close to a junction
+  let id = Math.max(0, ...(p.built || []).map(b => b.id));
+  for (const parts of to.from) if (parts.length > 1) {
+    const mine = before.roads.map((r, i) => i).filter(i => parts.includes(before.roads[i].root ?? i)); if (!mine.some(i => p.roads[i])) continue;
+    const main = parts.reduce((a, b) => T.lengths(map.roads[a].pts).pop() >= T.lengths(map.roads[b].pts).pop() ? a : b);
+    for (const i of mine) { const e = p.roads[i] = {...p.roads[i]}, r = before.roads[i]; if (r.lanes.join() !== map.roads[main].lanes.join()) e.lanes = e.lanes || r.lanes.slice(); if (r.kmh !== map.roads[main].kmh) e.kmh = e.kmh || r.kmh; }
+    for (const n of to.gone) if (parts.filter(i => map.roads[i].a === n || map.roads[i].b === n).length === 2) splits.push({id: ++id, type: 'split', near: true, pts: [[map.nodes[n].x, map.nodes[n].y]]});
+  }
+  const q = carryPlan(map, to, p, splits).plan; for (const i in q.roads) if (!Object.keys(q.roads[i]).length) delete q.roads[i]; return q;
+}
 // Takes a plan made on an older copy of a map over to a fresh one. Streets and junctions are found again by where they are.
-function carryPlan(old, fresh, plan) {
+function carryPlan(old, fresh, plan, more = []) {                 // more: splits to add
   const at = old.at && fresh.at ? [(old.at[1] - fresh.at[1]) * 111320 * Math.cos(fresh.at[0] * Math.PI / 180), (fresh.at[0] - old.at[0]) * 110574] : [0, 0], mv = p => [p[0] + at[0], p[1] + at[1]];
   const spot = (l, n) => [l.nodes[n].x, l.nodes[n].y], mid = r => { const c = T.lengths(r.pts); return T.sample(r.pts, c, c[c.length - 1] / 2); };
   // Drawn roads move over first, because the numbers of everything else depend on them.
-  const built = [], plain = fresh; for (const b of plan.built || []) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!T.check(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null))) built.push(q); }
+  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!T.check(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null))) built.push(q); }
   old = T.extend(old, plan); fresh = T.extend(fresh, {built});
   const N = new Map(), R = new Map();
   // Number of the same junction or street on the fresh map. Junctions may have moved 12 m. A street may also be drawn the other way round.
@@ -589,7 +630,8 @@ function carryPlan(old, fresh, plan) {
     if (e.joins) for (const d in e.joins) { e.joins[d] = lanes(e.joins[d]); if (!e.joins[d]) ok = false; }
     if (ok && k[1]) {
       for (const f of ['lanes', 'bus']) if (e[f]) e[f].reverse();
-      for (const f of ['arrows', 'joins', 'extra', 'first']) if (e[f]) { const q = {}; for (const d in e[f]) q[1 - d] = e[f][d]; e[f] = q; }
+      if (e.bumps) { const L = Math.round(T.lengths(old.roads[i].pts).pop()); e.bumps = e.bumps.map(m => L - m).reverse(); }
+      for (const f of ['arrows', 'joins', 'extra', 'first', 'limits']) if (e[f]) { const q = {}; for (const d in e[f]) q[1 - d] = e[f][d]; e[f] = q; }
     }
     items.push(ok ? ['roads', k[0], e] : null);
   }
@@ -606,5 +648,5 @@ const pack = async text => typeof CompressionStream === 'undefined' ? new Blob([
 const unpack = async b => typeof b === 'string' ? b : b.type === 'application/gzip' ? new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).text() : b.text();
 // Kilometres of lane on a map, a measure of how much traffic it can take.
 const lanesKm = level => { let km = 0; for (const r of level.roads) for (let i = 1; i < r.pts.length; i++) km += dist(r.pts[i - 1], r.pts[i]) * (r.lanes[0] + r.lanes[1]) / 1000; return km; };
-T.lanesKm = lanesKm; T.pack = pack; T.unpack = unpack; T.boxOf = boxOf; T.faulty = faulty; T.carryPlan = carryPlan; T.importOsm = importOsm; T.findFlow = findFlow;
+T.lanesKm = lanesKm; T.pack = pack; T.unpack = unpack; T.boxOf = boxOf; T.faulty = faulty; T.carryPlan = carryPlan; T.whole = whole; T.planOnWhole = planOnWhole; T.importOsm = importOsm; T.findFlow = findFlow;
 })(Traffic);
