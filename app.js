@@ -218,7 +218,7 @@ const setHours = (k, H) => edit(p => { const d = p.days?.[dayKey()]; if (d) { if
 function copyDay() {
   if (Object.keys(plan.days || {}).length >= 12) return toast('A map can have 12 days of your own. Delete one first.');
   const key = newKey(plan.days, 'day'), d = clone(allDays()[dayKey() || 'weekday']), names = new Set(Object.values(allDays()).map(x => x.name)); let n = 1, name;
-  do { name = (d.name.startsWith('My ') ? d.name.replace(/ \d+$/, '') : 'My ' + d.name[0].toLowerCase() + d.name.slice(1)).slice(0, 36) + (n++ > 1 ? ' ' + n : ''); } while (names.has(name));
+  do { name = ('Copy of ' + d.name.replace(/^Copy of | \d+$/g, '')).slice(0, 36) + (n++ > 1 ? ' ' + n : ''); } while (names.has(name));
   pickTime('day:' + key, () => edit(p => { (p.days || (p.days = {}))[key] = {name, hours: d.hours}; }));
 }
 // A new kind of place, busy from 9:00 to 17:00 until other hours are drawn. area: the area that becomes one.
