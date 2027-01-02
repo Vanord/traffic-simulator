@@ -1078,5 +1078,11 @@
  "Link to a car park or area": "Enlazar con un aparcamiento o zona",
  "Click the car park or area that {0} leads into.": "Haz clic en el aparcamiento o la zona a donde lleva {0}.",
  "Click the road that leads into {0}.": "Haz clic en la calle que lleva a {0}.",
- "Where the lanes of a car park join the streets": "Dónde se unen a las calles los carriles de un aparcamiento"
+ "Where the lanes of a car park join the streets": "Dónde se unen a las calles los carriles de un aparcamiento",
+ "Esc": "Esc",
+ "This key zooms the map. Choose another one.": "Esta tecla acerca o aleja el mapa. Elige otra.",
+ "Now press the new key for this button": "Pulsa ahora la nueva tecla para este botón",
+ "Choose a button to give it another key": "Elige un botón para darle otra tecla",
+ "Numbers again": "Volver a los números",
+ "Change the keys of these buttons": "Cambiar las teclas de estos botones"
 }
