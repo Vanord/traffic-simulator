@@ -19,5 +19,6 @@
 - [[Save and share|Save-and-share]]
 
 **More**
+- [[Desktop app|Desktop-app]]
 - [[Questions and limits|Questions-and-limits]]
 - [[Help with the code|Contributing]]

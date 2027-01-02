@@ -1,0 +1,96 @@
+{
+  "name": "city-traffic-lab",
+  "productName": "City traffic lab",
+  "version": "0.0.0",
+  "description": "A city traffic simulator on real street maps",
+  "homepage": "https://vanord.github.io/traffic-simulator/",
+  "repository": "github:Vanord/traffic-simulator",
+  "author": "Vanord",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --publish never",
+    "test": "node test.js"
+  },
+  "build": {
+    "appId": "io.github.vanord.traffic-simulator",
+    "files": [
+      "main.js",
+      "icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "..",
+        "to": "site",
+        "filter": [
+          "index.html",
+          "*.js",
+          "lang/*.json",
+          "data/*.json",
+          "LICENSE",
+          "DATA-LICENSE.md"
+        ]
+      }
+    ],
+    "electronLanguages": [
+      "en-US",
+      "de",
+      "es",
+      "fr",
+      "it",
+      "pl",
+      "pt-BR",
+      "pt-PT"
+    ],
+    "icon": "icon.png",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "City-traffic-lab-Windows-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": [
+        "en_US",
+        "de_DE",
+        "es_ES",
+        "fr_FR",
+        "it_IT",
+        "pl_PL",
+        "pt_PT"
+      ]
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Simulation",
+      "artifactName": "City-traffic-lab-Linux.${ext}",
+      "syncDesktopName": true
+    },
+    "toolsets": {
+      "appimage": "1.0.3"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "desktopName": "city-traffic-lab.desktop"
+}

@@ -12,6 +12,7 @@ A traffic simulator that runs in the browser on real OpenStreetMap streets. Peop
 - `app.js`: the panel, editing, tests, map downloads and saved maps.
 - `index.html`: the page and all its styles. The scripts load in the order sim, import, hills, lang, view, app, and share the global `Traffic`.
 - `data/`: the three built-in cities, made with the scripts in `tools/`. Don't edit them by hand.
+- `desktop/`: the app for Windows and Linux, an Electron window round the same files. Nothing of the simulator is copied there. It has its own `README.md`.
 - `CHANGELOG.md`: the release notes, for the people who use the page.
 - `docs/DEVELOPMENT.md`: how each feature works, and the format of maps and plans. Read the section on a feature before changing it, and update it afterwards.
 - `wiki/`: the guide for visitors, in English. `.github/workflows/wiki.yml` copies it to the GitHub wiki when it reaches `main`. Update the page on a feature when you change what people see.
@@ -60,7 +61,7 @@ There is no test runner. Each script prints its counts: overlaps, `bad` and `nan
 - `develop` collects the changes. Start every branch from `develop` and open its pull request with `develop` as the base. GitHub suggests `main`, so set the base yourself.
 - To go live, open a pull request from `develop` to `main` that lists what is new. Merge it with a merge commit, not a squash, or the two branches drift apart. Keep `develop` afterwards.
 - Release notes: a pull request that changes something people notice adds a line under "Next" in `CHANGELOG.md`, in plain words and with its number. Say there too when test results shift or a saved map needs "Import again".
-- The pull request that goes live turns "Next" into a version with the date, and puts an empty "Next" above it. New features raise the second number (1.1 to 1.2), fixes alone add a third (1.1.1). After the merge, publish a GitHub release from `main` with the tag `v1.2` and the same text. Claude sessions may be refused that step; then give the owner a filled-in link to `releases/new`.
+- The pull request that goes live turns "Next" into a version with the date, and puts an empty "Next" above it. New features raise the second number (1.1 to 1.2), fixes alone add a third (1.1.1). After the merge, publish a GitHub release from `main` with the tag `v1.2` and the same text. Claude sessions may be refused that step; then give the owner a filled-in link to `releases/new`. Publishing it makes `.github/workflows/desktop.yml` build the desktop app and add it to the release.
 - GitHub Pages serves only `main`. To try `develop` first, check it out and run the web server above, or pack it into one page that opens with a double-click: `python3 tools/pack_home.py . preview.html`. Don't commit that file.
 
 ## Rules that are easy to break
@@ -79,10 +80,11 @@ There is no test runner. Each script prints its counts: overlaps, `bad` and `nan
 - Every text that people see goes through `tr()`, or `later()` in a list, and gets a translation in every file in `lang/`. Messages of `sim.js` and `import.js` stay in English and are listed in `SAID` in `lang.js`. Names that the page makes up are kept in English in plans and shown with `named()`. `node tests/lang.js` finds what is missing.
 - Text from maps, plans or people goes through `esc()` before it becomes HTML.
 - Keep vehicles and streets simple to draw. Large maps have thousands of vehicles.
+- The desktop app takes `index.html`, `*.js`, `lang/` and `data/` from this folder. If the page needs files from anywhere else, add them to `extraResources` in `desktop/package.json`.
 - The credit to OpenStreetMap, Overture Maps and Terrain Tiles has to stay on the page. See `DATA-LICENSE.md`.
 
 ## Style
 
 - Comments say why, or explain a term. Comment every new function whose name doesn't say it all.
 - Text in the page is plain English in whole sentences, for people who don't know traffic engineering.
-- Don't add a library or a build step without asking.
+- Don't add a library or a build step without asking. Only `desktop/` has them, and the website must not need them.

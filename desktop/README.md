@@ -1,0 +1,26 @@
+# Desktop app
+
+City traffic lab as an app for Windows and Linux. It is an [Electron](https://www.electronjs.org) window round the website's own files in the folder above, so there is only one simulator to change.
+
+- `main.js`: the window, the address `app://lab/` that serves the files, and what opens outside the app.
+- `package.json`: the versions of the tools, and which files go into the app (`extraResources`).
+- `test.js`: starts the built app and uses it: tries junction types, saves a file, restarts, opens links.
+
+## Try it
+
+You need Node 22.12 or newer.
+
+```
+cd desktop
+npm ci
+npx install-electron    # downloads Electron, once
+npm start               # the app with the files as they are now
+npm run build           # makes the installer for this system in desktop/dist
+npm test                # tests what was built; add "-- --map" to import a map too
+```
+
+## Releases
+
+`.github/workflows/desktop.yml` builds both files when a GitHub release is published and adds them to it. The version comes from the tag, so `v1.3` becomes 1.3.0. It also runs on pull requests that change this folder, and keeps the files for two weeks under **Artifacts** on the run's page.
+
+The app is not signed, so Windows warns about an unknown publisher. It doesn't update itself.

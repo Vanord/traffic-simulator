@@ -22,6 +22,8 @@ Finished changes that are not on the website yet.
 - **Update a saved map with one click.** When the page learns to read more from OpenStreetMap, your saved maps show what is new and an **Update this map** button. Your changes stay, and most maps need no download. ([#31](https://github.com/Vanord/traffic-simulator/pull/31))
 - **Switch between the light and the dark theme** with the moon or sun at the top. Your choice is kept in this browser. Until you press it, the page follows your device, as before. ([#30](https://github.com/Vanord/traffic-simulator/pull/30))
 
+- **A desktop app for Windows and Linux**, with its own window and icon. It works without the internet, except for importing maps and loading hills, and asks where to save your files. Your maps and plans in the browser stay there, and you can move them over with **Save all my maps and changes**. Get it from the [latest release](https://github.com/Vanord/traffic-simulator/releases/latest). ([#33](https://github.com/Vanord/traffic-simulator/pull/33))
+
 ### Better
 
 - **New roads can join a roundabout where you click.** Before, they always ran to its middle, so the page often refused them as too close to another street. Now the road joins at the edge of the circle, and you can drag its end round to another side. This works for roundabouts on the map and for those you make yourself. ([#28](https://github.com/Vanord/traffic-simulator/pull/28))

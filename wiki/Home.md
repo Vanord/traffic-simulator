@@ -1,6 +1,6 @@
 City traffic lab simulates traffic on real street maps, in your browser. You change a junction, a lane or a street, and then test your plan against today's layout to see whether the jams get better.
 
-**[Open the simulator](https://vanord.github.io/traffic-simulator/)**. It is free, and there is nothing to install and no account to make.
+**[Open the simulator](https://vanord.github.io/traffic-simulator/)**. It is free, and there is nothing to install and no account to make. If you would rather have a program on your computer, get the [[desktop app|Desktop-app]].
 
 ![The simulator with the centre of London open](images/overview.jpg)
 
@@ -28,5 +28,6 @@ City traffic lab simulates traffic on real street maps, in your browser. You cha
 
 ## More
 
+- [[Desktop app for Windows and Linux|Desktop-app]]
 - [[Questions and limits|Questions-and-limits]]
 - [[Help with the code|Contributing]]
