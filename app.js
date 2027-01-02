@@ -82,11 +82,13 @@ let toastEnd;
 // A short message over the map. Longer texts stay longer.
 function toast(text) { $('toast').textContent = text; $('toast').hidden = false; clearTimeout(toastEnd); toastEnd = setTimeout(() => { $('toast').hidden = true; }, Math.max(5000, text.length * 90)); }
 const MAC = /Mac|iP(hone|ad)/.test(navigator.platform), ctrl = e => e.ctrlKey || MAC && e.metaKey;
+// Does entry b of plan.built change anything? One on a street that is gone or runs elsewhere now does not. lv: the result of T.extend().
+const works = (lv, b) => b.type === 'split' ? lv.nodes.some(n => n.split === b.id) : b.type === 'level' ? lv.roads.some(r => r.lifted === b.id) : b.type === 'move' ? lv.roads.some(r => r.moved?.includes(b.id)) : b.type !== 'gone' || lv.roads.some(r => r.gone === b.id);
 // Removes everything from a plan that changes nothing, so that an undone edit leaves no trace.
 function tidy(p, on = map) {
   if (p.built && !p.built.length) delete p.built;
   const lv = T.extend(on, p);
-  if (p.built && !lv.wrong) { p.built = p.built.filter(b => b.type === 'split' ? lv.nodes.some(n => n.split === b.id) : b.type === 'level' ? lv.roads.some(r => r.lifted === b.id) : b.type !== 'gone' || lv.roads.some(r => r.gone === b.id)); if (!p.built.length) delete p.built; }      // on a road that is gone
+  if (p.built && !lv.wrong) { p.built = p.built.filter(b => works(lv, b)); if (!p.built.length) delete p.built; }      // on a road that is gone
   if (p.areas && !p.areas.length) delete p.areas;
   if (p.edges) { p.edges = p.edges.filter(e => e.in !== 1 || e.out !== 1); if (!p.edges.length) delete p.edges; }
   if (p.lots && !p.lots.length) delete p.lots;
@@ -129,8 +131,8 @@ function tidyPosts(e, r) {
   delete e.off; const off = {...(left.bumps?.length ? {bumps: left.bumps} : {}), ...(left.walks?.length ? {walks: left.walks} : {}), ...(Object.keys(L).length ? {limits: L} : {})}; if (Object.keys(off).length) e.off = off;
   if (e.limits) for (const d in e.limits) if (!e.limits[d]?.length) delete e.limits[d];
 }
-const hasGaps = p => !!p.built?.some(b => b.type === 'gone');
-// Why a plan can't be used: {why, no}. A plan that takes streets away may lock somebody out for a while, until a new road is drawn. Then there
+const hasGaps = p => !!p.built?.some(b => b.type === 'gone' || b.type === 'move');
+// Why a plan can't be used: {why, no}. A plan that takes streets away, or moves the end of one, may lock somebody out for a while, until a new road is drawn. Then there
 // is a why, but no no. gaps: this may happen now; once it has happened, other changes go on as well.
 function judge(p, gaps) { const why = check(level, p, base); return {why, no: !!why && !((gaps || broken) && hasGaps(p) && !check(level, p, base, true))}; }
 // Every change to the plan goes through here. change gets a copy to work on; the copy is used only if judge() allows it.
@@ -220,6 +222,8 @@ function changes() {
   for (const b of plan.built || []) if (b.type === 'split') { const i = splitSides(b.id)[0]; if (i !== undefined) atRoad(i).items.push({text: tr('Split in two parts'), join: b.id}); }
   for (const b of plan.built || []) if (b.type === 'gone') { const L = level.roads.map((_, j) => j).filter(j => level.roads[j].gone === b.id); if (L.length) atRoad(L[0]).items.push({text: tr('Deleted, {0}', far(L.reduce((m, j) => m + T.lengths(level.roads[j].pts).pop(), 0))), join: b.id}); }
   for (const b of plan.built || []) if (b.type === 'level') { const i = level.roads.findIndex(r => r.lifted === b.id && !r.gone); if (i >= 0) atRoad(i).items.push({text: tr('Level {0}', signed(b.level)), join: b.id}); }
+  // A street can get another line more than once. That is one change here, and goes as one, because each of them starts from the line before.
+  for (const b of plan.built || []) if (b.type === 'move') { const i = level.roads.findIndex(r => !r.gone && r.moved?.at(-1) === b.id); if (i >= 0) atRoad(i).items.push({text: tr('Bent or moved'), join: level.roads[i].moved}); }
   for (const key in plan.nodes) {
     const n = +key, e = plan.nodes[n], to = atNode(n), today = todayKind(n);
     // Green times need control to be 'lights', also where lights are there today. Then the lights are no change of their own, and go with the last thing that needs them.
@@ -271,7 +275,7 @@ function changes() {
 function dropItems(items) {
   const own = items.find(x => x.gone !== undefined);
   if (own) return rebuilt(L => L.filter(x => x.id !== own.gone));
-  const drop = p => items.forEach(x => x.drop?.(p)), cuts = items.filter(x => x.join).map(x => x.join);      // joining the parts of a street shifts numbers too
+  const drop = p => items.forEach(x => x.drop?.(p)), cuts = items.filter(x => x.join).flatMap(x => x.join);      // joining the parts of a street shifts numbers too
   return cuts.length ? rebuilt(L => L.filter(x => !cuts.includes(x.id)), drop) : edit(drop);
 }
 const lanes = n => tr('{0} {0|lane|lanes}', n);
@@ -987,6 +991,7 @@ function roadHtml(i) {
   h += `<h3>${tr('Bridge or tunnel')}</h3><div class="row"><label for="roadLevel">${tr('Level')}</label>${pickOne('roadLevel', allLevels().map(v => [v, levelText(v)]), r.level || 0)}</div>${r.built !== undefined || r.lifted ? slopeHtml(level, [i]) : ''}<p class="soft">${tr('Streets on different levels pass over or under each other without a junction. This street comes up or down to the junctions at its two ends. Split it first to change only a part.')}</p>`;
   h += groundHtml(i);
   h += `<div class="pair"><button data-do="split">${tr('Split this street')}</button>${splitsOf(i).map(([id, way]) => `<button data-do="unsplit" data-v="${id}">${tr(WAYS[way].join)}</button>`).join('')}</div>`;
+  if (r.built === undefined) h += `<h3>${tr('Line of the street')}</h3><p><button class="full" data-do="bends" ${loopOf(i) ? 'disabled' : ''}>${tr('Bend or move this street')}</button></p>${r.moved ? `<p><button class="full" data-do="unmove">${tr('Back to its old line')}</button></p>` : ''}<p class="soft">${tr('Drag its dots to bend it, or drag an end to join another street or junction. It keeps its lanes, name and signs.')}</p>`;
   if (!r.built || partOf(i)) h += `<p><button class="full" data-do="wipe">${partOf(i) ? tr('Delete this part of the street') : tr('Delete this street')}</button></p>`;
   h += '<p class="soft">' + tr('To draw a part of a street again, split it, delete that part, and draw a new road from one end to the other.') + '</p>';
   h += '<p class="soft">' + tr('These lanes run the whole street. Split it to change only a part of it. To add or remove a lane only before or after a junction, open the junction below and drag a blue + along the street.') + '</p>';
@@ -1050,7 +1055,7 @@ function focus(runs, places) {
   const near = p => places.some(q => T.dist(p, q) < 700), R = new Set(level.roads.map((r, i) => near(r.pts[r.pts.length >> 1]) ? r.root ?? i : -1)), N = new Set(level.nodes.map((n, i) => near([n.x, n.y]) ? i : -1));
   return runs.map(x => { let lost = 0, m = 0; for (const i of R) { lost += x.roads[i] || 0; m += x.run[i] || 0; } for (const i of N) { lost += x.nodes[i] || 0; m += x.run['o' + i] || 0; } return {...x, whole: x.lost, lost: lost / Math.max(m / (miles() ? 1000 * MILE : 1000), .1), near: m ? 1 : 0}; });
 }
-const spots = p => [...Object.keys(p.nodes).map(n => [level.nodes[n].x, level.nodes[n].y]), ...Object.keys(p.roads).map(i => { const q = level.roads[i].pts; return q[q.length >> 1]; }), ...(p.built || []).flatMap(b => b.pts.map(q => q.slice(0, 2)))];
+const spots = p => [...Object.keys(p.nodes).map(n => [level.nodes[n].x, level.nodes[n].y]), ...Object.keys(p.roads).map(i => { const q = level.roads[i].pts; return q[q.length >> 1]; }), ...(p.built || []).flatMap(b => [...b.pts, ...(b.to || [])].map(q => q.slice(0, 2)))];
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 function compare(A, B) {                      // the same days side by side: is the gap bigger than chance?
   const d = A.map((a, i) => B[i].lost / a.lost - 1), m = mean(d), se = Math.sqrt(d.reduce((s, x) => s + (x - m) * (x - m), 0) / (d.length - 1) / d.length);
@@ -1223,10 +1228,10 @@ function cleanPlan(p, map = theMap()) {         // text from outside: keep only 
   const raw = cities[opt.city]; if (p.form !== 2 && map !== raw) return tidy({...T.planOnWhole(raw, cleanPlan(p, raw)), form: 2});      // a plan from before streets were joined
   const okRef = t => /^(r\d+[<>]|o\d+:\d+>):\d$/.test(t), o = blank(), num = (v, a, b) => T.clamp(Math.round(+v) || a, a, b), onLevel = v => T.clamp(Math.round(+v) || 0, -T.LEVELS, T.LEVELS);
   if (Array.isArray(p.built)) for (const b of p.built.slice(0, 200)) {
-    if (!Object.hasOwn(T.BUILD, b?.type) && !['split', 'gone', 'level'].includes(b?.type) || !Array.isArray(b.pts)) continue;
-    const pts = b.pts.slice(0, 60).filter(q => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1])).map(q => [+(+q[0]).toFixed(1), +(+q[1]).toFixed(1), ...(q[2] ? [1] : [])]), id = (o.built || (o.built = [])).some(x => x.id === b.id) || !(Number.isInteger(b.id) && b.id > 0) ? 1 + Math.max(0, ...o.built.map(x => x.id)) : b.id;
+    if (!Object.hasOwn(T.BUILD, b?.type) && !['split', 'gone', 'level', 'move'].includes(b?.type) || !Array.isArray(b.pts)) continue;
+    const dots = L => L.slice(0, 60).filter(q => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1])).map(q => [+(+q[0]).toFixed(1), +(+q[1]).toFixed(1), ...(q[2] ? [1] : [])]), pts = dots(b.pts), to = Array.isArray(b.to) ? dots(b.to) : [], id = (o.built || (o.built = [])).some(x => x.id === b.id) || !(Number.isInteger(b.id) && b.id > 0) ? 1 + Math.max(0, ...o.built.map(x => x.id)) : b.id;
     if (b.type === 'split') { if (pts.length) o.built.push({id, type: 'split', ...(b.near ? {near: true} : {}), pts: [pts[0].slice(0, 2)]}); }
-    else if (b.type === 'gone' || b.type === 'level') { if (pts.length === 3) o.built.push({id, type: b.type, ...(b.type === 'level' ? {level: onLevel(b.level)} : {}), pts: pts.map(q => q.slice(0, 2)), ...(Number.isInteger(b.of) || /^b\d+$/.test(b.of) ? {of: b.of} : {})}); }
+    else if (b.type === 'gone' || b.type === 'level' || b.type === 'move') { if (pts.length === 3 && (b.type !== 'move' || to.length > 1)) o.built.push({id, type: b.type, ...(b.type === 'level' ? {level: onLevel(b.level)} : b.type === 'move' ? {to} : {}), pts: pts.map(q => q.slice(0, 2)), ...(Number.isInteger(b.of) || /^b\d+$/.test(b.of) ? {of: b.of} : {})}); }
     else if (pts.length > 1) o.built.push({id, type: b.type, name: String(b.name || tr('New road')).slice(0, 40), ...(b.kmh ? {kmh: num(b.kmh, 10, 120)} : {}), ...(Object.hasOwn(T.RANKS, b.cls) ? {cls: b.cls} : {}), ...(b.level !== undefined ? {level: onLevel(b.level)} : b.over ? {over: true} : {}), ...(b.park ? {park: true} : {}), pts});
   }
   const level = T.extend(map, o);                // the numbers below count in the map with the drawn roads
@@ -1325,6 +1330,10 @@ function glide(x, y, z) {
 // pave: the road being drawn or changed. {id: of a road that exists already, type: see BUILD in sim.js, name, kmh, over, pts: as in the plan,
 //   bend: 1 when the next bit is a curve, open: clicks still add points, at: where the pointer is, hold: what is being dragged, pick: the
 //   chosen bend, why: what is wrong with it, line: how it runs, meets: the junctions it makes, cuts: buildings in its way}
+// A street of the map that gets another line goes the same way, as {type: 'move', move: {pts: the stretch as in the plan, of, own: its pieces now, id: the entry that is
+//   changed, if it is the latest one, fixed: [is the start, is the end at the edge of the map?], line: how it ran, i: its number, ends: its two end dots at the start}, lanes, split, steps: the dots before each change}.
+// ownRoad: is r the road that is being changed? Then it is not in its own way.
+const ownRoad = r => pave?.move ? pave.move.own.has(r) : r.built === (pave?.id || -1), ownId = () => pave?.move ? pave.move.own : pave?.id;
 // The level of a street in words, and the number with its sign. view.js writes the number on bridges and tunnels.
 const signed = T.signed = v => v > 0 ? '+' + v : v < 0 ? '−' + -v : '0';
 const levelText = v => v > 0 ? tr('{0}: on a bridge, about {1} m up', signed(v), v * T.LEVEL) : v < 0 ? tr('{0}: in a tunnel, about {1} m down', signed(v), -v * T.LEVEL) : tr('0: on the ground');
@@ -1354,7 +1363,7 @@ function groundHtml(i) {
 function setLevel(i, v) {
   const r = level.roads[i], own = r.built !== undefined && !partOf(i), c = T.lengths(r.pts), L = c.at(-1), at = s => T.sample(r.pts, c, s).map(x => Math.round(x * 10) / 10), same = r.lifted && level.roads.filter(x => x.lifted === r.lifted).length === 1;
   const item = {id: same ? r.lifted : newId(), type: 'level', level: v, pts: [at(0), at(L / 2), at(L)], of: r.root ?? i};
-  if (!rebuilt(B => own ? B.filter(b => b.id !== r.lifted).map(b => { if (b.id !== r.built) return b; const {over, ...rest} = b; return {...rest, level: v}; }) : same ? B.map(b => b.id === r.lifted ? item : b) : [...B, item])) return;
+  if (!rebuilt(B => own ? B.filter(b => b.id !== r.lifted).map(b => { if (b.id !== r.built) return b; const {over, ...rest} = b; return {...rest, level: v}; }) : same ? B.map(b => b.id === r.lifted ? {...b, level: v} : b) : [...B, item]))      // a changed entry keeps its points: later ones may have given the street another line return;
   if (own) { sel = {road: pieceOf(r.built)}; render(); }
 }
 const far = m => `${Math.round(m)} m`;
@@ -1377,18 +1386,27 @@ const pieceOf = id => { let b = -1, d = 0; level.roads.forEach((r, i) => { const
 // Changes the list of drawn roads. All other changes move along, because streets are cut in other places.
 // gaps: see judge().
 const rebuilt = (change, first, gaps) => edit(p => { first?.(p); const built = change(p.built || []), q = {...p, built}, lv = T.extend(map, q); if (!lv.wrong) Object.assign(p, T.reseat(level, lv, q)); else p.built = built; }, gaps);
-const asBuilt = () => ({id: pave.id || newId(), type: pave.type, name: pave.name, kmh: pave.kmh, ...(pave.cls && pave.type !== 'highway' ? {cls: pave.cls} : {}), level: pave.level || 0, ...(pave.park ? {park: true} : {}), pts: toHubs(pave.pts).map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10, ...(q[2] ? [1] : [])])});
+const rounded = P => P.map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10, ...(q[2] ? [1] : [])]);
+const asBuilt = () => pave.move ? {id: pave.move.id || newId(), type: 'move', pts: pave.move.pts, to: rounded(toHubs(pave.pts)), of: pave.move.of} : ({id: pave.id || newId(), type: pave.type, name: pave.name, kmh: pave.kmh, ...(pave.cls && pave.type !== 'highway' ? {cls: pave.cls} : {}), level: pave.level || 0, ...(pave.park ? {park: true} : {}), pts: rounded(toHubs(pave.pts))});
+// The list plan.built with b in it, which is new or replaces the entry with the same number. A road that was drawn before some street moved can't join that street where it
+// is now, unless it comes after it. So then both orders are tried, and the one that leaves fewer loose ends and useless entries is taken.
+function listWith(L, b) {
+  const k = L.findIndex(x => x.id === b.id); if (k < 0) return [...L, b];
+  const here = L.map(x => x.id === b.id ? b : x); if (!L.slice(k + 1).some(x => x.type === 'move')) return here;
+  const last = [...L.filter(x => x.id !== b.id), b], cost = B => { const lv = T.extend(map, {built: B}); return lv.wrong ? Infinity : lv.ends.length + B.filter(x => !works(lv, x)).length; };
+  return cost(last) < cost(here) ? last : here;
+}
 // A road that ends on a roundabout keeps its dot at the edge of the circle, on the side where the person wants it. In the plan one more point, the middle
 // of the roundabout, comes after it, because that is where the junction is. hubAt: the roundabout that a dot at p belongs to, or -1.
 // passes: does a bridge or tunnel that is no part of junction n run within d metres of p? Then p is a place on that street and not on the roundabout.
-const passes = (n, p, d) => level.roads.some(r => r.level && !r.gone && r.a !== n && r.b !== n && r.built !== (pave?.id || -1) && T.project(p, r.pts).d < (d ?? (r.lanes[0] + r.lanes[1]) * T.LANE / 2));
+const passes = (n, p, d) => level.roads.some(r => r.level && !r.gone && r.a !== n && r.b !== n && !ownRoad(r) && T.project(p, r.pts).d < (d ?? (r.lanes[0] + r.lanes[1]) * T.LANE / 2));
 const isRing = n => kindOf(n) === 'ring', hubAt = p => level.nodes.findIndex((n, i) => !n.gate && !n.park && Math.abs(n.x - p[0]) < 70 && isRing(i) && T.dist(p, [n.x, n.y]) < ringOf(plan, i).r + T.RIM + 2 && !passes(i, p, .5));
 const hubs = P => P.length < 2 ? [null, null] : [P[0], P.at(-1)].map(p => { const n = level.nodes[hubAt(p)]; return n && T.dist(p, [n.x, n.y]) > 1 ? [n.x, n.y] : null; });
 const toHubs = P => { const [a, z] = hubs(P); return [...(a ? [a] : []), ...P, ...(z ? [z] : [])]; };
 // The line of a road with these dots, up to the edge of the roundabouts at its ends.
 const lineOf = P => { if (P.length < 2) return P; const [a, z] = hubs(P), L = T.shape(toHubs(P)); return L.slice(a ? 1 : 0, z ? -1 : undefined); };
 // The dot for a road that comes from `from` and ends at p, when p is on a roundabout. Anything else stays as it is.
-const onHub = (p, from) => { const n = hubAt(p); return n < 0 ? p : [...T.ringSpot(level, n, ringOf(plan, n).r, p, from, pave.id), ...p.slice(2)]; };
+const onHub = (p, from) => { const n = hubAt(p); return n < 0 ? p : [...T.ringSpot(level, n, ringOf(plan, n).r, p, from, ownId()), ...p.slice(2)]; };
 let lastId = 0; const newId = () => Math.max(lastId, 0, ...(plan.built || []).map(b => b.id)) + 1;
 function newRoad() {
   if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
@@ -1397,37 +1415,61 @@ function newRoad() {
 function setType(type) {
   const old = pave.type; Object.assign(pave, {type, kmh: startKmh(type)}); if (!old || type === 'highway' || old === 'highway') pave.level = type === 'highway' ? 1 : 0; if (!pave.name) { let n = 1; while (level.roads.some(r => r.name === 'New road ' + n)) n++; pave.name = 'New road ' + n; } paved();
 }
-// The chosen road, ready for its bends to be moved.
-function reshape(i) {
-  const b = clone(plan.built.find(b => b.id === level.roads[i].built) || null), P = b?.pts; if (!b) return;
-  for (const back of [0, 1]) { if (back) P.reverse(); const n = P.length > 2 ? hubAt(P[0]) : -1; if (n >= 0 && T.dist(P[0], [level.nodes[n].x, level.nodes[n].y]) < 1 && hubAt(P[1]) === n) P.shift(); if (back) P.reverse(); }      // only the dot at the edge, see hubs()
-  choose(null); pave = {...b, level: b.level ?? (b.over ? 1 : 0), bend: b.pts.at(-1)[2] || 0, open: false, pick: null, hold: null, at: null}; paved();
-  const X = b.pts.map(p => p[0]), Y = b.pts.map(p => p[1]), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), z = Math.min(view.w / (x1 - x0 + 60), (view.h - 160) / (y1 - y0 + 60), 8); glide((x0 + x1) / 2, (y0 + y1) / 2 + 50 / z, z);
+// Only the dot at the edge of a roundabout, without the one in its middle, see hubs().
+function offHubs(P) {
+  for (const back of [0, 1]) { if (back) P = T.turnDots(P); const n = P.length > 2 ? hubAt(P[0]) : -1; if (n >= 0 && T.dist(P[0], [level.nodes[n].x, level.nodes[n].y]) < 1 && hubAt(P[1]) === n) P = T.turnDots(T.turnDots(P.slice(1))); if (back) P = T.turnDots(P); }
+  return P;
 }
+// The chosen road or street, ready for its dots to be moved.
+function reshape(i) {
+  if (busy) return toast(tr('Wait for the test to finish, or cancel it.'));
+  const r = level.roads[i]; if (r.built === undefined) return moveStreet(i);
+  const b = clone(plan.built.find(b => b.id === r.built) || null); if (!b) return; b.pts = offHubs(b.pts);
+  choose(null); pave = {...b, level: b.level ?? (b.over ? 1 : 0), bend: b.pts.at(-1)[2] || 0, open: false, pick: null, hold: null, at: null}; paved(); showPave();
+}
+function moveStreet(i) {
+  const r = level.roads[i], L = plan.built || [], last = L.at(-1), again = last?.type === 'move' && r.moved?.at(-1) === last.id ? clone(last) : null, c = T.lengths(r.pts), at = s => T.sample(r.pts, c, s).map(v => Math.round(v * 10) / 10), W = plan.roads[i]?.lanes || r.lanes, ends = [r.a, r.b];
+  const pts = again ? again.pts : [at(0), at(c.at(-1) / 2), at(c.at(-1))], own = new Set(again ? level.roads.filter(x => x.moved?.at(-1) === last.id) : [r]), name = roadName(i), A = again ? [again.to[0], again.to.at(-1)] : [];
+  const fixed = again ? [0, 1].map(k => level.nodes.some(n => n.gate && T.dist([n.x, n.y], A[k]) < 1)) : ends.map(n => !!level.nodes[n].gate);
+  choose(null); pave = {type: 'move', name, level: r.level || 0, pts: [], bend: 0, open: false, pick: null, hold: null, at: null, steps: [], lanes: W[0] + W[1] ? W : r.lanes, split: r.split, move: {pts, of: again ? again.of : r.root ?? i, id: again?.id, own, fixed, line: r.pts, i}};
+  // at a roundabout the line starts at the edge of the circle
+  const cutAt = ends.map(n => isRing(n) ? ringOf(plan, n).r + T.RIM : 0), all = c.at(-1);
+  pave.pts = again ? offHubs(again.to) : T.dotsOf(cutAt[0] + cutAt[1] < all - 15 && (cutAt[0] || cutAt[1]) ? [at(cutAt[0]), ...r.pts.filter((_, k) => c[k] > cutAt[0] + 1 && c[k] < all - cutAt[1] - 1), at(all - cutAt[1])] : r.pts);
+  pave.move.ends = [pave.pts[0].slice(), pave.pts.at(-1).slice()];
+  paved(); showPave();
+}
+function showPave() {
+  const P = pave.pts, X = P.map(p => p[0]), Y = P.map(p => p[1]), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), z = Math.min(view.w / (x1 - x0 + 60), (view.h - 160) / (y1 - y0 + 60), 8); glide((x0 + x1) / 2, (y0 + y1) / 2 + 50 / z, z);
+}
+const makeOf = P => P.move ? P : T.BUILD[P.type];                // what has the lanes of the road being drawn
 // After every change: how the road runs now, and whether it can be built.
 function paved() {
   const P = pave; P.why = null; P.slope = ''; P.meets = []; P.cuts = 0; P.length = 0;
   if (P.pts.length > 1) {
-    const e = P.pts.length - 1; P.pts[0] = onHub(P.pts[0], P.pts[1]); P.pts[e] = onHub(P.pts[e], P.pts[e - 1]);
+    const e = P.pts.length - 1; const stays = (k, q) => P.move?.ends && T.dist(P.pts[k], P.move.ends[q]) < .5;      // an end that nobody has dragged keeps its place at the roundabout, even when it is close to another street
+    if (!stays(0, 0)) P.pts[0] = onHub(P.pts[0], P.pts[1]); if (!stays(e, 1)) P.pts[e] = onHub(P.pts[e], P.pts[e - 1]);
     P.line = lineOf(P.pts); P.length = T.lengths(P.line).pop();
-    const b = asBuilt(), list = plan.built || [], lv = T.extend(map, {built: P.id ? list.map(x => x.id === P.id ? b : x) : [...list, b]}), root = 'b' + b.id;
-    P.why = said(lv.wrong); P.slope = lv.wrong ? '' : slopeHtml(lv, lv.roads.map((_, k) => k).filter(k => lv.roads[k].root === root)); if (!lv.wrong) P.meets = [...new Set(lv.roads.filter(r => r.root === root).flatMap(r => [r.a, r.b]))].map(n => ({p: [lv.nodes[n].x, lv.nodes[n].y], park: lv.nodes[n].park, end: lv.nodes[n].end}));
-    if (!P.level) { const w = (T.BUILD[P.type].lanes[0] + T.BUILD[P.type].lanes[1]) * T.LANE / 2, X = P.line.map(p => p[0]), Y = P.line.map(p => p[1]), box = [Math.min(...X) - w, Math.min(...Y) - w, Math.max(...X) + w, Math.max(...Y) + w]; P.cuts = level.buildings.filter(q => q.pts.some(p => p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3]) && (q.pts.some(p => T.project(p, P.line).d < w) || P.line.some(p => T.inPoly(p, q.pts)))).length; }
+    const now = JSON.stringify(P.pts); if (P.steps && P.steps.at(-1) !== now) P.steps.push(now);
+    const b = asBuilt(), lv = T.extend(map, {built: listWith(plan.built || [], b)}), root = 'b' + b.id, is = r => P.move ? !r.gone && r.moved?.includes(b.id) : r.root === root;
+    P.why = said(lv.wrong); P.slope = lv.wrong ? '' : P.move && !P.level ? '' : slopeHtml(lv, lv.roads.map((_, k) => k).filter(k => is(lv.roads[k]))); if (!lv.wrong) P.meets = [...new Set(lv.roads.filter(is).flatMap(r => [r.a, r.b]))].map(n => ({p: [lv.nodes[n].x, lv.nodes[n].y], park: lv.nodes[n].park, end: lv.nodes[n].end}));
+    if (!P.level) { const M = makeOf(P), w = (M.lanes[0] + M.lanes[1]) * T.LANE / 2, hits = (q, L) => q.pts.some(p => T.project(p, L).d < w) || L.some(p => T.inPoly(p, q.pts)), X = P.line.map(p => p[0]), Y = P.line.map(p => p[1]), box = [Math.min(...X) - w, Math.min(...Y) - w, Math.max(...X) + w, Math.max(...Y) + w]; P.cuts = level.buildings.filter(q => q.pts.some(p => p[0] > box[0] && p[0] < box[2] && p[1] > box[1] && p[1] < box[3]) && hits(q, P.line) && !(P.move && hits(q, P.move.line))).length; }      // a building that the street touches today is no news
   }
   render();
 }
 // The nearest junction or street to end on, or the spot itself. from: the dot before it, if there is one.
 function snap(q, from) {
   const w = view.world(...q), s = map.size, z = view.cam.z, p = [T.clamp(w[0], s[0] + 5, s[2] - 5), T.clamp(w[1], s[1] + 5, s[3] - 5)]; let best = null, d = Math.max(9, 15 / z);
-  level.nodes.forEach((n, i) => { if (n.gate || n.park) return; const k = T.dist(p, [n.x, n.y]), r = isRing(i) ? ringOf(plan, i).r : 0; if (k < d + r && !(r && passes(i, p)) && level.roads.some(r => (r.a === i || r.b === i) && !r.gone && r.built !== (pave.id || -1))) { d = k - r; best = r ? T.ringSpot(level, i, r, p, from, pave.id) : [n.x, n.y]; } });
+  level.nodes.forEach((n, i) => { if (n.gate || n.park) return; const k = T.dist(p, [n.x, n.y]), r = isRing(i) ? ringOf(plan, i).r : 0; if (k < d + r && !(r && passes(i, p)) && level.roads.some(r => (r.a === i || r.b === i) && !r.gone && !ownRoad(r))) { d = k - r; best = r ? T.ringSpot(level, i, r, p, from, ownId()) : [n.x, n.y]; } });
+  if (pave.move) for (const e of [pave.move.pts[0], pave.move.pts.at(-1)]) { const k = T.dist(p, e); if (k < d && hubAt(e) < 0) { d = k; best = e.slice(); } }      // back where it was, also where nothing else joins
   if (best) return {p: best, on: true};
-  d = 13 / z; level.roads.forEach(r => { if (r.gone || r.built === (pave.id || -1)) return; const k = T.project(p, r.pts), e = k.d - (r.lanes[0] + r.lanes[1]) * T.LANE / 2 + ((r.level || 0) === (pave.level || 0) ? 0 : 1); if (e < d) { d = e; best = T.sample(r.pts, T.lengths(r.pts), k.s); } });
+  d = 13 / z; level.roads.forEach(r => { if (r.gone || ownRoad(r)) return; const k = T.project(p, r.pts), e = k.d - (r.lanes[0] + r.lanes[1]) * T.LANE / 2 + ((r.level || 0) === (pave.level || 0) ? 0 : 1); if (e < d) { d = e; best = T.sample(r.pts, T.lengths(r.pts), k.s); } });
   return best ? {p: best, on: true} : {p, on: false};
 }
 // The handle in the middle of each bit: drag it for a new bend, tap it to switch between straight and curved.
 const middle = i => { const a = pave.pts[i - 1], b = pave.pts[i], L = pave.line, c = T.lengths(L), s = (T.project(a, L).s + T.project(b, L).s) / 2; return T.sample(L, c, s); };
+const fixedDot = i => !!pave.move && (i === 0 && pave.move.fixed[0] || i === pave.pts.length - 1 && pave.move.fixed[1]);      // where the street leaves the map
 function grabRoad(q) {
-  pave.hold = null; let d = 18; pave.pts.forEach((p, i) => { const k = px(p, q); if (k < d) { d = k; pave.hold = {i}; } });
+  pave.hold = null; let d = 18; pave.pts.forEach((p, i) => { const k = px(p, q); if (k < d && !fixedDot(i)) { d = k; pave.hold = {i}; } });
   if (!pave.hold && pave.pts.length > 1) for (let i = 1; i < pave.pts.length; i++) { const k = px(middle(i), q); if (k < 14 && px(pave.pts[i], pave.pts[i - 1] && view.screen(pave.pts[i - 1])) > 50) pave.hold = {i, mid: true}; }
 }
 function dragRoad(q) {
@@ -1436,7 +1478,7 @@ function dragRoad(q) {
   if (pave.pts.length > 1) pave.line = lineOf(pave.pts);
 }
 function hoverRoad(q, away) {
-  const over = pave.pts.some(p => px(p, q) < 18) || pave.pts.length > 1 && pave.pts.some((p, i) => i && px(middle(i), q) < 14);
+  const over = pave.pts.some((p, i) => px(p, q) < 18 && !fixedDot(i)) || pave.pts.length > 1 && pave.pts.some((p, i) => i && px(middle(i), q) < 14);
   hover = null; pave.at = pave.open && !away && !over ? [...snap(q, pave.pts.at(-1)).p, ...(pave.bend ? [1] : [])] : null; stage.style.cursor = over ? 'move' : pave.open ? 'crosshair' : 'grab';
 }
 function liftRoad(q, up) {
@@ -1450,8 +1492,10 @@ function liftRoad(q, up) {
   if (s.on && pave.pts.length > 1) pave.open = false;             // it has arrived at a street
   paved();
 }
-function unpave() { if (pave.pts.length) { pave.pts.pop(); pave.open = true; pave.pick = null; paved(); } else if (pave.type && !pave.id) { pave.type = null; render(); } else { pave = null; render(); } }
-function unbend() { if (pave.pts.length > 2) pave.pts.splice(pave.pick, 1); pave.pts[0].length = 2; pave.pick = null; paved(); }
+function unpave() {
+  if (pave.move) { if (pave.steps.length > 1) { pave.steps.pop(); pave.pts = JSON.parse(pave.steps.at(-1)); pave.pick = null; paved(); } else { pave = null; render(); } return; }
+  if (pave.pts.length) { pave.pts.pop(); pave.open = true; pave.pick = null; paved(); } else if (pave.type && !pave.id) { pave.type = null; render(); } else { pave = null; render(); } }
+function unbend() { if (pave.move && !(pave.pick > 0 && pave.pick < pave.pts.length - 1)) return; if (pave.pts.length > 2) pave.pts.splice(pave.pick, 1); pave.pts[0].length = 2; pave.pick = null; paved(); }
 // A new road between two ends of one street belongs to that street: it takes over the name, the kind and the limit, so that nobody gives way there. Returns these, or null.
 function links() {
   if (pave.type === 'highway' || !/^New road( \d+)?$/.test(pave.name)) return null;
@@ -1463,12 +1507,29 @@ function links() {
 }
 function finish() {
   if (pave.pts.length < 2) return toast(tr('Click at least two places on the map first.')); if (pave.why) return toast(pave.why);
+  if (pave.move) return finishMove();
   const id = pave.id, old = id ? null : links(); if (old) Object.assign(pave, old);
   const b = asBuilt(), keep = pave; pave = null;
-  if (!rebuilt(L => id ? L.map(x => x.id === id ? b : x) : [...L, b], null, true)) { pave = keep; return render(); }
+  if (!rebuilt(L => listWith(L, b), null, true)) { pave = keep; return render(); }
   lastId = Math.max(lastId, b.id); choose({road: pieceOf(b.id)}); toast(broken ? tr('The road is open, but there is still a gap in the streets.') + ' ' + broken : old ? tr('The road is open. It is part of {0} now.', named(b.name) || tr('Unnamed street')) : id ? tr('The road is changed.') : keep.meets.some(m => m.park) ? tr('The road is open. It ends at a car park, so some cars will now park there.') : keep.meets.some(m => m.end) ? tr('The road is open. It is a dead end.') : tr('The road is open. Drivers find it by themselves.'));
 }
+function finishMove() {
+  const keep = pave, i = keep.move.i, b = asBuilt(); if (keep.steps.length < 2) { pave = null; return choose({road: i}); }      // nothing has changed
+  pave = null; if (!rebuilt(L => listWith(L, b), null, true)) { pave = keep; return render(); }
+  let at = -1, d = 0; level.roads.forEach((r, k) => { const L = !r.gone && r.moved?.includes(b.id) ? T.lengths(r.pts).pop() : 0; if (L > d) { d = L; at = k; } });
+  lastId = Math.max(lastId, b.id); choose(at < 0 ? null : {road: at}); toast(broken ? tr('The street is changed, but now there is a gap in the streets.') + ' ' + broken : tr('The street is changed.'));
+}
+function moveHtml() {
+  const P = pave, some = P.move.fixed.some(Boolean);
+  return `<h2>${esc(named(P.name))}</h2><p>${tr('Drag the dots to give this street another line. Drag a dot at its end to another street or junction to join it there.')}</p>${some ? `<p class="soft">${tr('The grey end stays, because the street leaves the map there.')}</p>` : ''}
+  <p class="${P.why || P.cuts ? 'worse' : 'soft'}">${P.why ? esc(P.why) : `${tr('{0} long.', far(P.length))} ${P.cuts ? `${tr('This would cut into {0} {0|building|buildings}.', P.cuts)} ${tr('The simulator allows it, a real city might not.')}` : ''}`}</p>${P.slope}
+  <p><button class="main" data-do="finish" ${P.why ? 'disabled' : ''}>${tr('Keep these changes')}</button></p>
+  <p class="soft">${tr('Where it crosses another street on its level, a junction is made. Settings of a junction that the street leaves are lost for this street.')}</p>
+  <h3>${tr('Moving bends')}</h3><p class="soft">${tr('Drag a dot to move it. Drag the small dot between two others to make a new bend, or tap it to switch that bit between straight and curved. Tap a dot to choose it, then remove it with the menu on the map.')}</p>
+  <div class="pair"><button data-do="unpave" ${P.steps.length < 2 ? 'disabled' : ''}>${tr('One step back')}</button><button data-do="nopave">${tr('Cancel')}</button></div>`;
+}
 function paveHtml() {
+  if (pave.move) return moveHtml();
   const P = pave, B = T.BUILD[P.type], n = P.pts.length;
   if (!B) return `<h2>${tr('Draw a new road')}</h2><p>${tr('What kind of road is it?')}</p><div class="kinds">${Object.entries(T.BUILD).map(([k, b]) => `<button data-do="type" data-v="${k}"><b>${tr(b.label)}</b><br><span class="soft">${b.lanes[1] ? tr('{0} each way', lanes(b.lanes[0])) : lanes(b.lanes[0])}, ${shown(startKmh(k))} ${unit()}</span></button>`).join('')}</div><p style="margin-top:12px"><button class="full" data-do="nopave">${tr('Cancel')}</button></p>`;
   return `<h2>${P.id ? esc(named(P.name)) : tr('Draw the road')}</h2><div class="row"><label for="roadType">${tr('Kind')}</label>${pickOne('roadType', Object.entries(T.BUILD).map(([k, b]) => [k, tr(b.label)]), P.type)}</div>
@@ -1623,8 +1684,9 @@ function menu() {
   if (!sim || busy || screen !== 'home') L = [];
   else if (pave && !pave.type) { title = tr('What kind of road?'); L = [...Object.keys(T.BUILD).map(k => dot('type', k, {one: tr('One-way'), two: tr('Two-way'), dual1: tr('Dual, one way'), dual2: tr('Dual, both ways'), highway: tr('Highway')}[k], {v: k})), dot('nopave', 'done', tr('Cancel'))]; }
   else if (pave) {
-    const n = pave.pts.length, whole = !pave.open && n > 1, all = k => whole ? pave.pts.slice(1).every(p => !!p[2] === !!k) : !!pave.bend === !!k; title = !pave.open && pave.why || `${tr(T.BUILD[pave.type].label)}${n > 1 ? ', ' + far(pave.length) : ''}. ${tr('Level')} ${levelText(pave.level || 0)}`;
-    L = [dot('bend', 'straight', tr('Straight'), {v: 0, on: all(0)}), dot('bend', 'curve', tr('Curved'), {v: 1, on: all(1)}), dot('pavelevel', 'plus', tr('Higher'), {v: 1, off: pave.level >= T.LEVELS}), dot('pavelevel', 'minus', tr('Lower'), {v: -1, off: pave.level <= -T.LEVELS}), ...(whole ? [dot('further', 'plus', tr('Go on drawing'))] : []), ...(pave.pick !== null && n > 2 ? [dot('unbend', 'bin', tr('Remove this bend'))] : []), ...(n && pave.open ? [dot('unpave', 'undo', tr('Last dot back'))] : []), ...(T.BUILD[pave.type].lanes[1] || n < 2 ? [] : [dot('turnround', 'flip', tr('Turn round'))]), ...(pave.meets?.some(m => m.end) ? [dot('carpark', 'park', tr('Car park at the end'), {on: !!pave.park})] : []), dot('nopave', 'done', tr('Cancel')), ...(n > 1 ? [dot('finish', 'check', pave.id ? tr('Keep') : tr('Build'), {off: !!pave.why, cls: 'ok'})] : [])];
+    const n = pave.pts.length, whole = !pave.open && n > 1, all = k => whole ? pave.pts.slice(1).every(p => !!p[2] === !!k) : !!pave.bend === !!k; title = !pave.open && pave.why || (pave.move ? `${named(pave.name)}, ${far(pave.length)}` : `${tr(T.BUILD[pave.type].label)}${n > 1 ? ', ' + far(pave.length) : ''}. ${tr('Level')} ${levelText(pave.level || 0)}`);
+    if (pave.move) L = [dot('bend', 'straight', tr('Straight'), {v: 0, on: all(0)}), dot('bend', 'curve', tr('Curved'), {v: 1, on: all(1)}), ...(pave.pick > 0 && pave.pick < n - 1 ? [dot('unbend', 'bin', tr('Remove this bend'))] : []), ...(pave.steps.length > 1 ? [dot('unpave', 'undo', tr('One step back'))] : []), dot('nopave', 'done', tr('Cancel')), dot('finish', 'check', tr('Keep'), {off: !!pave.why, cls: 'ok'})];
+    else L = [dot('bend', 'straight', tr('Straight'), {v: 0, on: all(0)}), dot('bend', 'curve', tr('Curved'), {v: 1, on: all(1)}), dot('pavelevel', 'plus', tr('Higher'), {v: 1, off: pave.level >= T.LEVELS}), dot('pavelevel', 'minus', tr('Lower'), {v: -1, off: pave.level <= -T.LEVELS}), ...(whole ? [dot('further', 'plus', tr('Go on drawing'))] : []), ...(pave.pick !== null && n > 2 ? [dot('unbend', 'bin', tr('Remove this bend'))] : []), ...(n && pave.open ? [dot('unpave', 'undo', tr('Last dot back'))] : []), ...(T.BUILD[pave.type].lanes[1] || n < 2 ? [] : [dot('turnround', 'flip', tr('Turn round'))]), ...(pave.meets?.some(m => m.end) ? [dot('carpark', 'park', tr('Car park at the end'), {on: !!pave.park})] : []), dot('nopave', 'done', tr('Cancel')), ...(n > 1 ? [dot('finish', 'check', pave.id ? tr('Keep') : tr('Build'), {off: !!pave.why, cls: 'ok'})] : [])];
   } else if (brush?.k === 'split') { title = tr('Click where the street should be split'); L = [dot('nobrush', 'done', tr('Cancel'))]; }
   else if (brush?.k === 'walk') { title = tr('Click where people should cross'); L = [...Object.entries(CROSSINGS).map(([k, x]) => dot('newwalk', x.icon, tr(x.short), {v: k, on: k === (brush.v?.kind || 'lights')})), dot('nobrush', 'done', tr('Cancel'))]; }
   else if (brush) { title = brush.k ? tr('Click a street to put up this sign') : tr('Choose a sign'); L = [...speed('sign', brush.k === 'kmh' ? brush.v : undefined), ...(brush.k === 'kmh' ? [dot('whole', 'lanes', tr('Whole street'), {on: !!brush.whole})] : []), ...Object.keys(NAMES).map(k => dot('sign', SIGN[k](), tr(NAMES[k]), {v: k, sign: true, cls: 'sign', on: brush.k === k})), dot('nobrush', 'done', tr('Done'))]; }
@@ -1655,7 +1717,7 @@ function menu() {
     else if (sub === 'level') { const v = r.level || 0; title = levelText(v); L = [dot('level', 'plus', tr('Higher'), {v: v + 1, off: v >= T.LEVELS}), dot('level', 'minus', tr('Lower'), {v: v - 1, off: v <= -T.LEVELS}), back]; }
     else if (inLoop()) { title = loopName(inLoop()); L = [dot('shareexits', 'ring', tr('Share the exits')), back]; }
     else if (sub === 'lanes') L = [...[0, 1].filter(d => W[d]).flatMap(d => [dot('lanes', 'minus', tr('{0}, one fewer', bound(i, d)), {v: -1, more: `data-d="${d}"`, off: W[d] < 2}), dot('lanes', 'plus', tr('{0}, one more', bound(i, d)), {v: 1, more: `data-d="${d}"`, off: W[d] > 4})]), back];
-    else L = [dot('sub', SIGN.kmh(e.kmh || r.kmh), tr('Speed limit'), {v: 'kmh', sign: true, cls: 'sign'}), ...(edge ? [] : [dot('sub', 'both', tr('Direction'), {v: 'way', turn: turn(0)})]), ...(W[0] + W[1] ? [dot('sub', 'lanes', tr('Lanes'), {v: 'lanes'})] : []), dot('nolorry', SIGN.lorry(), tr('No lorries'), {sign: true, cls: 'sign', on: noLorry(i)}), ...(edgesAt(i).length ? [dot('sub', 'edge', tr('Traffic from outside'), {v: 'edge'})] : []), ...(W[0] + W[1] ? [dot('newwalk', SIGN.walk(), tr('Crossing'), {sign: true, cls: 'sign'})] : []), dot('sub', 'bridge', tr('Level'), {v: 'level'}), ...(loopOf(i) ? [dot('openround', 'ring', tr('Round­about'), {v: i})] : []), dot('split', 'split', tr('Split street')), ...splitsOf(i).map(([id, way]) => dot('unsplit', 'joined', tr(WAYS[way].short), {v: id})), ...(r.built ? [dot('bends', 'bends', tr('Move bends')), dot('noroad', 'bin', tr('Remove road'))] : []), ...(r.built && !partOf(i) ? [] : [dot('wipe', 'bin', partOf(i) ? tr('Delete part') : tr('Delete street'))]), ...(plan.roads[i] ? [dot('reset', 'reset', r.built ? tr('As drawn') : tr('As today'))] : []), dot('back', 'done', tr('Done'))];
+    else L = [dot('sub', SIGN.kmh(e.kmh || r.kmh), tr('Speed limit'), {v: 'kmh', sign: true, cls: 'sign'}), ...(edge ? [] : [dot('sub', 'both', tr('Direction'), {v: 'way', turn: turn(0)})]), ...(W[0] + W[1] ? [dot('sub', 'lanes', tr('Lanes'), {v: 'lanes'})] : []), dot('nolorry', SIGN.lorry(), tr('No lorries'), {sign: true, cls: 'sign', on: noLorry(i)}), ...(edgesAt(i).length ? [dot('sub', 'edge', tr('Traffic from outside'), {v: 'edge'})] : []), ...(W[0] + W[1] ? [dot('newwalk', SIGN.walk(), tr('Crossing'), {sign: true, cls: 'sign'})] : []), dot('sub', 'bridge', tr('Level'), {v: 'level'}), ...(loopOf(i) ? [dot('openround', 'ring', tr('Round­about'), {v: i})] : []), dot('split', 'split', tr('Split street')), ...splitsOf(i).map(([id, way]) => dot('unsplit', 'joined', tr(WAYS[way].short), {v: id})), ...(r.built ? [dot('bends', 'bends', tr('Move bends')), dot('noroad', 'bin', tr('Remove road'))] : loopOf(i) ? [] : [dot('bends', 'bends', tr('Bend or move')), ...(r.moved ? [dot('unmove', 'reset', tr('Old line'))] : [])]), ...(r.built && !partOf(i) ? [] : [dot('wipe', 'bin', partOf(i) ? tr('Delete part') : tr('Delete street'))]), ...(plan.roads[i] ? [dot('reset', 'reset', r.built ? tr('As drawn') : tr('As today'))] : []), dot('back', 'done', tr('Done'))];
   } else { if (broken) title = tr('There is a gap in the streets.'); L = [dot('newroad', 'road', tr('New road')), dot('signs', 'sign', tr('Put up signs')), dot('newwalk', SIGN.walk(), tr('Crossing'), {sign: true, cls: 'sign'}), dot('draw', 'area', tr('Draw an area')), dot('eye', 'eye', opt.signs === false ? tr('Show signs') : tr('Hide signs')), ...(hills ? [dot('hills', 'hills', opt.hills === false ? tr('Show hills') : tr('Hide hills'))] : [])]; }
   const html = L.length ? `${title ? `<p>${esc(title)}</p>` : ''}<div${long ? ' class="long"' : ''}>${L.join('')}</div>` : '';
   if (html === menuWas) return; menuWas = html;
@@ -1663,7 +1725,7 @@ function menu() {
 }
 // What the buttons for roads, signs and the menu do. They join the list in press().
 const paving = (b, v, i) => ({
-  newroad: newRoad, type: () => setType(v), nopave: () => { pave = null; render(); }, finish, unpave, unbend, bends: () => reshape(i), noroad: () => { const id = level.roads[i].built; if (rebuilt(L => L.filter(x => x.id !== id))) { sel = null; render(); toast(tr('The road is gone. Undo brings it back.')); } },
+  newroad: newRoad, type: () => setType(v), nopave: () => { pave = null; render(); }, finish, unpave, unbend, bends: () => reshape(i), unmove: () => { const ids = level.roads[i].moved || [], k = level.roads[i].root ?? i; if (rebuilt(L => L.filter(x => !ids.includes(x.id)), null, true)) { choose({road: k}); toast(tr('The street has its old line again.') + (broken ? ' ' + broken : '')); } }, noroad: () => { const id = level.roads[i].built; if (rebuilt(L => L.filter(x => x.id !== id))) { sel = null; render(); toast(tr('The road is gone. Undo brings it back.')); } },
   bend: () => { pave.bend = +v; if (!pave.open) pave.pts = pave.pts.map((p, k) => +v && k ? [p[0], p[1], 1] : p.slice(0, 2)); if (!pave.open && +v && pave.pts.length < 3) toast(tr('Drag the small dot sideways to bend this road.')); paved(); },
   wipe: () => wipe(i),
   split: () => { choose(null); brush = {k: 'split'}; render(); },

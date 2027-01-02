@@ -20,6 +20,7 @@ Finished changes that are not on the website yet.
 - **Crossroads follow the law of the country.** Where streets of the same size meet without signs or lights, whoever comes from the right goes first, for example in France, Germany and Poland. In countries that drive on the left it is whoever comes from the left, as the Geneva Convention on Road Traffic says. The United Kingdom, Ireland, the United States, Canada, Australia, New Zealand, India, Singapore and Malta have rules of their own. The panel of a junction tells you which rule counts there. ([#45](https://github.com/Vanord/traffic-simulator/pull/45))
 - **Add a lane just after a junction or roundabout.** Every street now has one blue **+** for traffic coming in and one for traffic going out. Before, both were for traffic coming in and looked the same. To add a lane beside the middle of the street, use the buttons under **Approaches**. ([#47](https://github.com/Vanord/traffic-simulator/pull/47))
 - **The Windows app also comes as a zip file** that you can use without installing anything. ([#43](https://github.com/Vanord/traffic-simulator/pull/43))
+- **Bend and move the streets of the map.** Click a street, press **Bend or move** and drag its dots. Drag an end to another street or junction to join it there. The street keeps its lanes, name, speed limit and signs, and **Old line** puts it back. ([#48](https://github.com/Vanord/traffic-simulator/pull/48))
 
 ### Better
 

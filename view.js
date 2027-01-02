@@ -479,17 +479,17 @@ class View {
   }
   // The road being drawn: its surface, where it joins other streets, and the dots to drag. P is `pave` in app.js, its line goes on to the mouse.
   paving(g, P) {
-    const B = T.BUILD[P.type], z = this.cam.z, w = 1 / z, all = P.at && P.pts.length ? [...P.pts, P.at] : P.pts, dot = (p, r, fill, rim = '#fff') => { g.beginPath(); g.arc(p[0], p[1], r * w, 0, 7); g.fillStyle = fill; g.fill(); g.strokeStyle = rim; g.lineWidth = 2.5 * w; g.stroke(); };
+    const B = P.move ? P : T.BUILD[P.type], z = this.cam.z, w = 1 / z, all = P.at && P.pts.length ? [...P.pts, P.at] : P.pts, dot = (p, r, fill, rim = '#fff') => { g.beginPath(); g.arc(p[0], p[1], r * w, 0, 7); g.fillStyle = fill; g.fill(); g.strokeStyle = rim; g.lineWidth = 2.5 * w; g.stroke(); };
     if (!B) return;
     if (all.length > 1) {
       const L = P.line, q = line(L), wide = Math.max((B.lanes[0] + B.lanes[1]) * W, 5 * w), c = T.lengths(L), len = c[c.length - 1];
       g.lineCap = 'round'; g.strokeStyle = '#fff'; g.lineWidth = wide + 5 * w; g.stroke(q); g.strokeStyle = P.why && !P.open ? '#c8201a' : '#00539f'; g.lineWidth = wide + 1.5 * w; g.stroke(q); g.lineCap = 'butt';
-      g.strokeStyle = '#fff'; g.lineWidth = Math.max(.3, 1.2 * w); if (B.lanes[1]) { g.setLineDash(B.split ? [] : [3, 3]); g.stroke(q); g.setLineDash([]); }
-      else { const t = new Path2D(), h = Math.max(1.3, 6 * w); for (let s = Math.min(12, len / 2); s < len; s += Math.max(24, 50 * w)) { const p = T.sample(L, c, s), d = T.unit(p, T.sample(L, c, s + 1)); add(t, [[p[0] - d[0] * h - d[1] * h, p[1] - d[1] * h + d[0] * h], p, [p[0] - d[0] * h + d[1] * h, p[1] - d[1] * h - d[0] * h]]); } g.lineWidth = Math.max(.5, 2 * w); g.stroke(t); }
+      g.strokeStyle = '#fff'; g.lineWidth = Math.max(.3, 1.2 * w); if (B.lanes[0] && B.lanes[1]) { g.setLineDash(B.split ? [] : [3, 3]); g.stroke(q); g.setLineDash([]); }
+      else { const t = new Path2D(), h = Math.max(1.3, 6 * w); for (let s = Math.min(12, len / 2); s < len; s += Math.max(24, 50 * w)) { const p = T.sample(L, c, s), e = T.unit(p, T.sample(L, c, s + 1)), d = B.lanes[0] ? e : [-e[0], -e[1]]; add(t, [[p[0] - d[0] * h - d[1] * h, p[1] - d[1] * h + d[0] * h], p, [p[0] - d[0] * h + d[1] * h, p[1] - d[1] * h - d[0] * h]]); } g.lineWidth = Math.max(.5, 2 * w); g.stroke(t); }
       if (!P.at && !P.hold) for (const m of P.meets || []) { g.beginPath(); g.arc(m.p[0], m.p[1], 13 * w, 0, 7); g.strokeStyle = m.park ? '#f2b705' : '#1e9e4a'; g.lineWidth = 4 * w; g.stroke(); }
       if (!P.at) for (let i = 1; i < P.pts.length; i++) { const a = T.project(P.pts[i - 1], L).s, b = T.project(P.pts[i], L).s; if ((b - a) * z > 50) dot(T.sample(L, c, (a + b) / 2), 5, '#fff', '#00539f'); }
     }
-    P.pts.forEach((p, i) => dot(p, P.pick === i ? 11 : 8, P.pick === i ? '#f0862e' : P.open && i && i === P.pts.length - 1 ? '#1e9e4a' : '#00539f'));
+    P.pts.forEach((p, i) => dot(p, P.pick === i ? 11 : 8, P.pick === i ? '#f0862e' : P.move && (!i ? P.move.fixed[0] : i === P.pts.length - 1 && P.move.fixed[1]) ? '#8a949e' : P.open && i && i === P.pts.length - 1 ? '#1e9e4a' : '#00539f'));
     if (P.at) dot(P.at, 7, '#2f8fe8');
   }
   // drawn areas, and the one being drawn

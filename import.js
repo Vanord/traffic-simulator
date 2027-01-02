@@ -731,9 +731,9 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   const at = old.at && fresh.at ? [(old.at[1] - fresh.at[1]) * 111320 * Math.cos(fresh.at[0] * Math.PI / 180), (fresh.at[0] - old.at[0]) * 110574] : [0, 0], mv = p => [p[0] + at[0], p[1] + at[1]];
   const spot = (l, n) => [l.nodes[n].x, l.nodes[n].y], mid = r => { if (r.mid) return r.mid; const c = T.lengths(r.pts); return T.sample(r.pts, c, c[c.length - 1] / 2); };
   // A plan that takes streets away may have gaps that lock somebody out. It had them before, so they are no reason to leave something out.
-  const gaps = (plan.built || []).some(b => b.type === 'gone'), fits = (l, p, base) => T.check(l, p, base, gaps);
+  const gaps = (plan.built || []).some(b => b.type === 'gone' || b.type === 'move'), fits = (l, p, base) => T.check(l, p, base, gaps);
   // Drawn roads move over first, because the numbers of everything else depend on them.
-  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!fits(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null)) && (!['gone', 'level'].includes(q.type) || T.extend(fresh, {built: [...built, q]}).roads.some(r => r.gone === q.id || r.lifted === q.id))) built.push(q); }
+  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const put = L => L.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)]), q = {...b, pts: put(b.pts), ...(b.to ? {to: put(b.to)} : {})}; if (!fits(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null)) && (!['gone', 'level', 'move'].includes(q.type) || T.extend(fresh, {built: [...built, q]}).roads.some(r => r.gone === q.id || r.lifted === q.id || r.moved?.includes(q.id)))) built.push(q); }
   if (!old.marks) old = T.extend(old, plan); fresh = T.extend(fresh, {built});
   const N = new Map(), R = new Map();
   // Number of the same junction or street on the fresh map. Junctions may have moved 12 m. A street may also be drawn the other way round.
