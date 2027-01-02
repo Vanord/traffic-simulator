@@ -1063,5 +1063,11 @@
  "Drag the dots to give this street another line. Drag a dot at its end to another street or junction to join it there.": "Arrastra los puntos para dar otro trazado a esta calle. Arrastra el punto de un extremo hasta otra calle o cruce para unirla allí.",
  "The grey end stays, because the street leaves the map there.": "El extremo gris se queda, porque la calle sale del mapa allí.",
  "Where it crosses another street on its level, a junction is made. Settings of a junction that the street leaves are lost for this street.": "Donde cruza otra calle de su nivel se crea un cruce. Si la calle deja un cruce, se pierden los ajustes de ese cruce para esta calle.",
- "This street leaves the map here, so this end has to stay.": "Esta calle sale del mapa aquí, así que este extremo tiene que quedarse."
+ "This street leaves the map here, so this end has to stay.": "Esta calle sale del mapa aquí, así que este extremo tiene que quedarse.",
+ "Esc": "Esc",
+ "This key zooms the map. Choose another one.": "Esta tecla acerca o aleja el mapa. Elige otra.",
+ "Now press the new key for this button": "Pulsa ahora la nueva tecla para este botón",
+ "Choose a button to give it another key": "Elige un botón para darle otra tecla",
+ "Numbers again": "Volver a los números",
+ "Change the keys of these buttons": "Cambiar las teclas de estos botones"
 }
