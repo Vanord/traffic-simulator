@@ -8,7 +8,7 @@ Finished changes that are not on the website yet.
 
 ### New
 
-- **Keys for the buttons on the map.** Every round button at the bottom of the map shows its key. They are numbers in the order of the buttons, so **1** is **New road** and **2** is **Put up signs**, and **Esc** closes the menu. Press the small keyboard in the corner of the menu to give a button another key. (#PR)
+- **Keys for the buttons on the map.** Every round button at the bottom of the map shows its key. They are numbers in the order of the buttons, so **1** is **New road** and **2** is **Put up signs**, and **Esc** closes the menu. Press the small keyboard in the corner of the menu to give a button another key. ([#52](https://github.com/Vanord/traffic-simulator/pull/52))
 
 ## 1.4 (2 January 2027)
 
