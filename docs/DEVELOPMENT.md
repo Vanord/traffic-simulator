@@ -9,7 +9,7 @@ A traffic simulator that runs in the browser.
 - Add a city: `tools/fetch_osm.py`, `tools/fetch_map.py`, `tools/build_level.py` (usage at the top of each), add `"flow"` (vehicles per hour at midday), then add it to `FILES` in `app.js` and to the city list in `index.html`.
 - Stress test: `node tests/stress.js data/london.json 2400` rebuilds every junction and checks that no vehicles overlap.
 - Lane test: `node tests/lanes.js data/london.json` draws random lane connections and checks that vehicles follow them.
-- Not modelled: cyclists and parked cars. Pedestrians exist only at crossings with lights. Traffic volumes and light timings are estimates.
+- Not modelled: cyclists and parked cars. Pedestrians exist only at crossings. Traffic volumes and light timings are estimates.
 
 ## Big maps (3 km and more)
 
@@ -28,17 +28,53 @@ A traffic simulator that runs in the browser.
 - `node tests/mini.js data/london.json` turns each junction into a mini roundabout and checks for overlaps.
 - Speeds are always stored in km/h. `units: 'mph'` in the map data only changes what people see and choose. The importer decides from the speed limits on the map, and `Traffic.unitsAt(lat, lon)` is the fallback.
 
-## One lane more or fewer before a junction
+## One lane more or fewer before or after a junction
 
 - In a plan: `roads[id].extra = {direction: {kerb: metres, mid: metres}}`, measured from the middle of the junction. Negative metres take a lane away.
 - `Network._widen` cuts such a street into pieces. The first piece in a direction keeps the link key (`r5>`), the last one gets a `+` (`r5>+`). Use `net.along(road, direction)` to get all pieces, and its last one for the approach to the junction.
+- `roads[id].leave` is the same for the first metres after the junction where that direction starts. The new lane merges again at its end. Where `leave` and `extra` lie over each other on one side, they are one lane that runs on.
+- `link.ext` says how many lanes a piece has more or fewer, as `{kerb, mid}`. `ext.before` and `ext.after` say which of them belong to `extra` and to `leave`.
+- On the map there is one **+** for each direction, at the kerb. One at the middle of the street would look the same, because a street grows to both sides, so those lanes are added in the panel and only then get a handle. Lines drawn by hand name the lanes of the street they lead to, so `putLeave` in `app.js` moves them along.
+- `node tests/leaving.js data/london.json` checks the lanes after a junction.
 - `node tests/extra.js data/london.json` adds and removes such lanes under live traffic and counts overlaps.
 
 ## Roundabouts
 
 - Vehicles on a roundabout never stop to let others in, close up behind each other, and enter only when the street they leave by has room for them (`Sim._wayOut`).
+- The stretches between two streets are often shorter than two cars. So a driver who enters doesn't wait for a whole free place there, but follows whoever drives on (`Sim._follows`). Only behind a standing vehicle does it need its full length. An exit shorter than 16 m takes two more vehicles than fit, while nobody stands in it.
+- A roundabout takes no more vehicles when 70 % of its circle is full. Each vehicle counts once there, although one that drives on has a place on two stretches.
+- `node tests/enter.js data/london.json` measures how long drivers wait while nobody is in their way. A few seconds are left, mostly for exits shorter than the vehicle itself.
 - Lane choices on the roundabout itself are in `nodes[id].joins = {arm: {lane: [refs]}}`. The entries use `roads[id].joins`, as at crossroads.
+- `nodes[id].ring = {r, lanes, more}`: the radius (up to 50 m), one to four lanes, and `more: {road: 1}` for one more lane on the outside of the stretch behind that street. With more than two lanes the island needs a radius of at least 6 m, or `check` refuses the plan.
+- The stretches of such a roundabout are roads that the network makes, with a negative `id`. A large roundabout (below) consists of ordinary streets with an `id` of 0 or more. Both have `road.ring`, so test `road.id < 0` where only the made ones are meant.
 - `node tests/roundabouts.js - data/london.json 1.6` builds roundabouts under heavy traffic and looks for lock-ups.
+
+## Large roundabouts, and lanes on a part
+
+- A roundabout with a radius over 34 m, such as one over a motorway, stays what it is on the map: a circle of one-way streets. Each stretch keeps its own lanes, limit, level and lights. The importer marks them with `round: true` on the road, and `plan.roads[id].round` turns that on or off.
+- `Network._loops` looks for marked streets that form a closed circle in the right direction, and makes `rings['c' + lowest road number]` with `loop: true`. Its junctions have `onLoop`. Without a closed circle the mark does nothing. `circleOf(i)` finds the circle through a street, for the button "Make this circle a roundabout".
+- Entries give way to the traffic going round, and everything in "Exits for each lane into a roundabout" works there too. Trips that would end on the circle end on the nearest street beside it.
+- Lanes follow an order (`_orderly`) on large roundabouts, and on made ones with three or more lanes or an extra lane on a part. Exits take lanes from the kerb, as many as they have. A lane ends at an exit when the next stretch has fewer. Made roundabouts with one or two lanes work as before.
+- A bypass to the first exit is an ordinary one-way road in `plan.built`, with the name "Bypass". The button (`bypass` in `app.js`) only draws it. It cuts two streets, so `reseat` follows the pieces to keep the exits of the lanes (`far`).
+- Not read from the map yet: which lane leads to which exit (`turn:lanes`, `destination:lanes`), and an extra lane on the last metres before the circle.
+- Check: `node tests/large-roundabouts.js data/london.json`, or with an .osm file behind it.
+
+## Who goes first without lights
+
+- `link.prio` comes from the size of the street or from a sign. Where it is equal, `Network.lets` asks the law of the country, `net.first` from `goesFirst(level)`: `right`, `left`, `none` or `first` (to arrive). `endYields`: a street that ends at a T-junction waits. Drivers who face each other still go by who crosses whose way.
+- The default is annex 2 of the [Geneva Convention on Road Traffic](https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/36/12127) of 1949: the vehicle from the left gives way where people drive on the right, and the vehicle from the right where they drive on the left.
+- Exceptions: [United Kingdom](https://www.rac.co.uk/drive/advice/road-safety/unmarked-crossroads-who-has-the-priority), [Ireland](https://revisedacts.lawreform.ie/eli/1997/si/182/section/8/revised/en/html), [India](https://vikaspedia.in/social-welfare/social-awareness/consumer-education/safe-driving/motor-vehicles-driving-regulations-2017), [Malta](https://www.transport.gov.mt/RoadCodeEN.pdf-f10821), and [United States, Canada, Australia, New Zealand, Singapore](https://en.wikipedia.org/wiki/Priority_to_the_right). Other countries that drive on the left use the convention because no source was checked, except [Japan](https://gaimengo.jp/blog/left-priority-rule-japan-intersections) and [Thailand](https://open-exam-prep.com/study-guides/th-dlt-car/right-of-way-intersections-and-maneuvers/intersection-priority-and-right-of-way), which agree with it.
+- The built-in cities have no `at`, so their country follows from the side and the unit of speed.
+- When everybody waits for the next one, whoever has waited longest starts after `KNOT` seconds.
+- Check: `node tests/first.js data/london.json data/paris.json`.
+
+## No junction
+
+- `plan.nodes[id].control = 'free'` takes a junction away. `Network.openLanes` gives every lane its way on, side by side, so that no way crosses another. Turns that would cross are closed. Where that is impossible the network has an error and `check` refuses the plan. Own lines, arrows, signs and lights don't count there, and the page removes them when somebody chooses this type.
+- `node.open` holds the result. On such a node nobody waits for space behind it (`free` in `Sim._ask`). Where two lanes become one, or two long vehicles would touch, they still let each other pass.
+- Junctions of every type that are not lit get a part of this by themselves. `Network.lonely` also counts a lane that leads on into the same lane (`ownLane`) as free when the lane beside it has one of its own, even though drivers may change lanes there. When the queue reaches the junction, drivers stay in their lane. Whoever must change lanes is let in after `PATIENCE` seconds.
+- `Network._keepApart` bends turns sooner or later at junctions where no ways cross, so that they don't swing out towards the lanes beside them. Two buses then fit next to each other.
+- Check: `node tests/open-road.js data/london.json`.
 
 ## Lights
 
@@ -46,9 +82,11 @@ A traffic simulator that runs in the browser.
 - Older plans have arrow masks there (1 left, 2 straight, 4 right, also added up). They go by the angle, so where a street bends, two ways on can share one. `net.greens` turns them into lists when the network is built, and the page saves lists from the next change on. `link.ways` has every way on, also those that the plan closes with arrows.
 - Without `stages`, `Network._signals` makes the steps: opposite approaches together, or one at a time with `split: true`. Short links between two junctions then get no light. `stepsFor` holds the ready-made orders, also the one where turns across oncoming traffic get their own step. The way to the street on the other side is never such a turn, even if the street bends. `node.steps` always has the steps in use.
 - `net.light(link, next)` is the light for one way on. `link.green` says in which steps each way is green. A way that stays green in the next step gets no amber. A way that the steps forget goes along with the rest of its approach, so that nobody is stuck for ever; the page refuses such steps (`forgotten`).
+- To the person, lights are an option of every type of junction, not a type. The plan keeps its older form: `control: 'lights'` is a plain crossroads with lights, while `mini` and `ring` have lights when there are `stages`. In `app.js`, `shapeOf` is the type without the lights, `hasLights` says whether they are on, and `retype` changes the type and keeps the lights where they fit.
+- On a mini roundabout the steps work as at a crossroads, with a green for each way on. Whoever has green still gives way to those coming round.
 - A roundabout has lights only with `stages`. Its streets use mask 7. While a street has green, traffic going round waits in front of it, but whoever leaves the roundabout there may go. `link.post` is the junction whose clock counts, because the nodes on the circle have none.
 - A step nobody waits for is left out (`Sim._nextStep`), and a green nobody uses ends early (`Sim._skipEmptyGreens`).
-- In `app.js`, `putSteps` is the one place that writes steps. `net.clashes` finds steps where crossing traffic is green together, and `sharing` finds turns with their own light but without their own lane. Both only give advice.
+- In `app.js`, `writeSteps` is the one place that writes steps (`putSteps` does it as a change of the plan). `net.clashes` finds steps where crossing traffic is green together, and `sharing` finds turns with their own light but without their own lane. Both only give advice.
 - The buttons of a step stand for one way on each. `wayIcon` draws them as seen on the map, not as the driver sees them, with the letter of the street from `approaches`. `data-see` (`step:from:to`) says what the pointer is on, and `seenWays` gives `view.ways` the lines to draw over the junction.
 - Small roundabouts on wide streets have little room, so lights often make them worse. That is real, not a fault.
 - Lights in OpenStreetMap don't say which turns have their own green, so an imported map always starts with the usual order.
@@ -79,7 +117,9 @@ A traffic simulator that runs in the browser.
 - `Demand` draws the same trips for every plan, but a trip out of an empty car park is dropped, and that depends on how many cars got there. So two plans can differ by a few vehicles.
 - A car park is known by its outline (`lotKey`). It keeps its cars when the plan changes, unless its outline, type or number of places does.
 - The importer puts car parks in `level.parking`: `{use, places, guess, name, x, y, pts}`. `guess` marks a number worked out from the area and the levels. The type comes from the tags and the name, then from the grounds around it, then from the nearest station, airport, hospital or large shop. Places along a street are left out. Lanes inside a car park (`service=parking_aisle`) are not drawn as streets.
-- Car parks of the map only have a sign, and no traffic of their own, so the traffic of old maps stays as it is. "Use this car park" (`takeLot` in `app.js`) makes one an area. Maps wider than 12 km don't ask for car parks, and maps of 1.5 to 12 km only for those with an outline of more than 200 m.
+- Car parks of the map work at once, but bring no extra traffic, or a centre with thousands of places would lock up. `Demand.swap` lets a car park stand in for the place where a trip ends or starts: as many trips as the car parks typically have together, and at most 70% of the trips by car that end or start somewhere other than home (`SWAP`). The random numbers for that come from the twelve that `Demand.one` draws anyway. `trip.plain` is the trip without the car park, for when nobody is parked there or no way leads to it. Trips of areas with settings of their own are not touched.
+- What the person changes on them is in the plan as `lots: [{at: [x, y], use, places}]`, by position. `lotsOn` puts both together, and leaves out car parks under an area that is marked as something. They are no areas and don't count towards `MOST_AREAS`. One with no street within 250 m (`FAR_STREET`) gets no cars.
+- Maps wider than 12 km don't ask for car parks, and maps of 1.5 to 12 km only for those with an outline of more than 200 m.
 - The built-in cities have no `parking`. Older saved maps get it with "Import again".
 - A car park at the end of a drawn road (`park: true`) is something else: it has no type and no number of places.
 - Check: `node tests/parking.js data/london.json`.
@@ -141,13 +181,20 @@ A traffic simulator that runs in the browser.
 
 - `HOME` in `app.js` is true on `*.github.io` and when `window.LAB_HOME = true` is set before the scripts. There `download()` gets maps straight from OpenStreetMap, trying both Overpass servers in turn. This page sets it in `index.html`. Without it, the visitor downloads the file through a link.
 - `tools/pack_home.py <site folder> <output.html>` packs everything into one page that opens with a double-click.
-- "Save only <name>" writes one file with just the map or city that is open (`saveMaps(key)`). "Save all my maps and changes" writes `my-traffic-maps.json` with every own map, its zone files and its changes, and the changes on the built-in cities. Adding that file on the import page brings them in. A map that is already there is never overwritten.
+
+## Saving cities to a file
+
+- "Save this city to a file" (`saveMaps(key)`) writes `<name>.trafficlab` with the map or city that is open. "Save all my maps and changes" writes `my-traffic-maps.trafficlab` with every own map, and every built-in city that has changes.
+- The file is JSON packed with gzip: `{"city-traffic-lab": 1, saved, maps, plans, levels, set}`. Each of `maps` has its key, name, map (`level`), zone files (`files`), changes (`plan`) and heights (`hills`, in tenths of a metre). `plans` has the changes on built-in cities and `levels` the maps of those cities, in case a later version of the page brings other ones. `set` has the traffic settings and is only in a file with one city.
+- Files from before were plain `.json` without `levels`, `hills` and `set`. `savedText` tells what a file is by how it starts, never by its name. Keep the old ones readable. Where `HOME` is false the page still writes `.json`, because the host may not accept an ending that it doesn't know.
+- `loadMaps` never overwrites anything. The same map with the same changes is skipped, and one that differs comes beside it with "(from file)" in its name. Changes on a built-in city go on the city itself only when it has none yet and its map is the same.
+- In the desktop app a file can come from the system: `desktop/main.js` lets the page read that one file and calls `lab.openFile`.
 
 ## The desktop app
 
 - `desktop/main.js` opens one Electron window and serves this folder's files under `app://lab/`. The page is the same as on the website and doesn't know that it runs in an app.
 - Saved maps and plans belong to the address `app://lab/`. A different address would lose them.
-- Links open in the person's own browser. A saved file goes through the system's own window for saving.
+- Links open in the person's own browser. A saved file goes through the system's own window for saving. The installer for Windows makes `.trafficlab` files open with the app, and on every system the app takes such a file as an argument.
 - `.github/workflows/desktop.yml` builds and tests it on Windows and Linux. See `desktop/README.md`.
 
 ## Sharing a city
@@ -229,7 +276,9 @@ A traffic simulator that runs in the browser.
 - `T.whole(map)` in `import.js` joins the pieces of a street wherever no other street meets it, so that people see one street. The longest piece decides the lanes, the limit and the name. Pieces stay apart at the start of a one-way part, at a bridge and at a sharp corner. `open()` does this every time; the saved map itself is not changed.
 - Numbers in a plan count on that joined map, and such a plan has `form: 2`. Older plans have no `form`. `T.planOnWhole` takes them over, and keeps a street in parts when somebody had changed one of its pieces. Use `carry()` in `app.js` to move a plan to a fresh copy of a map.
 - People split a street by hand with an entry `{id, type: 'split', pts: [[x, y]]}` in `plan.built`. It cuts the street like a drawn road does, but adds no road. Both parts then have their own lanes, direction and limit. `near` marks splits that came from an old plan and may stand close to a junction.
-- Where just two stretches meet, `node.pass` is set. Vehicles keep their lane and drive on without stopping or giving way. `Network.givesWay` decides where a give way sign makes sense: only where the ways of two streams really meet.
+- Where a street gets more lanes, vehicles from one lane fan out. `Sim._tail` finds the one ahead whose rear is still in the way; `Network.partsAt` says from where on its path it no longer is, so a queue for one lane doesn't stop those who go to another. Nobody drives into a junction behind a rear that stands in the way, unless the queue blocks nobody there (`lonely`). Two streams that stay on the same street in opposite directions only touch when their lines really come together (`pass` in `clearAfter`). Check: `node tests/widening.js`.
+- Where just two stretches meet, `node.pass` is set. Vehicles keep their lane and drive on without stopping or giving way. `Network.givesWay` decides where a give way sign makes sense: only where the ways of two streams really meet, lane by lane. The line on the street is drawn for each lane on its own.
+- `Network.clearAfter` says whether vehicles on two paths across a junction touch. Long vehicles need more room on the inner side of their turn only. Where a path meets no other path (`Network.lonely`), vehicles may queue on the junction, because they block nobody. Everywhere else they wait until the street behind it has room. Check: `node tests/give-way.js data/london.json`.
 - Check: `node tests/whole.js data/london.json`.
 
 ## Deleted streets
@@ -240,6 +289,17 @@ A traffic simulator that runs in the browser.
 - A street that leaves the map keeps its last 30 m (`STUB`), because drawn roads can't start at the edge.
 - A new road between two ends of one street takes over its name, kind (`cls`) and limit (`links` in `app.js`), so that it counts as the same street at junctions and for through traffic.
 - Check: `node tests/gone.js data/london.json`.
+
+## Streets with another line
+
+- In a plan: an entry `{id, type: 'move', pts: [start, between, end], of, to}` in `plan.built` gives that stretch of a street another line. It finds the stretch by place, like a deleted street does. `to` has the new points from start to end, written like the `pts` of a drawn road, with the middle of a roundabout at an end that lies on one.
+- It stays the same street: `road.root`, number, lanes, name, level and limit are kept, so trips still go there and a test compares it with today's. Its pieces have `road.moved`, the ids of all entries that moved them. `layRoad` does the work for these and for drawn roads, so both make junctions and are refused for the same reasons. What was there before is no reason to refuse: a sharp corner at a junction that the street keeps, or a street that it crosses without a junction.
+- An end closer than 1 m to where it was keeps its junction. Any other end joins what is there, or becomes a dead end. Like a deleted street, this can leave a gap (`hasGaps`). An end at the edge of the map can't move.
+- The street is longer or shorter afterwards. `level.scale` says how metres along it in the map become metres along it now, and `alongTo` uses it in `reseat` and `Sim.adopt`, so bumps, signs, crossings and vehicles keep their place.
+- In the page, `dotsOf` finds few dots for the line that is there, within 1.5 m of it. Changing the latest entry again replaces it. If something came after it in the list, a new entry is added, which starts from the line that people see. The list of changes shows them as one change, and removes them together.
+- A drawn road that is older than a move comes before it in the list, and could not join the street where it is now. `listWith` then puts the road after it, if that leaves fewer loose ends.
+- Streets of a large roundabout (`loopOf`) can't be moved in the page.
+- Check: `node tests/moved.js data/london.json`.
 
 ## Streets on top of each other
 
@@ -256,16 +316,19 @@ A traffic simulator that runs in the browser.
 - `reseat` and `carryPlan` keep both where they stand when streets are cut, renumbered or turned round.
 - On the page a sign or bump is a "post". `mark` is the chosen one, `haul` the one being dragged, and `ghostOf` says what the map shows before the click. Setting the limit of the whole street leaves its signs alone.
 
-## Crossings with lights
+## Crossings for people on foot
 
-- In a plan: `roads[id].walks = [{at, delay, rest, green, every}]`. `at` is in metres along the points of the street, the rest in seconds. `WALK` in `sim.js` has the values of a new one and says what each means, `WALK_MOST` the limits.
+- In a plan: `roads[id].walks = [{at, delay, rest, green, every, kind, school}]`. Without `kind` it has lights. `kind: 'zebra'` has none, `kind: 'guard'` is a school guard. `school` marks a school crossing, see below. `at` is in metres along the points of the street, the rest in seconds. `WALK` in `sim.js` has the values of a new one and says what each means, `WALK_MOST` the limits.
 - `Network._walks` turns them into `net.walks`, and into `link.walks` with the place along each lane. A crossing that a grown junction swallows stays in the plan but is left out.
 - `Sim._walk` runs the button: somebody comes, presses, and after `delay` vehicles get amber, if the last green for people ended long enough ago (`rest`). People get green `AMBER + ALL_STOP` seconds after the change begins. After that green, `walk.clear` lets the last ones get across. Nobody waiting means no red. Vehicles always get at least `MIN_GO` seconds.
 - `walk.live` holds the lights and the people. `Sim.adopt` keeps it for a crossing that stays in its place. People have random numbers of their own, drawn from the place and the seed, so the trips stay the same whatever the plan.
 - `Sim._held` is how far a vehicle may drive before it has to wait there, also for a crossing just after the next junction. Vehicles don't stop on the crossing when a queue stands behind it. While it is red, `_roomBefore` keeps vehicles from waiting on the junction in front of it, and `_revoke` takes back a turn that was granted already.
-- On the page a crossing is a post like a bump (`kind: 'walk'`), and `walkHtml` is its panel. At junctions, "Add a step for people on foot" adds an ordinary empty step, and `View.walkers` draws people there for show.
+- Without lights (`Sim._zebra`), vehicles stop for everybody who waits or has not passed their lane yet (`_shut`). People step off when every vehicle near the crossing can still stop (`_clear`). Every driver gives way, which is kinder than real life. While a vehicle stands on the crossing (`live.blocked`), nobody waits for the people beside it, because that vehicle could be waiting for one of those.
+- A school guard (`Sim._guard`) stops the traffic when children wait, at most once every `rest` seconds, counted from stop to stop. `green` is how long children start to cross. `GUARD` has the values of a new one. Outside school times nobody comes.
+- School times are `SCHOOL_HOURS`, 8:00 to 9:00 and 15:00 to 15:30, on days whose schools are open (`Demand.schoolTime`). Of the times without a clock they are `morning` and `school`. At a crossing with `school: seconds` somebody comes that often in these times, instead of every `every` seconds. The times of a crossing are seconds of traffic, and a whole day goes by faster than its traffic, so a guard stops fewer vehicles in a simulated hour than in a real one.
+- On the page a crossing is a post like a bump (`kind: 'walk'`), `CROSSINGS` in `app.js` has the names of its kinds, and `walkHtml` is its panel. At junctions, "Add a step for people on foot" adds an ordinary empty step, and `View.walkers` draws people there for show.
 - An import brings the crossings of the map, see "What an import reads along a street".
-- Check: `node tests/walks.js data/london.json`.
+- Check: `node tests/walks.js data/london.json` and `node tests/school.js data/london.json`.
 
 ## Directions that only buses may use
 

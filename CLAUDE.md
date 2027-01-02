@@ -25,7 +25,11 @@ node tests/stress.js data/london.json 2400
 node tests/lanes.js data/london.json
 node tests/mini.js data/london.json
 node tests/extra.js data/london.json
+node tests/leaving.js data/london.json
 node tests/roundabouts.js - data/london.json 1.6
+node tests/roundabouts.js - data/paris.json 1.6
+node tests/large-roundabouts.js data/london.json
+node tests/enter.js data/london.json
 node tests/areas.js - data/paris.json
 node tests/kinds.js - data/paris.json
 node tests/first-exit.js .. data/london.json
@@ -35,16 +39,22 @@ node tests/built.js data/london.json
 node tests/ring-roads.js data/london.json
 node tests/posts.js data/london.json
 node tests/walks.js data/london.json
+node tests/school.js data/london.json
 node tests/whole.js data/london.json
 node tests/gone.js data/london.json
+node tests/moved.js data/london.json
 node tests/uturn.js
 node tests/levels.js data/london.json
 node tests/hills.js
 node tests/share.js data/london.json
 node tests/lang.js
 node tests/lights.js data/london.json
+node tests/first.js data/london.json data/paris.json
 node tests/twins.js data/london.json
 node tests/edges.js data/london.json
+node tests/give-way.js data/london.json
+node tests/widening.js
+node tests/open-road.js data/london.json
 node tests/bus-only.js data/london.json
 node tests/detail.js
 node tests/parking.js data/london.json

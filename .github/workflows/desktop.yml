@@ -36,6 +36,15 @@ jobs:
       - name: Use the app that was built
         run: |
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1440x900x24" npm test; else npm test; fi
+      - name: Install it, and see that saved cities open with it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process dist/City-traffic-lab-Windows-Setup.exe -ArgumentList '/S' -Wait
+          $kind = (Get-ItemProperty 'HKCU:\Software\Classes\.trafficlab').'(default)'
+          $command = (Get-ItemProperty "HKCU:\Software\Classes\$kind\shell\open\command").'(default)'
+          $command
+          if ($command -notmatch '^"?(.+\.exe)"? "%1"$' -or -not (Test-Path $Matches[1])) { exit 1 }
       - name: Open the AppImage itself, as people do
         if: runner.os == 'Linux'
         run: |
@@ -46,6 +55,7 @@ jobs:
           name: ${{ runner.os }}
           path: |
             desktop/dist/City-traffic-lab-*.exe
+            desktop/dist/City-traffic-lab-*.zip
             desktop/dist/City-traffic-lab-*.AppImage
           if-no-files-found: error
           retention-days: 14

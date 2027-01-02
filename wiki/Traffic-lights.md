@@ -1,4 +1,6 @@
-Click a junction and choose **Lights**. The lights go through a list of steps and then start again. Each step says who has green, and for how long.
+Click a junction and tick **Traffic lights** in the panel, or press **Lights** on the map. This works with every type of junction: crossroads, mini roundabout and roundabout. The lights stay when you choose another type.
+
+The lights go through a list of steps and then start again. Each step says who has green, and for how long.
 
 ![The steps of the lights at a junction in London, with one way shown on the map](images/lights.jpg)
 
@@ -30,19 +32,29 @@ The page tells you when two streets that cross have green in the same step. Here
 
 ## Lights for only some streets
 
-Under **Which approaches have lights**, switch off a street to take its light away. Traffic from there then gives way to the others.
+Under **Which approaches have lights**, switch off a street to take its light away. Traffic from there then gives way to the others. Taking the last one away switches the lights off.
 
 ## Give a turn its own lane
 
-A turn with its own green works best with its own lane. If it shares one, a single waiting vehicle can hold up the others. Press **Keep a lane for it** when the page offers it, or [add a lane before the junction](Lanes#add-or-remove-a-lane-before-a-junction).
+A turn with its own green works best with its own lane. If it shares one, a single waiting vehicle can hold up the others. Press **Keep a lane for it** when the page offers it, or [add a lane before the junction](Lanes#add-or-remove-a-lane-beside-a-junction).
 
 ## Lights on a roundabout
 
-Choose **Roundabout**, then **Lights on it**. While a street has green, the traffic going round waits in front of it.
+Choose **Roundabout** and tick **Traffic lights**. While a street has green, the traffic going round waits in front of it.
+
+On a **Mini roundabout** there is no room to wait on the circle. Vehicles with green drive in, and still give way to those coming round.
 
 ## Crossings for people on foot
 
-Press **Crossing with lights** on the map, then click the place on a street where people should cross. Vehicles stop only when somebody has pressed the button. Set the times in the panel:
+Press **Crossing** on the map, choose a kind, then click the place on a street where people should cross:
+
+| Kind | What happens |
+| --- | --- |
+| With lights | Vehicles stop only when somebody has pressed the button. |
+| Without lights | Vehicles stop for everybody who wants to cross, and drive on when their lane is free again. Where many people cross, long queues can form. |
+| School guard | A person stops the vehicles so that children can cross, only at school times. |
+
+You can change the kind later in the panel. For a crossing with lights, set its times there:
 
 | Setting | What it does |
 | --- | --- |
@@ -51,9 +63,15 @@ Press **Crossing with lights** on the map, then click the place on a street wher
 | Shortest time to the next green | How long after one green the next one can start. Who presses the button earlier waits. |
 | Somebody comes | How busy the crossing is, on average. This is a guess, so set it to what you know of the place. |
 
+For a school guard you choose how often they stop the traffic at most, how long children start to cross, and how often a child comes.
+
+Tick **School crossing** at a crossing with or without lights, and more people come at school times. Choose how often.
+
+School times are 8:00 to 9:00 and 15:00 to 15:30, on days when the schools are open. Among the times of day without a clock they are **Morning rush** and **School run**.
+
 Drag a crossing to move it, and click it to change its times or remove it. The panel also shows how long people wait on average.
 
-Maps don't bring crossings of their own, so add the ones that matter to you.
+Maps that you import bring their crossings with lights. Crossings without lights and school guards you add yourself.
 
 ## Where the times come from
 

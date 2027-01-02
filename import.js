@@ -3,7 +3,7 @@
 'use strict';
 // What a map knows depends on when it was imported. READS is the present number, and goes into level.reads. NEWS says for each number what came with it: raise
 // READS and add a line when the importer learns to read something more, and the page offers to update saved maps.
-const NEWS = {2: ['Car parks'], 3: ['Speed bumps', 'Crossings with lights for people on foot', 'Speed limits that change along a street', 'Streets where lorries may not go'], 4: ['Levels of bridges and tunnels']}, READS = 4;
+const NEWS = {2: ['Car parks'], 3: ['Speed bumps', 'Crossings with lights for people on foot', 'Speed limits that change along a street', 'Streets where lorries may not go'], 4: ['Levels of bridges and tunnels'], 5: ['Large roundabouts, where lanes can be kept for certain exits']}, READS = 5;
 // The numbers that a saved map lacks. Maps from before this was counted don't say, but the ones with car parks are not older than those.
 const lacks = level => { const has = level.reads || (level.parking ? 2 : 1); return Object.keys(NEWS).map(Number).filter(n => n > has); };
 // Streets for cars, from big to small, and the usual speed (km/h) where the map gives none.
@@ -298,7 +298,7 @@ function importOsm(text, want = {}) {
     for (const n of [...at.keys()]) {
       const es = at.get(n); if (stop(n) || es.length !== 2) continue;
       let [x, y] = es;
-      if (x === y || x.one !== y.one || x.level !== y.level || x.ring !== y.ring || x.a === x.b || y.a === y.b || !x.contra !== !y.contra && Math.min(x.len, y.len) > 25) continue;
+      if (x === y || x.one !== y.one || x.level !== y.level || x.ring !== y.ring || x.ring && x.lanes[0] !== y.lanes[0] || x.a === x.b || y.a === y.b || !x.contra !== !y.contra && Math.min(x.len, y.len) > 25) continue;
       if (x.b !== n) { if (x.one) [x, y] = [y, x]; else x = flip(x); }
       if (y.a !== n) { if (y.one) continue; y = flip(y); }
       if (x.b !== n || y.a !== n || x.a === y.b || alike && [x.lanes, x.contra].join() !== [y.lanes, y.contra].join()) continue;
@@ -460,7 +460,7 @@ function importOsm(text, want = {}) {
     }
     if (e.noLorry) o.noLorry = true; return o;
   };
-  const roads = edges.map(e => ({a: ids.get(e.a), b: ids.get(e.b), pts: round(e.pts), cls: e.cls, name: e.name, lanes: e.contra ? [e.lanes[0], e.contra] : e.lanes.slice(), ...(e.contra ? {only: [false, true]} : {}), ...along(e), level: e.level}));
+  const roads = edges.map(e => ({a: ids.get(e.a), b: ids.get(e.b), pts: round(e.pts), cls: e.cls, name: e.name, lanes: e.contra ? [e.lanes[0], e.contra] : e.lanes.slice(), ...(e.contra ? {only: [false, true]} : {}), ...along(e), level: e.level, ...(e.ring && e.wide && e.one ? {round: true} : {})}));
   const dirs = () => roads.flatMap((r, i) => [0, 1].filter(d => r.lanes[d]).map(d => ({i, d, from: d ? r.b : r.a, to: d ? r.a : r.b})));
   for (const buses of [false, true]) {     // a direction with no way out would trap cars: close it. Then the same for buses
     const D = dirs().filter(x => buses || !roads[x.i].only?.[x.d]), free = new Set(D.filter(x => nodes[x.to].gate)), todo = [...free], into = nodes.map(() => []);
@@ -694,6 +694,7 @@ function whole(map) {
   const gone = new Set(), live = new Set(all);
   map.nodes.forEach((n, k) => {
     let [x, y] = at[k]; if (at[k].length !== 2 || x === y || n.gate || n.signal || n.ring || n.mini) return;
+    if (!x.r.round !== !y.r.round || x.r.round && x.r.lanes.join() !== y.r.lanes.join()) return;      // a large roundabout can have more lanes on a part of it
     const was = [x, y]; if (x.r.b !== k) x = flip(x); if (y.r.a !== k) y = flip(y);
     if (x.r.a === y.r.b || x.r.level !== y.r.level || x.r.lanes.some((v, d) => !v !== !y.r.lanes[d] || !x.r.only?.[d] !== !y.r.only?.[d])) return;
     const P = x.r.pts, Q = y.r.pts, c = T.lengths(P), e = T.lengths(Q), a = T.unit(T.sample(P, c, Math.max(0, c.at(-1) - 8)), P.at(-1)), b = T.unit(Q[0], T.sample(Q, e, Math.min(8, e.at(-1)))); if (a[0] * b[0] + a[1] * b[1] < .5) return;
@@ -730,9 +731,9 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   const at = old.at && fresh.at ? [(old.at[1] - fresh.at[1]) * 111320 * Math.cos(fresh.at[0] * Math.PI / 180), (fresh.at[0] - old.at[0]) * 110574] : [0, 0], mv = p => [p[0] + at[0], p[1] + at[1]];
   const spot = (l, n) => [l.nodes[n].x, l.nodes[n].y], mid = r => { if (r.mid) return r.mid; const c = T.lengths(r.pts); return T.sample(r.pts, c, c[c.length - 1] / 2); };
   // A plan that takes streets away may have gaps that lock somebody out. It had them before, so they are no reason to leave something out.
-  const gaps = (plan.built || []).some(b => b.type === 'gone'), fits = (l, p, base) => T.check(l, p, base, gaps);
+  const gaps = (plan.built || []).some(b => b.type === 'gone' || b.type === 'move'), fits = (l, p, base) => T.check(l, p, base, gaps);
   // Drawn roads move over first, because the numbers of everything else depend on them.
-  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!fits(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null)) && (!['gone', 'level'].includes(q.type) || T.extend(fresh, {built: [...built, q]}).roads.some(r => r.gone === q.id || r.lifted === q.id))) built.push(q); }
+  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const put = L => L.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)]), q = {...b, pts: put(b.pts), ...(b.to ? {to: put(b.to)} : {})}; if (!fits(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null)) && (!['gone', 'level', 'move'].includes(q.type) || T.extend(fresh, {built: [...built, q]}).roads.some(r => r.gone === q.id || r.lifted === q.id || r.moved?.includes(q.id)))) built.push(q); }
   if (!old.marks) old = T.extend(old, plan); fresh = T.extend(fresh, {built});
   const N = new Map(), R = new Map();
   // Number of the same junction or street on the fresh map. Junctions may have moved 12 m. A street may also be drawn the other way round.
@@ -755,6 +756,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   for (const n in plan.nodes || {}) {
     const e = JSON.parse(JSON.stringify(plan.nodes[n])), k = node(+n); let ok = k >= 0;
     for (const f of ['signs', 'joins']) if (e[f]) { const q = {}; for (const a in e[f]) { const r = road(+a), v = f === 'joins' ? lanes(e[f][a]) : e[f][a]; if (!r || !v) ok = false; else q[r[0]] = v; } e[f] = q; }
+    if (e.ring?.more) { const q = {}; for (const a in e.ring.more) { const r = road(+a); if (r) q[r[0]] = e.ring.more[a]; else ok = false; } e.ring.more = q; }
     if (e.stages) e.stages = e.stages.map(s => { const q = {}; for (const a in s) { const r = road(+a), v = Array.isArray(s[a]) ? s[a].map(b => road(+b)?.[0]) : s[a]; if (!r || Array.isArray(v) && v.includes(undefined)) ok = false; else q[r[0]] = v; } return q; });
     items.push(ok ? ['nodes', k, e] : null);
   }
@@ -767,7 +769,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
       const L = Math.round(old.roads[i].len ?? T.lengths(old.roads[i].pts).pop());
       if (e.bumps) e.bumps = e.bumps.map(m => L - m).reverse();
       if (e.walks) e.walks = e.walks.map(w => ({...w, at: L - w.at})).reverse();
-      for (const f of ['arrows', 'joins', 'extra', 'first', 'exits', 'limits']) if (e[f]) { const q = {}; for (const d in e[f]) q[1 - d] = e[f][d]; e[f] = q; }
+      for (const f of ['arrows', 'joins', 'extra', 'leave', 'first', 'exits', 'limits']) if (e[f]) { const q = {}; for (const d in e[f]) q[1 - d] = e[f][d]; e[f] = q; }
       if (e.off) e.off = T.postsTurned(e.off, L);
     }
     items.push(ok ? ['roads', k[0], e] : null);
@@ -779,6 +781,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   for (const k of ['days', 'kinds']) if (plan[k]) out[k] = JSON.parse(JSON.stringify(plan[k]));
   if (plan.areas) out.areas = plan.areas.map(a => ({...a, pts: a.pts.map(p => mv(p).map(Math.round))}));
   let edges = []; if (plan.edges) { edges = T.matchEdges(T.edgesOf(plain), plan.edges.map(e => ({...e, at: mv(e.at)})), 60).map(([E, e]) => ({...e, at: E.at.map(Math.round)})); if (edges.length) out.edges = edges; }
+  if (plan.lots) { const lots = T.matchEdges((plain.parking || []).map(o => ({at: [o.x, o.y]})), plan.lots.map(e => ({...e, at: mv(e.at)})), 30).map(([E, e]) => ({...e, at: E.at.map(Math.round)})); if (lots.length) out.lots = lots; }
   return {plan: out, kept: kept + built.length + edges.length, all: items.length + (plan.built || []).length + (plan.edges || []).length};
 }
 // ---- a city in a link ----
@@ -786,7 +789,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
 // these instead of the map, so that the plan finds its streets on a fresh copy. Junctions: {number: [x, y]}. Streets: {number: [both ends, middle, length]}.
 function marksOf(level, plan) {
   const N = new Set(Object.keys(plan.nodes || {})), R = new Set(Object.keys(plan.roads || {})), n = {}, r = {}, R0 = v => Math.round(v) || 0;
-  for (const e of Object.values(plan.nodes || {})) for (const o of [e.signs, e.joins, ...(e.stages || [])]) for (const a in o) { R.add(a); if (Array.isArray(o[a])) o[a].forEach(b => R.add(String(b))); }      // everything that names a street
+  for (const e of Object.values(plan.nodes || {})) for (const o of [e.signs, e.joins, e.ring?.more, ...(e.stages || [])]) for (const a in o) { R.add(a); if (Array.isArray(o[a])) o[a].forEach(b => R.add(String(b))); }      // everything that names a street
   for (const e of Object.values(plan.roads || {})) for (const L of Object.values(e.exits || {})) Object.values(L).flat().forEach(a => R.add(String(a)));
   const text = JSON.stringify([plan.nodes, plan.roads]); for (const m of text.matchAll(/"r(\d+)[<>]:\d"/g)) R.add(m[1]); for (const m of text.matchAll(/"o(\d+):(\d+)>:\d"/g)) { N.add(m[1]); R.add(m[2]); }
   for (const k of N) if (level.nodes[k]) n[k] = [level.nodes[k].x, level.nodes[k].y].map(R0);

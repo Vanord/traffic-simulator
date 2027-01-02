@@ -9,6 +9,24 @@ Click a street to change:
 
 **Back to today's street** undoes your changes there.
 
+## Bend a street, or join it somewhere else
+
+You can change the line of every street on the map, also on imported maps.
+
+1. Click the street and press **Bend or move**. Dots appear along it.
+2. Drag a dot to move it. Drag the small dot between two others to make a new bend, or tap it to switch that part between straight and curved.
+3. To join the street somewhere else, drag the dot at its end to another street or junction.
+4. Press the green **Keep** button. **One step back** takes back the last drag.
+
+Good to know:
+
+- The street keeps its lanes, name, speed limit, signs and bumps.
+- It goes from one junction to the next. To bend only a part, press **Split this street** first.
+- Where the new line crosses another street on the same level, a junction is made.
+- A grey end is where the street leaves the map. It stays where it is.
+- Moving an end can leave a gap that locks somebody out. The page then says so, and can't test the plan until you close the gap with a new road.
+- **Old line** puts the street back where it is today. So does **Remove** under **My plan**.
+
 ## Delete a street, or draw a part of it again
 
 Click a street and press **Delete this street**. It goes from one junction to the next. This works for every street, also on imported maps.
@@ -76,7 +94,7 @@ Press **Put up signs** on the map, choose a sign, and click a street.
 | --- | --- |
 | Speed limit | Stands on the side you click, and counts up to the next sign or junction. Choose **Whole street** to set both directions of the whole street. |
 | Speed bump | Lies across all lanes. Vehicles slow down for it. |
-| Crossing with lights | People press a button to cross. See [Traffic lights](Traffic-lights#crossings-for-people-on-foot). |
+| Crossing | People cross here, with lights, without lights or with a school guard. See [Traffic lights](Traffic-lights#crossings-for-people-on-foot). |
 | No lorries | Counts for the whole street. |
 | Give way, Stop, Main road | Go to the nearest junction of that street. |
 

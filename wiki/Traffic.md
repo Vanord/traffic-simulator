@@ -33,7 +33,7 @@ Choose **Car park** as the kind of an area. Then set:
 
 When all places are taken, drivers go on to the nearest car park of the same type, or a general one, within 800 m. If there is none, they leave the map.
 
-Imported maps show the car parks of OpenStreetMap with a **P** and a picture of their type. The type is worked out from the map, and so is the number of places when nobody has entered it there. Click the sign and press **Use this car park** to give it traffic and to change both. A map that you imported earlier needs **Import this map again** first. The built-in cities don't show car parks, but you can draw them there.
+Imported maps show the car parks of OpenStreetMap with a **P** and a picture of their type. The type is worked out from the map, and so is the number of places when nobody has entered it there. Cars use these car parks from the start, as part of the usual traffic of the map. Click a sign to see how full the car park is, and to change its type and its places. **As on the map** takes your changes back. For extra traffic, draw an area over a car park and mark that as a car park too. A map that you imported earlier needs **Import this map again** first. The built-in cities don't show car parks, but you can draw them there.
 
 ## Traffic at the edge of the map
 

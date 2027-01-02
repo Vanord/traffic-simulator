@@ -8,13 +8,13 @@ Try out fixes for real traffic jams, in your browser. City traffic lab simulates
 
 ## What you can do
 
-- Turn a crossroads into a roundabout, mini roundabout, traffic lights or a give-way junction, or let the page try every type for you.
-- Set up traffic lights step by step: choose which approaches have lights, give a turn its own green, and put lights on a roundabout.
+- Turn a crossroads into a roundabout, mini roundabout or plain crossroads, each with or without traffic lights, or let the page try every type for you.
+- Set up traffic lights step by step: choose which approaches have lights, give a turn its own green, and put lights on a roundabout of any size.
 - Drag coloured arrows to decide which lane leads where, including on roundabouts.
 - Add or remove a lane just before a junction, and set bus lanes, one-way streets, speed limits and lorry bans.
 - Draw new roads, straight or curved: one-way and two-way streets, dual carriageways and highways, with a car park at the end if you like.
 - See the signs on the map, and put up speed limits, lorry bans, give way and stop signs by clicking a street. A speed sign can stand anywhere along a street, and speed bumps too.
-- Put crossings with lights on a street, where people press a button to cross, and set how soon the lights change.
+- Put crossings on a street, with or without lights, or a school guard who stops the traffic. Set how soon the lights change and how many people come.
 - Split a street in two parts, for example to give one of them an extra lane.
 - Through traffic keeps to main roads, and takes local streets or streets with bumps only when it has to.
 - Draw an area, mark it as a school, shops and so on, and raise or lower its traffic.
@@ -34,7 +34,7 @@ London (Bank), Paris (Opéra) and New York (Midtown) are included.
 
 The simulator is also an app for Windows and Linux, including the Steam Deck. It is free too, and made from the same code as the website. Get it from the [latest release](https://github.com/Vanord/traffic-simulator/releases/latest):
 
-- **Windows:** `City-traffic-lab-Windows-Setup.exe`. Windows may say that the publisher is unknown, because the app is not signed. Choose **More info**, then **Run anyway**.
+- **Windows:** `City-traffic-lab-Windows-Setup.exe`. Windows may say that the publisher is unknown, because the app is not signed. Choose **More info**, then **Run anyway**. `City-traffic-lab-Windows.zip` is the same app without an installer: unzip it and open `City traffic lab.exe`.
 - **Linux and Steam Deck:** `City-traffic-lab-Linux.AppImage`. Allow it to run as a program in its properties, then open it.
 
 [desktop/README.md](desktop/README.md) explains how to build it yourself.
