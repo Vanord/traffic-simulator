@@ -32,8 +32,15 @@ Grey zones surround a map that you imported. Click one to add it, and choose its
 
 ## Update or remove a map
 
+- **Update this map** appears when the page has learned to read more from OpenStreetMap since you imported the map, such as speed bumps. It takes one click, and your changes stay. Most maps need no download for it.
 - **Import this map again** gets the newest streets. Your changes and areas move over, and the page says when some no longer fit.
 - **Remove this map** deletes the map and your changes on it from this browser.
+
+## What comes with a map
+
+Streets, lanes, one-way rules, speed limits, traffic lights, roundabouts, bus lines, car parks, speed bumps, crossings with lights and streets where lorries may not go. You can change or remove all of these in your plan.
+
+Arrows on lanes, turn bans and bus lanes beside other lanes don't come with the map yet. Set them yourself where they matter.
 
 ## The streets are wrong
 

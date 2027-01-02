@@ -17,7 +17,7 @@ The app keeps its own maps and plans, apart from those in your browser.
 
 ## Good to know
 
-- The built-in cities work without the internet. Importing a map needs it.
+- The built-in cities work without the internet. Importing a map needs it, and so do the hills the first time you open a map.
 - When you save a file, the app asks where to put it.
 - **F11** fills the whole screen. **Ctrl** with **+** or **−** makes the text larger or smaller, and **Ctrl+0** brings it back.
 - Links from **Share my city** open on the website, not in the app.

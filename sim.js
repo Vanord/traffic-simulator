@@ -214,6 +214,27 @@ function pick(weights, r) {              // index drawn in proportion to its wei
   return weights.length - 1;
 }
 
+// ---- what stands along a street ----
+// A street of a map can have bumps: [m], walks: [m] (crossings with lights), limits: {dir: [[m, kmh]]} and noLorry, as in a plan, see Network. A plan adds
+// things of its own, and takes away those of the map with off: {bumps: [m], walks: [m], limits: {dir: [m]}}. So a plan from before the map had them
+// still means the same. SAME: how far off may be from the thing it takes away. BESIDE: one of the plan this close stands in place of the one of the map.
+const SAME = 5, BESIDE = {bump: 12, walk: 15, limit: 12};
+// Everything of one kind ('bump', 'walk' or 'limit') along a street, in order: [{m: metres, q: as it is in a plan, own: which one in the plan, or -1 for the map's}].
+// r: the street of the map. e: its changes. A limit that the plan sets for the whole street also replaces the signs of the map.
+function postsAlong(r, e, kind, d) {
+  const of = o => (kind === 'limit' ? o?.limits?.[d] : o?.[kind + 's']) || [], metres = q => typeof q === 'number' ? q : kind === 'limit' ? q[0] : q.at, off = (kind === 'limit' ? e?.off?.limits?.[d] : e?.off?.[kind + 's']) || [];
+  const own = of(e).map((q, k) => ({m: metres(q), q, own: k})), theirs = kind === 'limit' && e?.kmh ? [] : of(r).map(q => ({m: metres(q), q: kind === 'walk' ? {at: q, ...WALK} : q, own: -1}));
+  return [...own, ...theirs.filter(x => !off.some(m => Math.abs(m - x.m) < SAME) && !own.some(y => Math.abs(y.m - x.m) < BESIDE[kind]))].sort((a, b) => a.m - b.m);
+}
+// The things of a map along the part of a street from s to e metres. full: the length of the whole street. A limit that counts at the start of the part goes along.
+function postsIn(r, s, e, full) {
+  const R1 = v => Math.round(v * 10) / 10, o = {}; for (const k of ['bumps', 'walks']) if (r[k]) { const L = r[k].filter(m => m >= s && m < e).map(m => R1(m - s)); o[k] = L.length ? L : undefined; }
+  if (r.limits) { o.limits = undefined; for (const d in r.limits) { const from = +d ? full - e : s, to = +d ? full - s : e, L = r.limits[d].filter(q => q[0] > from && q[0] < to).map(([m, v]) => [R1(m - from), v]), now = r.limits[d].filter(q => q[0] <= from).pop(); if (now) L.unshift([0, now[1]]); if (L.length) (o.limits = o.limits || {})[d] = L; } }
+  return o;
+}
+// The same things seen from the other end of a street that is L metres long.
+const postsTurned = (r, L) => ({...(r.bumps ? {bumps: r.bumps.map(m => L - m).reverse()} : {}), ...(r.walks ? {walks: r.walks.map(m => L - m).reverse()} : {}), ...(r.limits ? {limits: Object.fromEntries(Object.entries(r.limits).map(([d, q]) => [1 - d, q]))} : {})});
+
 // ---- roads that people draw themselves ----
 // What one can build. lanes: [the way it is drawn, back]. kmh: the speed limit to start with. split: a strip between the two directions.
 const BUILD = {
@@ -269,14 +290,47 @@ function findTwins(map) {
   }
   return out;
 }
+// ---- levels: bridges and tunnels ----
+// road.level says how high the middle of a street lies: 0 on the ground, 1 to 5 on a bridge, -1 to -5 in a tunnel, as 'layer' on OpenStreetMap does.
+// Streets on different levels cross without a junction. At its ends a street comes up or down to the level of the junction there.
+// LEVEL: metres from one level to the next. British rules ask for 5.3 m of free height under a new bridge (CD 127), and the deck comes on top of that.
+// STEEP: the steepest slope those rules allow on ordinary roads (CD 109, 8%). Neither changes how vehicles drive.
+const LEVELS = 5, LEVEL = 6, STEEP = .08;
+// The level of a junction where streets with these levels meet: the one that most of them have, else the one closest to the ground.
+const meetAt = levels => { const n = new Map(); for (const v of levels) n.set(v || 0, (n.get(v || 0) || 0) + 1); return [...n].sort((x, y) => y[1] - x[1] || Math.abs(x[0]) - Math.abs(y[0]))[0]?.[0] || 0; };
+// How steep street i of lv, a result of extend(), has to be (.08 is 8 m up or down in 100 m) to reach its level from both ends, and to clear the
+// streets that it crosses on the way. 0 when it stays level. ground(p): metres of the land above the sea, when that is known; a bridge over a valley need not
+// follow it down, and a tunnel need not follow a hill up.
+function slopeOf(lv, i, ground = () => 0) {
+  const r = lv.roads[i], own = r.level || 0, c = lengths(r.pts), L = c[c.length - 1];
+  const ends = [r.a, r.b].map(n => { const q = lv.nodes[n]; return q.gate ? own : q.end ? 0 : meetAt(lv.roads.filter(x => !x.gone && touches(x, n)).map(x => x.level)); }), from = [r.a, r.b].map((n, k) => ground([lv.nodes[n].x, lv.nodes[n].y]) + LEVEL * ends[k]);
+  const along = own || (ends[0] || ends[1] ? 1 : 0);          // a street on the ground follows it. A ramp may lie higher, on a bank
+  // need: how far the street has to climb or drop from height h to get to the height to, where more is fine for a bridge and less for a tunnel
+  const need = (h, to, way) => way > 0 ? Math.max(0, to - h) : way < 0 ? Math.max(0, h - to) : Math.abs(to - h), top = ground(sample(r.pts, c, L / 2)) + own * LEVEL;
+  let most = Math.max(Math.abs(from[0] - from[1]), need(from[0], top, along) + need(from[1], top, along)) / L;
+  lv.roads.forEach((q, j) => {
+    if (j === i || q.gone || (q.level || 0) === own) return; const other = q.level || 0, way = Math.sign(own - other);
+    for (const s of crossings(r, q)) for (const [k, run] of [[0, s], [1, L - s]]) most = Math.max(most, need(from[k], ground(sample(r.pts, c, s)) + (other + way) * LEVEL, way) / Math.max(1, run - (q.lanes[0] + q.lanes[1]) * LANE / 2));
+  });
+  return most;
+}
+// Where street q crosses street r, in metres along r. Where both start at the same junction they only touch, and that does not count.
+function crossings(r, q) {
+  const c = lengths(r.pts), out = [], ends = [[r.a, r.pts[0]], [r.b, r.pts[r.pts.length - 1]]].filter(e => touches(q, e[0])).map(e => e[1]);
+  const box = P => { const X = P.map(p => p[0]), Y = P.map(p => p[1]); return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)]; }, A = box(r.pts), B = box(q.pts); if (A[0] > B[2] || B[0] > A[2] || A[1] > B[3] || B[1] > A[3]) return out;
+  for (let k = 1; k < r.pts.length; k++) for (let j = 1; j < q.pts.length; j++) { const t = crossing(r.pts[k - 1], r.pts[k], q.pts[j - 1], q.pts[j]); if (!t) continue; const s = c[k - 1] + t[0] * (c[k] - c[k - 1]), p = sample(r.pts, c, s); if (ends.every(e => dist(e, p) > JOIN)) out.push(s); }
+  return out;
+}
 const near = (n, p) => Math.hypot(n.x - p[0], n.y - p[1]);
 const touches = (r, n) => r.a === n || r.b === n;
 const extended = new WeakMap();                                  // the latest results of extend(), by map
-// The map with the drawn roads of a plan in it. plan.built = [{id, type, pts, over, name}]; over: it crosses other streets on a bridge. park: a loose end
-// is a car park; without it the road just ends there. An entry of the type 'split' has one point and only cuts the street there in two.
+// The map with the drawn roads of a plan in it. plan.built = [{id, type, pts, level, name}]; level: see LEVEL. It makes a junction with every street on its own level that it
+// crosses, and its ends join a street on any level. Older plans have over instead: on level 1, joining only at the ends, or no level: on the ground, joining only streets there.
+// park: a loose end is a car park; without it the road just ends there. An entry of the type 'split' has one point and only cuts the street there in two.
 // One of the type 'gone' takes away a stretch of a street or drawn road: pts = [start, somewhere between, end]. of: that street's root when it was made,
 // which only decides between two that lie on the same line. The pieces keep their numbers, but have gone: id and no lanes. It knows both ends itself,
 // so it still takes away the same stretch after a split or a drawn road beside it has changed.
+// One of the type 'level' has the same pts and of, and puts that stretch on another level. The pieces then have lifted: id. Roads that come later in the list see it there.
 // Numbers of the map's own junctions and streets stay as they are; new ones come after them. Where a drawn road meets a street, that
 // street is cut in two: the first half keeps the number. road.root tells which pieces belong together ('b' and the id for a drawn road),
 // road.at how many metres of the whole street lie before and after the piece. wrong: why it can't be built.
@@ -312,12 +366,12 @@ function cutStreets(lv, stops, chains, least) {
     if (hi < lo) return `${r.name || 'That street'} is too short for another junction.`;
     const s = clamp(m.on - at[0], lo, hi), p = sample(r.pts, lengths(r.pts), s), j = lv.roads.length;
     m.node = lv.nodes.length; lv.nodes.push({x: p[0], y: p[1], gate: false, signal: false});
-    lv.roads[i] = {...r, root: m.root, b: m.node, pts: cut(r.pts, 0, s), at: [at[0], at[1] + full - s]};
-    lv.roads.push({...r, root: m.root, a: m.node, pts: cut(r.pts, s, full), at: [at[0] + s, at[1]]});
+    lv.roads[i] = {...r, root: m.root, b: m.node, pts: cut(r.pts, 0, s), ...postsIn(r, 0, s, full), at: [at[0], at[1] + full - s]};
+    lv.roads.push({...r, root: m.root, a: m.node, pts: cut(r.pts, s, full), ...postsIn(r, s, full, full), at: [at[0] + s, at[1]]});
     if (typeof m.root === 'number') { const ch = chains.get(m.root) || [m.root]; ch.splice(ch.indexOf(i) + 1, 0, j); chains.set(m.root, ch); }
   }
 }
-// Takes a stretch of a street out of lv. Nothing happens when that street is not there. Returns why it is not possible, or null.
+// Takes a stretch of a street out of lv, or puts it on another level. Nothing happens when that street is not there. Returns why it is not possible, or null.
 function takeAway(lv, b, chains) {
   const rootOf = i => lv.roads[i].root ?? i, by = new Map(); lv.roads.forEach((r, i) => { if (r.gone) return; const k = rootOf(i); if (!by.has(k)) by.set(k, []); by.get(k).push(i); });
   const spot = (p, L) => { let o = {d: Infinity}; for (const i of L) { const k = project(p, lv.roads[i].pts); if (k.d < o.d) o = {d: k.d, road: i, on: k.s, s: (lv.roads[i].at?.[0] || 0) + k.s}; } return o; };
@@ -327,38 +381,45 @@ function takeAway(lv, b, chains) {
   for (const m of [A, Z]) if (Math.min(m.on, lengths(lv.roads[m.road].pts).pop() - m.on) > 7) stops.push({road: m.road, on: m.on});      // closer to a junction it ends there
   if (Math.abs(A.s - Z.s) < 3) return null;
   if (cutStreets(lv, stops, chains, 7)) return 'This street is too short to split it here.';
+  const moved = [];
   lv.roads.forEach((r, i) => {
     if (r.gone || rootOf(i) !== root) return; const s = (r.at?.[0] || 0) + lengths(r.pts).pop() / 2; if (s < Math.min(A.s, Z.s) || s > Math.max(A.s, Z.s)) return;
+    if (b.type === 'level') { if ((r.level || 0) !== b.level) { lv.roads[i] = {...r, root, level: b.level, lifted: b.id}; moved.push([i, r.level || 0]); } return; }
     lv.roads[i] = {...r, root, gone: b.id, lanes: [0, 0], only: undefined}; lv.loose.add(r.a); lv.loose.add(r.b);
   });
+  // two streets can't be in the same place on the same level. What the map had like that before is no reason to refuse
+  for (const [i, was] of moved) { const q = lv.roads.find((q, j) => j !== i && !q.gone && (q.level || 0) === b.level && was !== b.level && !moved.some(m => m[0] === j) && crossings(lv.roads[i], q).length); if (q) return `On this level it would run into ${q.name || 'another street'}. Choose another one.`; }
   return null;
 }
 // Adds one drawn road to lv. Returns why that is not possible, or null.
 function addRoad(lv, b, chains) {
-  if (b.type === 'gone') return takeAway(lv, b, chains);
+  if (b.type === 'gone' || b.type === 'level') return takeAway(lv, b, chains);
   if (b.type === 'split') {                                      // no road, only a place where a street becomes two. Nothing happens when that street is gone
     const p = b.pts[0]; let d = 6, road = -1; lv.roads.forEach((r, i) => { const k = r.gone ? 99 : project(p, r.pts).d; if (k < d) { d = k; road = i; } });
     const m = {road}; if (road < 0) return null; m.on = project(p, lv.roads[road].pts).s;
     const why = cutStreets(lv, [m], chains, b.near ? 2 : 20); if (why) return 'This street is too short to split it here.';
     lv.nodes[m.node].split = b.id; return null;
   }
-  const B = BUILD[b.type], pts = shape(b.pts), c = lengths(pts), L = c[c.length - 1], name = b.name || 'New road', root = 'b' + b.id;
+  const B = BUILD[b.type], pts = shape(b.pts), c = lengths(pts), L = c[c.length - 1], name = b.name || 'New road', root = 'b' + b.id, own = b.level ?? (b.over ? 1 : 0), any = b.level !== undefined;      // any: its ends may join streets on every level
   if (L < 20) return 'A new road has to be at least 20 m long.';
   const meets = [], reach = n => n.ring ? n.ring.r + 14 : JOIN, open = lv.nodes.map((n, i) => i).filter(i => !lv.nodes[i].gate && (!lv.loose.has(i) || lv.roads.some(r => !r.gone && touches(r, i)))), rootOf = i => lv.roads[i].root ?? i;
-  const join = p => { let best = -1, d = Infinity; for (const i of open) { const k = near(lv.nodes[i], p); if (k < reach(lv.nodes[i]) && k < d) { d = k; best = i; } } return best; };
-  const meet = (s, p, i, end) => { const n = join(p); meets.push(n >= 0 ? {s, node: n, end} : {s, road: i, on: project(p, lv.roads[i].pts).s, end}); };
+  // the junction near p. on: the level of the street that is joined there. A junction right above or below that street is another place
+  const join = (p, on) => { let best = -1, d = Infinity; for (const i of open) { if (any && on !== undefined && near(lv.nodes[i], p) > 1 && !lv.roads.some(r => !r.gone && touches(r, i) && (r.level || 0) === on)) continue; const k = near(lv.nodes[i], p); if (k < reach(lv.nodes[i]) && k < d) { d = k; best = i; } } return best; };
+  const meet = (s, p, i, end) => { const n = join(p, lv.roads[i].level || 0); meets.push(n >= 0 ? {s, node: n, end} : {s, road: i, on: project(p, lv.roads[i].pts).s, end}); };
   // both ends: at a junction, on a street, or loose
   for (const end of [0, 1]) {
     const p = end ? pts[pts.length - 1] : pts[0], s = end ? L : 0; let best = -1, d = 5;
-    if (join(p) >= 0) { meets.push({s, node: join(p), end: true}); continue; }
-    lv.roads.forEach((r, i) => { const k = r.level || r.gone ? 99 : project(p, r.pts).d; if (k < d) { d = k; best = i; } });
+    // where streets lie over each other, the end joins the one on its own level, else the one closest to the ground
+    lv.roads.forEach((r, i) => { const v = r.level || 0, k = v && !any || r.gone ? 99 : project(p, r.pts).d; if (k >= 5) return; const e = k + (any && v !== own ? 5 + Math.abs(v) : 0); if (best < 0 || e < d) { d = e; best = i; } });
+    const n = join(p, best < 0 ? undefined : lv.roads[best].level || 0); if (n >= 0) { meets.push({s, node: n, end: true}); continue; }
     if (best >= 0) meet(s, p, best, true);
   }
-  // every street it crosses on the way becomes a junction, unless it is a bridge
+  // every street on its own level that it crosses on the way becomes a junction
   const X = pts.map(p => p[0]), Y = pts.map(p => p[1]), box = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)];
   for (let i = 3; i < pts.length; i++) for (let j = 1; j < i - 1; j++) if (crossing(pts[i - 1], pts[i], pts[j - 1], pts[j])) return 'A new road can’t cross itself.';
-  if (!b.over) lv.roads.forEach((r, i) => {
-    if (r.level || r.gone) return;
+  const level = r => !r.gone && (any ? (r.level || 0) === own : !b.over && !r.level);
+  lv.roads.forEach((r, i) => {
+    if (!level(r)) return;
     for (let k = 1; k < r.pts.length; k++) {
       const u = r.pts[k - 1], v = r.pts[k]; if (Math.max(u[0], v[0]) < box[0] || Math.min(u[0], v[0]) > box[2] || Math.max(u[1], v[1]) < box[1] || Math.min(u[1], v[1]) > box[3]) continue;
       for (let j = 1; j < pts.length; j++) { const t = crossing(pts[j - 1], pts[j], u, v); if (t) meet(c[j - 1] + t[0] * (c[j] - c[j - 1]), sample(pts, c, c[j - 1] + t[0] * (c[j] - c[j - 1])), i, false); }
@@ -377,8 +438,8 @@ function addRoad(lv, b, chains) {
   if (loose.some(Boolean) && !B.lanes[1]) return 'A one-way road has to join a street at both ends, or nobody could get in or out.';
   if (loose[0] && stops[0].s < 12 || loose[1] && L - stops[stops.length - 1].s < 12) return 'The end of the new road is too close to a street. End it on that street, or further away.';
   if (new Set(stops.filter(m => m.node !== undefined).map(m => m.node)).size < stops.filter(m => m.node !== undefined).length) return 'A new road can’t come back to a junction it has already joined.';
-  for (let s = 32; s < L - 32; s += 6) if (!b.over && stops.every(m => Math.abs(m.s - s) > 30)) {
-    const p = sample(pts, c, s), r = lv.roads.find(r => !r.level && !r.gone && project(p, r.pts).d < 4); if (r) return `The new road lies on top of ${r.name || 'another street'}. Draw it beside that street, or change the street itself.`;
+  for (let s = 32; s < L - 32; s += 6) if (stops.every(m => Math.abs(m.s - s) > 30)) {
+    const p = sample(pts, c, s), r = lv.roads.find(r => level(r) && project(p, r.pts).d < 4); if (r) return `The new road lies on top of ${r.name || 'another street'}. Draw it beside that street, or change the street itself.`;
   }
   const short = cutStreets(lv, stops, chains, 7); if (short) return short;
   for (const m of stops) if (lv.ends.includes(m.node)) { lv.ends.splice(lv.ends.indexOf(m.node), 1); lv.nodes[m.node] = {...lv.nodes[m.node], end: false}; }      // a dead end that goes on now
@@ -386,7 +447,7 @@ function addRoad(lv, b, chains) {
   for (let k = 1; k < stops.length; k++) {
     const u = stops[k - 1], v = stops[k], P = lv.nodes[u.node], Q = lv.nodes[v.node], a = [P.x, P.y], z = [Q.x, Q.y];
     let mid = cut(pts, u.s, v.s), skip = p => dist(mid[0], a) > .5 && dist(p, a) < JOIN || dist(mid[mid.length - 1], z) > .5 && dist(p, z) < JOIN;
-    lv.roads.push({a: u.node, b: v.node, pts: [a, ...mid.slice(1, -1).filter(p => !skip(p)), z], cls: b.cls || B.cls, name, lanes: B.lanes.slice(), kmh: b.kmh || B.kmh, level: b.over ? 1 : 0, root, at: [u.s, L - v.s], built: b.id, split: B.split});
+    lv.roads.push({a: u.node, b: v.node, pts: [a, ...mid.slice(1, -1).filter(p => !skip(p)), z], cls: b.cls || B.cls, name, lanes: B.lanes.slice(), kmh: b.kmh || B.kmh, level: own, root, at: [u.s, L - v.s], built: b.id, split: B.split});
   }
   // a street that leaves a junction right beside another one can't be told apart from it
   for (const m of stops) {
@@ -445,6 +506,9 @@ function reseat(old, fresh, plan) {
     for (const d in plan.roads[i].limits || {}) for (const [m, kmh] of plan.roads[i].limits[d]) { const q = spot(+i, d, m); if (q) { const e = entry(q[0]), L = e.limits || (e.limits = {}); (L[d] || (L[d] = [])).push([q[1], kmh]); } }
     for (const m of plan.roads[i].bumps || []) { const q = spot(+i, 0, m); if (q) { const e = entry(q[0]); (e.bumps || (e.bumps = [])).push(q[1]); } }
     for (const w of plan.roads[i].walks || []) { const q = spot(+i, 0, w.at); if (q) { const e = entry(q[0]); (e.walks || (e.walks = [])).push({...w, at: q[1]}); } }
+    const off = plan.roads[i].off || {}, drop = (j, f) => { const e = entry(j), o = e.off || (e.off = {}); return o[f] || (o[f] = f === 'limits' ? {} : []); };
+    for (const f of ['bumps', 'walks']) for (const m of off[f] || []) { const q = spot(+i, 0, m); if (q) drop(q[0], f).push(q[1]); }
+    for (const d in off.limits || {}) for (const m of off.limits[d]) { const q = spot(+i, d, m); if (q) { const L = drop(q[0], 'limits'); (L[d] || (L[d] = [])).push(q[1]); } }
   }
   for (const i in plan.roads) if (old.roads[i]) for (const f of ['arrows', 'joins', 'extra', 'first', 'exits']) for (const d in plan.roads[i][f] || {}) {
     const end = +d ? 'a' : 'b', j = touch(+i, old.roads[i][end], end), v = plan.roads[i][f][d]; if (j === undefined) continue;
@@ -470,6 +534,7 @@ function reseat(old, fresh, plan) {
 //                      bumps: [m, ...],                        speed bumps across the whole street, m metres along its points
 //                      walks: [{at: m, delay, rest, green, every}],    crossings with lights for people on foot, see WALK
 //                      limits: {dir: [[m, kmh], ...]},         speed signs along the street, m metres after its start in the direction of travel
+//                      off: {bumps, walks, limits},            what the map has along the street and the plan takes away, by its metres, see postsAlong
 //                      extra: {dir: {kerb: m, mid: m}},        one more lane on that side for the last m metres before the junction, or one fewer when m is negative
 //                      joins: {dir: {lane: ['<link key>:<lane>', ...]}},   lanes without joins choose for themselves
 //                      exits: {dir: {lane: [road, ...]}},      lanes into a roundabout: the streets by which they may leave it. Others may use every exit
@@ -486,10 +551,11 @@ class Network {
     this.error = level.wrong || null;
     this.nodes = level.nodes.map((n, i) => ({id: i, x: n.x, y: n.y, gate: n.gate, in: [], out: [], origin: i, end: n.end,
       signal: n.signal, ...pickEdit(plan.nodes[i], n.ring, n.mini)}));
+    const all = (r, e, kind, d) => r.gone ? [] : postsAlong(r, e, kind, d).map(x => x.q);
     this.roads = level.roads.map((r, i) => {
       const e = plan.roads[i] || {};
       return {id: i, key: 'r' + i, a: r.a, b: r.b, pts: r.pts, name: r.name, cls: r.cls, level: r.level, lanes: !r.gone && e.lanes || r.lanes,
-        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!e.noLorry, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, exits: e.exits || {}, extra: e.extra, limits: e.limits || {}, bumps: e.bumps || [], walks: e.walks || [], trim: [0, 0],
+        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!(e.noLorry ?? r.noLorry), arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, exits: e.exits || {}, extra: e.extra, limits: {0: all(r, e, 'limit', 0), 1: all(r, e, 'limit', 1)}, bumps: all(r, e, 'bump'), walks: all(r, e, 'walk'), trim: [0, 0],
         root: r.root ?? i, at: r.at || [0, 0], built: r.built, split: r.split};
     }).filter(r => r.lanes[0] + r.lanes[1] > 0);
     // A point where just two stretches meet is no junction: vehicles drive on, and only the number of lanes may change.
@@ -607,7 +673,7 @@ class Network {
       if (!tight) break;
     }
     if (tight) { this.error = 'Too many roads meet here for that size. Try a larger roundabout.'; n.control = undefined; return; }
-    const ring = this.rings[n.id] = {node: n.id, x: n.x, y: n.y, r: R, half, links: [], roads: []};
+    const level = meetAt(arms.map(a => a.r.level)), ring = this.rings[n.id] = {node: n.id, x: n.x, y: n.y, r: R, half, links: [], roads: []};
     arms.forEach((a, i) => {
       const p = [c[0] + R * Math.cos(a.t), c[1] + R * Math.sin(a.t)];
       const m = a.node = {id: this.nodes.length, x: p[0], y: p[1], gate: false, in: [], out: [], origin: n.id, signal: false, ringNode: true, signs: {}};
@@ -626,7 +692,7 @@ class Network {
       let sweep = (b.t - a.t) * dir; while (sweep <= 0) sweep += Math.PI * 2;
       const steps = Math.max(3, Math.ceil(sweep / .22)), pts = [];
       for (let k = 0; k <= steps; k++) { const t = a.t + dir * sweep * k / steps; pts.push([c[0] + R * Math.cos(t), c[1] + R * Math.sin(t)]); }
-      const road = {id: -1, key: 'o' + n.id + ':' + a.r.id, a: a.node.id, b: b.node.id, pts, name: 'Roundabout', cls: 'ring', level: a.r.level, lanes: [spec.lanes, 0],
+      const road = {id: -1, key: 'o' + n.id + ':' + a.r.id, a: a.node.id, b: b.node.id, pts, name: 'Roundabout', cls: 'ring', level, lanes: [spec.lanes, 0],
         kmh: 26, bus: [false, false], only: [false, false], noLorry: false, limits: {}, bumps: [], walks: [], arrows: {}, joins: {0: n.joins?.[a.r.id]}, trim: [0, 0], ring: n.id, arm: a.r.id, ends: [a.w, b.w]};
       this.roads.push(road); ring.roads.push(road);
     });
@@ -692,7 +758,7 @@ class Network {
     this.nodes[l.to].in.push(l); this.nodes[l.from].out.push(l);
   }
   // Speed signs and bumps along a link. l.zones = [{pos, v, kmh, k}]: from pos metres on, v is the limit in m/s, up to the next sign or the
-  // end of the link. k: which sign of the plan stands there, or -1 when it stands further back, on an earlier piece of the street. null
+  // end of the link. k: which sign of the street stands there (see postsAlong), or -1 when it stands further back, on an earlier piece of the street. null
   // without signs. l.bumps: where the bumps are, or null. Also sets the time an empty link takes, and how much through traffic shuns it.
   _signs(l, mid) {
     const r = l.road, signs = (r.limits[l.dir] || []).map(([m, kmh], k) => ({m, kmh, k})).sort((a, b) => a.m - b.m); l.zones = l.bumps = null; let slow = 0;
@@ -711,7 +777,7 @@ class Network {
     l.travel = l.free = slow + (l.zones ? l.zones.reduce((t, z, i) => t + ((l.zones[i + 1]?.pos ?? l.length) - z.pos) / z.v, l.zones[0].pos / l.speed) : l.length / l.speed);
     l.shun = r.ring !== undefined ? 0 : l.free * ((l.rank <= LOCAL ? SHUN : 0) + clamp(CALM * l.free / l.length - 1, 0, 1.5) / 2) + (l.bumps ? l.bumps.length * JOLT : 0);
   }
-  // The crossings with lights. walk = {road, k: which one of the plan, p: its middle, d: the way the street runs, w: the width of the street, live: lights and
+  // The crossings with lights. walk = {road, k: which one of the street, p: its middle, d: the way the street runs, w: the width of the street, live: lights and
   // people, see Sim._walk}. link.walks = [{walk, at: [metres along each lane]}] in driving order, or undefined when there are none.
   _walks() {
     this.walks = [];
@@ -1915,5 +1981,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);

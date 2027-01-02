@@ -3,15 +3,15 @@
 'use strict';
 const T = Traffic, W = T.LANE;
 // Colours for the light and the dark theme. The second line of each holds the building uses, the third what lies on top:
-// the middle of a roundabout (island), zones that are not imported yet, place names with the glow behind them, and the edge of street names.
+// the middle of a roundabout (island), zones that are not imported yet, place names with the glow behind them, the edge of street names, and how strongly hills are shaded (0 to 1).
 // A new drawing that needs a colour for each theme gets it here and reads it from view.tints.
 const LOOK = {
   light: {ground: '#efebe2', water: '#9fcbe6', park: '#a9d18e', path: '#e0dace', side: '#d3cdc0', kerb: '#4a505c', road: '#666d7a', tunnel: '#a3a8b0', pavement: '#dcd7cb', mark: '#dfe2e6', edge: .22,
     office: '#b5c6e0', shop: '#f6b98a', home: '#f5df8e', health: '#f08a8f', school: '#c9a7e8', civic: '#8fcfc4', transport: '#a8a4b8', parking: '#9fb0ea', lot: '#c9ccd6', other: '#dcd6ca',
-    island: '#8fbd72', zone: '#c2c5c9', zoneEdge: '#f3f4f5', zoneText: '#14181c', place: '#22262e', glow: '#ffffffe0', streetEdge: '#3b414b'},
+    island: '#8fbd72', zone: '#c2c5c9', zoneEdge: '#f3f4f5', zoneText: '#14181c', place: '#22262e', glow: '#ffffffe0', streetEdge: '#3b414b', relief: 1},
   dark: {ground: '#20252b', water: '#1f4259', park: '#35522f', path: '#2b3138', side: '#343b43', kerb: '#0c0f12', road: '#59606b', tunnel: '#3a4048', pavement: '#2f363e', mark: '#c3c8ce', edge: .3,
     office: '#3b4d6b', shop: '#7a5134', home: '#6d6130', health: '#7a3b40', school: '#594173', civic: '#2f6059', transport: '#4b485a', parking: '#46548c', lot: '#3d424d', other: '#3a3f45',
-    island: '#456b3d', zone: '#363b41', zoneEdge: '#555c64', zoneText: '#f1f3f4', place: '#fff', glow: '#14181ce0', streetEdge: '#14181c'}};
+    island: '#456b3d', zone: '#363b41', zoneEdge: '#555c64', zoneText: '#f1f3f4', place: '#fff', glow: '#14181ce0', streetEdge: '#14181c', relief: .45}};
 const USES = {office: 'Offices', shop: 'Shops, food, hotels', home: 'Homes', health: 'Hospitals', school: 'Schools', civic: 'Civic, culture', transport: 'Stations', parking: 'Car parks', other: 'Other', park: 'Parks'};
 // line: a path through the points. add: the same, added to a path that exists.
 const line = (p, close) => { const q = new Path2D(); add(q, p, close); return q; };
@@ -47,6 +47,16 @@ class View {
     }
     this.clampCam();
   }
+  // hills: see hills.js, or null. They become a picture with one dot for each point of the grid: lighter where the ground faces the light in the top left corner, darker where it faces away.
+  setHills(H) {
+    this.relief = null; this.dirty = true; if (!H) return;
+    const {w, h, v, step, size} = H, cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'), d = g.createImageData(w, h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const x0 = Math.max(0, i - 1), x1 = Math.min(w - 1, i + 1), y0 = Math.max(0, j - 1), y1 = Math.min(h - 1, j + 1), up = ((v[j * w + x1] - v[j * w + x0]) / (x1 - x0) + (v[y1 * w + i] - v[y0 * w + i]) / (y1 - y0)) / step * .71, k = (j * w + i) * 4;
+      d.data[k] = d.data[k + 1] = d.data[k + 2] = up > 0 ? 255 : 0; d.data[k + 3] = Math.tanh(Math.abs(up) * 8) * (up > 0 ? .42 : .2) * 255;
+    }
+    g.putImageData(d, 0, 0); this.relief = {cv, x: size[0] - step / 2, y: size[1] - step / 2, w: w * step, h: h * step};
+  }
   zoneAt(p) { return (this.free || []).find(z => p[0] > z.b[0] && p[0] < z.b[2] && p[1] > z.b[1] && p[1] < z.b[3]) || null; }
   // Keeps the map in view and limits how far one can zoom.
   clampCam() { const s = this.reach || this.level.size, c = this.cam; c.z = T.clamp(c.z, Math.min(this.w / (s[2] - s[0]), this.h / (s[3] - s[1])) * .9, 22); const X = this.w / 2 / c.z, Y = this.h / 2 / c.z, fit = (v, a, b, r) => b - a < 2 * r ? (a + b) / 2 : T.clamp(v, a + r, b - r); c.x = fit(c.x, s[0], s[2], X); c.y = fit(c.y, s[1], s[3], Y); this.dirty = true; this.touched = performance.now(); }
@@ -67,14 +77,17 @@ class View {
   // far: streets in the view of a whole city. names: street names with place and angle. box: the frame of a street or junction, to skip what is out of sight.
   setNet(net) {
     this.net = net; this.dirty = true; this.shot = null; this.slow = null;
-    this.areas = net.nodes.filter(n => n.mouths.length > 1).map(n => ({n, level: n.mouths.reduce((b, m) => Math.abs(m.road.level) < Math.abs(b) ? m.road.level : b, 9), path: this.junction(n), disc: n.dome ? (q => { q.arc(n.x, n.y, n.room, 0, 7); return q; })(new Path2D()) : null}));
+    this.areas = net.nodes.filter(n => n.mouths.length > 1).map(n => ({n, level: T.meetAt(n.mouths.map(m => m.road.level)), path: this.junction(n), disc: n.dome ? (q => { q.arc(n.x, n.y, n.room, 0, 7); return q; })(new Path2D()) : null}));
     this.roads = net.roads.map(r => ({r, path: line(r.mid), w: (r.lanes[0] + r.lanes[1]) * W}));
+    // the shadow of a bridge stops short of its ends, so that it does not fall on the same street where that comes down
+    for (const x of this.roads) if (x.r.level > 0) { const c = T.lengths(x.r.mid), L = c[c.length - 1], e = Math.min(8, L / 2); x.shade = line([T.sample(x.r.mid, c, e), ...x.r.mid.filter((_, i) => c[i] > e && c[i] < L - e), T.sample(x.r.mid, c, L - e)]); }
     this.names = []; this.signs = this.posts(net); this.bumps = this.humps(net); this.walks = net.walks.map(w => ({p: w.p, d: w.d, w: w.w, level: w.road.level, walk: w, post: {kind: 'walk', i: w.road.id, k: w.k}}));
     // for the view of a whole city: all main streets in one shape, all others in another
     this.far = [new Path2D(), new Path2D(), new Path2D()];
     const box = (o, P, m) => { const X = P.map(p => p[0]), Y = P.map(p => p[1]); o.box = [Math.min(...X) - m, Math.min(...Y) - m, Math.max(...X) + m, Math.max(...Y) + m]; };
     for (const x of this.roads) { box(x.r, x.r.mid, 14); add(this.far[x.r.level < 0 ? 2 : this.main(x.r) ? 0 : 1], x.r.mid); }
     for (const a of this.areas) box(a.n, a.n.mouths.map(m => m.p), 20);
+    this.levels = [...new Set([...this.roads.map(x => x.r.level || 0), ...this.areas.map(a => a.level)])].sort((a, b) => a - b); this.covers(net);
     const put = [];
     for (const r of net.roads.filter(r => r.name && r.id >= 0).map(r => ({r, c: T.lengths(r.mid)})).sort((a, b) => b.c[b.c.length - 1] - a.c[a.c.length - 1])) {
       const L = r.c[r.c.length - 1], p = T.sample(r.r.mid, r.c, L / 2);
@@ -84,6 +97,26 @@ class View {
       const q = {name: r.r.name, p, t, L}; put.push(q); this.names.push(q);
     }
   }
+  // Which streets on or above the ground run under a bridge: under = Map(street, [{line, half: half the width of the bridge, ends: the junctions that both share}]). Vehicles look faint there.
+  covers(net) {
+    this.under = new Map(); const up = this.roads.filter(x => x.r.level > 0); if (!up.length) return;
+    for (const {r} of this.roads) if (!(r.level < 0)) for (const q of up) {
+      const a = r.box, b = q.r.box; if (q.r.level <= (r.level || 0) || a[0] > b[2] || b[0] > a[2] || a[1] > b[3] || b[1] > a[3]) continue;
+      const o = {line: q.r.mid, half: q.w / 2, ends: [r.a, r.b].filter(n => n === q.r.a || n === q.r.b).map(n => [net.nodes[n].x, net.nodes[n].y])}, c = T.lengths(r.mid); let hit = false;
+      for (let s = 0; s < c[c.length - 1] && !hit; s += 3) hit = this.covered(T.sample(r.mid, c, s), [o]);
+      if (hit) { if (!this.under.has(r)) this.under.set(r, []); this.under.get(r).push(o); }
+    }
+  }
+  covered(p, list) { return list.some(o => o.ends.every(e => T.dist(e, p) > 20) && T.project(p, o.line).d < o.half); }
+  // The number of the level on every bridge and tunnel, such as +1 or −2.
+  levelBadges(g) {
+    const z = this.cam.z, put = []; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${11 / z}px Overpass, Arial`;
+    for (const {r} of this.roads) if (r.level && r.ring === undefined && this.sees(r.box)) {
+      const c = T.lengths(r.mid), L = c[c.length - 1]; if (L * z < 40) continue;
+      const p = T.sample(r.mid, c, L * (L * z < 150 ? .5 : .2)), w = 22 / z, h = 15 / z; if (put.some(q => T.dist(q, p) < w * 1.1)) continue; put.push(p); g.fillStyle = r.level > 0 ? '#00539f' : '#4b3a78'; g.beginPath(); g.roundRect(p[0] - w / 2, p[1] - h / 2, w, h, 4 / z); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1 / z; g.stroke();
+      g.fillStyle = '#fff'; g.fillText(T.signed(r.level), p[0], p[1] + .5 / z);
+    }
+  }
   // Where signs stand: {kind, v, p: the place beside the road, road or node: what a click on it opens, rank: lower ones win when space is short}.
   posts(net) {
     const out = [], on = (a, b) => b.name === a.name && b.name && a.root !== undefined;
@@ -91,8 +124,8 @@ class View {
       const r = l.road; if (r.ring !== undefined || r.level < 0) continue;
       const k = l.lanes[0], n = net.nodes[l.to], from = net.nodes[l.from], beside = (s, d) => { const q = T.sample(k.pts, k.cum, s), e = T.unit(q, T.sample(k.pts, k.cum, s + 1)), o = (W / 2 + d) * net.side; return [q[0] - e[1] * o, q[1] + e[0] * o]; };
       const before = l.into.filter(o => on(o.road, r)), one = !r.lanes[1 - l.dir];
-      if ((!from.widen || from.pass) && !before.some(o => net.lastKmh(o) === r.kmh)) out.push({kind: 'kmh', v: r.kmh, p: beside(Math.min(6, k.len / 3), 2), road: r.id, rank: before.length ? 0 : 2});
-      for (const z of l.zones || []) if (z.k >= 0) out.push({kind: 'kmh', v: z.kmh, p: beside(Math.min(z.pos, k.len - 1.1), 2), road: r.id, rank: -1, post: {kind: 'limit', i: r.id, d: l.dir, k: z.k}});      // put up by hand
+      if ((!from.widen || from.pass) && !before.some(o => net.lastKmh(o) === r.kmh) && !(l.zones?.[0].pos < 12)) out.push({kind: 'kmh', v: r.kmh, p: beside(Math.min(6, k.len / 3), 2), road: r.id, rank: before.length ? 0 : 2});
+      for (const z of l.zones || []) if (z.k >= 0) out.push({kind: 'kmh', v: z.kmh, p: beside(Math.min(z.pos, k.len - 1.1), 2), road: r.id, rank: -1, post: {kind: 'limit', i: r.id, d: l.dir, k: z.k}});      // along the street
       if (r.noLorry && (!from.widen || from.pass) && !before.some(o => o.road.noLorry)) out.push({kind: 'lorry', p: beside(Math.min(12, k.len / 2), 2), road: r.id, rank: 0});
       if (l.only && !l.into.some(o => on(o.road, r) && o.only)) out.push({kind: 'buses', p: beside(Math.min(2, k.len / 3), 2), road: r.id, rank: -1});
       if (n.gate || n.widen || n.end) continue;
@@ -102,7 +135,7 @@ class View {
     }
     return out.sort((a, b) => a.rank - b.rank);
   }
-  // Where the speed bumps are: {p: the middle, d: the way the street runs there, w: its width, post: which one in the plan}.
+  // Where the speed bumps are: {p: the middle, d: the way the street runs there, w: its width, post: which one of the street}.
   humps(net) {
     return net.roads.flatMap(r => r.bumps.map((m, k) => {
       const P = net.lineOf(r.id), c = T.lengths(P), L = c[c.length - 1]; if (r.span && (m < r.span[0] || m >= L - r.span[1])) return null;
@@ -188,7 +221,7 @@ class View {
   }
   // From here on, draw in metres instead of pixels.
   apply(g) { const c = this.cam, k = c.z * this.dpr; g.setTransform(k, 0, 0, k, (this.w / 2 - c.x * c.z) * this.dpr, (this.h / 2 - c.y * c.z) * this.dpr); }
-  // Draws the map, from the bottom up: land, water, parks, buildings, then streets by level (tunnels, ground, bridges), then places and roundabouts.
+  // Draws the map, from the bottom up: land, water, parks, buildings, hills, then streets by level (the deepest tunnel first, the highest bridge last), then places and roundabouts.
   ground() {
     const g = this.g, K = this.tints, z = this.cam.z, s = this.level.size, net = this.net;
     const t0 = performance.now(), cv = this.cv[0]; this.look();
@@ -201,10 +234,12 @@ class View {
     g.fillStyle = K.lot; g.fill(this.lots); g.strokeStyle = T.WHY.parking.color; g.lineWidth = Math.max(.6, 1 / z); g.stroke(this.lots);
     g.strokeStyle = K.path; g.lineWidth = 3.5; g.stroke(this.paths); g.strokeStyle = K.side; g.lineWidth = 5; g.stroke(this.sides);
     for (const u in this.shapes) { g.fillStyle = K[u] || K.other; g.fill(this.shapes[u]); g.strokeStyle = `rgba(0,0,0,${K.edge})`; g.lineWidth = .5; g.stroke(this.shapes[u]); }
+    if (this.relief && this.hilly !== false) { const r = this.relief; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.globalAlpha = K.relief; g.drawImage(r.cv, r.x, r.y, r.w, r.h); g.globalAlpha = 1; }
     if (this.city) for (const [i, w, col] of [[2, 1.4, K.tunnel], [1, z > .2 ? 1.8 : 1.1, K.road], [0, z > .2 ? 4.4 : 3, K.pavement], [0, z > .2 ? 3 : 2, K.kerb]]) { g.lineWidth = w / z; g.strokeStyle = col; g.stroke(this.far[i]); }
-    else for (const lv of [-1, 0, 1]) {
+    else for (const lv of this.levels) {
       const R = this.roads.filter(x => x.r.level === lv && this.sees(x.r.box)), A = this.areas.filter(a => a.level === lv && this.sees(a.n.box));
-      for (const [grow, col] of [[lv ? 0 : 2.4, K.pavement], [.5, K.kerb], [0, lv < 0 ? K.tunnel : K.road]]) {
+      if (lv > 0) { g.save(); g.translate(1 + lv * .6, 1 + lv * .6); g.strokeStyle = '#00000038'; for (const x of R) { g.lineWidth = x.w + 2.6; g.stroke(x.shade); } g.restore(); }      // a bridge throws a shadow, the higher the longer
+      for (const [grow, col] of [[lv < 0 ? 0 : lv ? 1.3 : 2.4, K.pavement], [.5, K.kerb], [0, lv < 0 ? K.tunnel : K.road]]) {
         g.strokeStyle = g.fillStyle = col;
         if (grow) { g.lineWidth = grow * 2; for (const a of A) { g.stroke(a.path); g.fill(a.path); if (a.disc) { g.stroke(a.disc); g.fill(a.disc); } } }
         for (const x of R) { g.lineWidth = x.w + grow * 2; g.stroke(x.path); }
@@ -213,6 +248,7 @@ class View {
       if (z > .9) this.markings(g, K, lv);
     }
     if (z > 2 && this.level.targets) for (const [k, x, y] of this.level.targets) if (x > this.rect[0] && x < this.rect[2] && y > this.rect[1] && y < this.rect[3]) { g.beginPath(); g.arc(x, y, Math.max(1.1, 3.2 / z), 0, 7); g.fillStyle = T.WHY[k].color; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = Math.max(.25, 1 / z); g.stroke(); }
+    if (z > 1.1) this.levelBadges(g);
     if (!this.city) for (const n of this.level.ends || []) this.deadEnd(g, n, K);
     if (!this.city) for (const n of this.level.parks || []) this.carPark(g, n, K);
     if (z > .9) for (const b of this.bumps) if (b.level >= 0) this.bump(g, b, '#2b2f38', '#f2b705');
@@ -379,10 +415,11 @@ class View {
     const a = this.rect.slice(0, 2), b = this.rect.slice(2), big = Math.max(1, 1.5 / z);
     if (!this.city) for (const l of net.links) {
       if (!this.sees(l.road.box)) continue;
-      g.globalAlpha = l.level < 0 ? .45 : 1;
+      const dim = l.level < 0 ? .45 : 1, over = this.under.get(l.road);
       for (const k of l.lanes) for (const c of k.cars) {
         const [x, y, t] = sim.pose(c, c.frozen ? 0 : c.v * ahead);
         if (x < a[0] || y < a[1] || x > b[0] || y > b[1]) continue;
+        g.globalAlpha = over && this.covered([x, y], over) ? .2 : dim;
         const cos = Math.cos(t), sin = Math.sin(t), L = c.length, H = c.width * big; g.save(); g.transform(cos, sin, -sin, cos, x, y);
         g.fillStyle = extra.dye && c.why ? T.WHY[c.why].color : c.color; g.fillRect(-L / 2, -H / 2, L, H);
         if (z > 1.5) { g.fillStyle = '#23262e'; g.fillRect(L / 2 - (L < 6 ? 2.3 : 1.4), -H / 2 + .2, L < 6 ? 1.1 : .8, H - .4); }

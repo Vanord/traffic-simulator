@@ -1,5 +1,5 @@
 // Starts the packed app and uses it as a person would. Build it first, then: npm test
-// "npm test -- --map" also imports a small map, which needs the internet. Pictures go to dist/test/.
+// "npm test -- --map" also imports a small map with its hills, which needs the internet. Pictures go to dist/test/.
 const {_electron} = require('playwright-core'), fs = require('fs'), os = require('os'), path = require('path');
 const exe = path.join(__dirname, 'dist', process.platform === 'win32' ? 'win-unpacked/City traffic lab.exe' : 'linux-unpacked/city-traffic-lab');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-')), shots = path.join(__dirname, 'dist/test'), withMap = process.argv.includes('--map');
@@ -38,6 +38,9 @@ async function start() {
     await page.fill('#where', '51.5560, -1.7714'); await page.selectOption('#span', '600'); await page.click('[data-do="fetchmap"]');
     await page.waitForFunction(() => document.getElementById('city').selectedOptions[0].value.length > 7 || !document.getElementById('toast').hidden, null, {timeout: 120000});
     await page.waitForTimeout(3000); await page.screenshot({path: path.join(shots, 'map.png')});
+    // Heights come from another server, and hills.js keeps them in the browser's database once they are in.
+    const keys = await page.evaluate(() => new Promise(r => { indexedDB.open('city-traffic-lab').onsuccess = e => { const d = e.target.result, s = d.objectStoreNames[0]; d.transaction(s).objectStore(s).getAllKeys().onsuccess = x => r(x.target.result); }; }));
+    check(keys.some(k => /^my-/.test(k)) && keys.some(k => /^hills:my-/.test(k)), 'the map and its hills are in: ' + keys);
   }
   const before = await page.evaluate(() => JSON.stringify([document.getElementById('city').value, localStorage.getItem('ctl-plan-london')]));
   await app.close();
