@@ -25,7 +25,7 @@ const SAID = [
   'Two streets are too close together where this road meets them. Move it a little.', 'The end of this road is too close to a street. End it on that street, or further away.',
   'This road lies on top of another street. Draw it beside that street, or change the street itself.', 'This road lies on top of {0}. Draw it beside that street, or change the street itself.',
   'This road meets another street at too sharp an angle. Let it arrive more from the side.', 'This road meets {0} at too sharp an angle. Let it arrive more from the side.',
-  'This street is too short to change lanes just before the junction.', 'At least one lane has to stay open all the way.', 'There is no room for that size: a neighbouring junction is too close.',
+  'This street is too short to change lanes just before the junction.', 'This street is too short to change lanes just after the junction.', 'At least one lane has to stay open all the way.', 'There is no room for that size: a neighbouring junction is too close.',
   'Too many roads meet here for that size. Try a larger roundabout.', 'A lane into the roundabout leads to a lane inside it that does not reach its exit.',
   'Traffic on the roundabout would never get past one of the streets. Take its green away in at least one step.', 'Traffic on the roundabout would never get past {0}. Take its green away in at least one step.',
   'Traffic on one of these roads would have nowhere to go.', 'Some traffic would get in and never get out again.', 'Nobody could get from {0} to {1} any more.', 'One street would be cut off from the other streets.', '{0} would be cut off from the other streets.',

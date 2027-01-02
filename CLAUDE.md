@@ -25,8 +25,10 @@ node tests/stress.js data/london.json 2400
 node tests/lanes.js data/london.json
 node tests/mini.js data/london.json
 node tests/extra.js data/london.json
+node tests/leaving.js data/london.json
 node tests/roundabouts.js - data/london.json 1.6
 node tests/large-roundabouts.js data/london.json
+node tests/enter.js data/london.json
 node tests/areas.js - data/paris.json
 node tests/kinds.js - data/paris.json
 node tests/first-exit.js .. data/london.json

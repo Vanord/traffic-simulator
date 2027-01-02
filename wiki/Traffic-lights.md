@@ -36,7 +36,7 @@ Under **Which approaches have lights**, switch off a street to take its light aw
 
 ## Give a turn its own lane
 
-A turn with its own green works best with its own lane. If it shares one, a single waiting vehicle can hold up the others. Press **Keep a lane for it** when the page offers it, or [add a lane before the junction](Lanes#add-or-remove-a-lane-before-a-junction).
+A turn with its own green works best with its own lane. If it shares one, a single waiting vehicle can hold up the others. Press **Keep a lane for it** when the page offers it, or [add a lane before the junction](Lanes#add-or-remove-a-lane-beside-a-junction).
 
 ## Lights on a roundabout
 

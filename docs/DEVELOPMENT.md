@@ -28,15 +28,22 @@ A traffic simulator that runs in the browser.
 - `node tests/mini.js data/london.json` turns each junction into a mini roundabout and checks for overlaps.
 - Speeds are always stored in km/h. `units: 'mph'` in the map data only changes what people see and choose. The importer decides from the speed limits on the map, and `Traffic.unitsAt(lat, lon)` is the fallback.
 
-## One lane more or fewer before a junction
+## One lane more or fewer before or after a junction
 
 - In a plan: `roads[id].extra = {direction: {kerb: metres, mid: metres}}`, measured from the middle of the junction. Negative metres take a lane away.
 - `Network._widen` cuts such a street into pieces. The first piece in a direction keeps the link key (`r5>`), the last one gets a `+` (`r5>+`). Use `net.along(road, direction)` to get all pieces, and its last one for the approach to the junction.
+- `roads[id].leave` is the same for the first metres after the junction where that direction starts. The new lane merges again at its end. Where `leave` and `extra` lie over each other on one side, they are one lane that runs on.
+- `link.ext` says how many lanes a piece has more or fewer, as `{kerb, mid}`. `ext.before` and `ext.after` say which of them belong to `extra` and to `leave`.
+- On the map there is one **+** for each direction, at the kerb. One at the middle of the street would look the same, because a street grows to both sides, so those lanes are added in the panel and only then get a handle. Lines drawn by hand name the lanes of the street they lead to, so `putLeave` in `app.js` moves them along.
+- `node tests/leaving.js data/london.json` checks the lanes after a junction.
 - `node tests/extra.js data/london.json` adds and removes such lanes under live traffic and counts overlaps.
 
 ## Roundabouts
 
 - Vehicles on a roundabout never stop to let others in, close up behind each other, and enter only when the street they leave by has room for them (`Sim._wayOut`).
+- The stretches between two streets are often shorter than two cars. So a driver who enters doesn't wait for a whole free place there, but follows whoever drives on (`Sim._follows`). Only behind a standing vehicle does it need its full length. An exit shorter than 16 m takes two more vehicles than fit, while nobody stands in it.
+- A roundabout takes no more vehicles when 70 % of its circle is full. Each vehicle counts once there, although one that drives on has a place on two stretches.
+- `node tests/enter.js data/london.json` measures how long drivers wait while nobody is in their way. A few seconds are left, mostly for exits shorter than the vehicle itself.
 - Lane choices on the roundabout itself are in `nodes[id].joins = {arm: {lane: [refs]}}`. The entries use `roads[id].joins`, as at crossroads.
 - `nodes[id].ring = {r, lanes, more}`: the radius (up to 50 m), one to four lanes, and `more: {road: 1}` for one more lane on the outside of the stretch behind that street. With more than two lanes the island needs a radius of at least 6 m, or `check` refuses the plan.
 - The stretches of such a roundabout are roads that the network makes, with a negative `id`. A large roundabout (below) consists of ordinary streets with an `id` of 0 or more. Both have `road.ring`, so test `road.id < 0` where only the made ones are meant.
