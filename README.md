@@ -58,7 +58,9 @@ Then open http://localhost:8000. Any static web host works too.
 
 [CHANGELOG.md](CHANGELOG.md) has the release notes: what is new in each version.
 
-Changes go to the `develop` branch first, so please open pull requests against it. The website shows `main`.
+## Help with it
+
+Reports, ideas, translations and code are all welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how. Changes go to the `develop` branch first, so please open pull requests against it. The website shows `main`. [ACCESSIBILITY.md](ACCESSIBILITY.md) says what works without a mouse or with other aids, and what doesn't yet.
 
 ## Support
 

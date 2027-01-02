@@ -14,6 +14,7 @@ A traffic simulator that runs in the browser on real OpenStreetMap streets. Peop
 - `data/`: the three built-in cities, made with the scripts in `tools/`. Don't edit them by hand.
 - `desktop/`: the app for Windows and Linux, an Electron window round the same files. Nothing of the simulator is copied there. It has its own `README.md`.
 - `CHANGELOG.md`: the release notes, for the people who use the page.
+- `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `ACCESSIBILITY.md` and the templates in `.github/`: for people who help on GitHub. Update `ACCESSIBILITY.md` when the page gets easier or harder to use with a keyboard or screen reader.
 - `docs/DEVELOPMENT.md`: how each feature works, and the format of maps and plans. Read the section on a feature before changing it, and update it afterwards.
 - `wiki/`: the guide for visitors, in English. `.github/workflows/wiki.yml` copies it to the GitHub wiki when it reaches `main`. Update the page on a feature when you change what people see.
 

@@ -1,8 +1,8 @@
-City traffic lab is open source, under the [MIT licence](https://github.com/Vanord/traffic-simulator/blob/main/LICENSE). Help is welcome, also from people who don't write code.
+City traffic lab is open source, under the [MIT licence](https://github.com/Vanord/traffic-simulator/blob/main/LICENSE). Help is welcome, also from people who don't write code. [CONTRIBUTING.md](https://github.com/Vanord/traffic-simulator/blob/main/CONTRIBUTING.md) has the steps for a pull request.
 
 ## Without code
 
-- [Report a mistake or an idea](https://github.com/Vanord/traffic-simulator/issues), with a **Share my city** link if you can.
+- [Report a mistake or an idea](https://github.com/Vanord/traffic-simulator/issues/new/choose), with a **Share my city** link if you can.
 - Correct a translation. The texts are in the [`lang` folder](https://github.com/Vanord/traffic-simulator/tree/main/lang), one file for each language.
 - Improve this wiki, see below.
 
