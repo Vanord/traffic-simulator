@@ -2203,7 +2203,7 @@ class Sim {
     if (c.quit) return;                                          // its lane was only for that exit
     for (const o of l.out) if (o !== c.next && (!o.only || isBus(c.type)) && l.joins.get(o)[c.lane].length) {
       const j = this._best(c, o, l, c.lane);
-      if (cost[o.base + j] < Infinity && this._room(o, j, c)) { c.next = o; return; }
+      if (cost[o.base + j] < Infinity && this._room(o, j, c)) { c.next = o; c.nextLane = j; return; }      // both together: others look at its path before its own turn comes, and the old lane may not exist there
     }
   }
   // Is somebody near who has green in step i of the lights at n?
