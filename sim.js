@@ -1332,11 +1332,43 @@ class Network {
     const r = this.level.roads[id];                              // closed: park round the corner
     return this.links.filter(l => may(l) && [l.from, l.to].some(n => { const o = this.nodes[n].origin; return o === r.a || o === r.b; }));
   }
+  // Can vehicles stop on street i? Not on a roundabout, and cars not where only buses may go.
+  usable(i, bus) { return [0, 1].some(d => this.along(i, d).some(l => l.road.ring === undefined && (bus || !l.only))); }
+  // The roads of this layout that lead into an area: [{i: street, x, y: where vehicles turn in, road: what it belongs to, link: true when the person linked it}].
+  // For a car park these are the drawn and the moved roads that run into its outline, also when they just end there. For every area they are the roads in a.doors,
+  // [{at: [x, y] on the street, id: of a drawn road}], which the person linked. The streets of the map inside the outline are missing here, because
+  // the trips know those themselves (Demand.doors) and have to stay the same for every plan.
+  entrances(a) {
+    const key = [lotKey(a), a.kind, JSON.stringify(a.doors)].join('|'), had = this.into || (this.into = new Map()); if (had.has(key)) return had.get(key);
+    const lv = this.level, map = lv.map || lv, edge = [...a.pts, a.pts[0]], best = new Map(), rootOf = k => lv.roads[k].root ?? k, off = p => inPoly(p, a.pts) ? 0 : project(p, edge).d;
+    const add = (road, e) => { const was = best.get(road); if (!was || e.score > was.score) best.set(road, {...e, road}); };
+    if (KINDS[a.kind]?.lot) lv.roads.forEach((r, i) => {
+      if (r.gone || r.level || r.cls === 'motorway' || r.cls === 'trunk' || r.built === undefined && !(r.moved?.length && !runsInto(map.roads[rootOf(i)].pts, a.pts))) return;
+      const road = r.built !== undefined ? 'b' + r.built : 'm' + rootOf(i), end = [r.a, r.b].map(n => lv.nodes[n]).find(n => n.end && off([n.x, n.y]) < DOORSTEP), run = runsInto(r.pts, a.pts);
+      if (end) add(road, {i, x: end.x, y: end.y, score: 1e6}); else if (run) add(road, {i, x: run.at[0], y: run.at[1], score: run.length});
+    });
+    const ran = new Set(best.keys());
+    for (const d of a.doors || []) {
+      let root = -1, far = 30; if (d.id === undefined) map.roads.forEach((r, k) => { const m = project(d.at, r.pts).d; if (m < far) { far = m; root = k; } });
+      const road = d.id !== undefined ? 'b' + d.id : 'm' + root; if (ran.has(road)) continue;
+      lv.roads.forEach((r, i) => {
+        if (r.gone || (d.id !== undefined ? r.built !== d.id : r.built !== undefined || rootOf(i) !== root)) return;
+        const c = lengths(r.pts), L = c[c.length - 1]; for (let s = 0; s < L + 4; s += 4) { const p = sample(r.pts, c, Math.min(s, L)); add(road, {i, x: p[0], y: p[1], link: true, score: -off(p)}); }
+      });
+    }
+    const o = [...best.values()]; had.set(key, o); return o;
+  }
   // Where a trip really starts or ends on this layout: {dest, spot}. The trips themselves don't know the drawn roads, so that they stay the
   // same for every plan. A street that was cut needs the right piece. A place that is closer to a drawn road is reached from there. And when
   // a drawn road ends at a car park, half of the cars for places within PARK metres go there. luck: a number from 0 to 1 that belongs to the trip; 2 keeps it on its own street.
+  // A spot in an area (spot.area) may be reached by one of its other entrances instead, each with the same share of the vehicles, see entrances().
+  // luck of 2 and a fraction: only those entrances or its own street.
   seat(dest, spot, car, luck, bus) {
-    const lv = this.level; if (this.anyLoop && dest[0] === 'r' && spot && this.along(+dest.slice(1), 0).concat(this.along(+dest.slice(1), 1)).some(l => l.road.ring !== undefined)) {      // nobody stops on a roundabout: the nearest street beside it
+    const lv = this.level; if (spot?.area && dest[0] === 'r' && luck !== 2) {
+      const E = this.entrances(spot.area).filter(e => this.usable(e.i, bus)), root = +dest.slice(1), own = E.length && lv.roads.some((r, k) => (k === root || r.root === root) && this.usable(k, bus)) ? spot.own : 0, e = E[Math.floor(luck % 1 * (own + E.length)) - own];
+      if (e) return {dest: 'r' + e.i, spot: {x: e.x, y: e.y, at: true}};
+    }
+    if (this.anyLoop && dest[0] === 'r' && spot && this.along(+dest.slice(1), 0).concat(this.along(+dest.slice(1), 1)).some(l => l.road.ring !== undefined)) {      // nobody stops on a roundabout: the nearest street beside it
       let b = -1, d = Infinity; lv.roads.forEach((r, i) => { if (r.gone || lv.nodes[r.a].gate || lv.nodes[r.b].gate || ![0, 1].some(k => this.along(i, k).some(l => l.road.ring === undefined && (bus || !l.only)))) return; const k = project([spot.x, spot.y], r.pts).d; if (k < d) { d = k; b = i; } });
       if (b >= 0) return {dest: 'r' + b, spot};
     }
@@ -1499,12 +1531,13 @@ class Demand {
     // The car parks of the map. Their cars come out of the usual traffic, see swap().
     this.lotsSet = this.settings.lots; this.version = (this.version || 0) + 1; this.swapFor = null; const doors = this.base.lotDoors || (this.base.lotDoors = new Map());
     this.mapped = lotsOn(lv, areas, this.lotsSet).map(({i, a}) => {
-      const key = i + a.use, o = lv.parking[i]; if (!doors.has(key)) doors.set(key, this.doors(a).filter(t => this.streets[t.i].pts.some((p, j, P) => j && pointSeg([o.x, o.y], P[j - 1], p) < FAR_STREET))); return {i, a, doors: doors.get(key)};      // one that is far from every street of the map has no traffic
+      const key = i + a.use + JSON.stringify(a.doors), o = lv.parking[i]; if (!doors.has(key)) doors.set(key, this.doors(a).filter(t => this.streets[t.i].pts.some((p, j, P) => j && pointSeg([o.x, o.y], P[j - 1], p) < FAR_STREET))); return {i, a, doors: doors.get(key)};      // one that is far from every street of the map has no traffic
     }).filter(m => m.doors.length);
     for (const a of areas) if (!a.kind && !['home', 'work'].some(k => this.all[k].some(t => inPoly([t.x, t.y], a.pts)))) this.streets.forEach((r, i) => {
       const c = lengths(r.pts), L = c[c.length - 1], p = sample(r.pts, c, L / 2);     // the map knows no homes here, but somebody drew it, so people live here
       if (inPoly(p, a.pts)) this.all.home.push({i, x: p[0], y: p[1], w: L / 12, name: ''});
     });
+    for (const a of areas) if (!a.kind && a.doors?.length) { const own = new Set(this.doors(a).filter(t => t.own).map(t => t.i)).size; for (const k in this.all) this.all[k] = this.all[k].map(t => inPoly([t.x, t.y], a.pts) ? {...t, area: a, own} : t); }      // roads that the person linked to it
     const of = (o, p) => { let a = null; for (const x of areas) if (inPoly(p, x.pts)) a = x; this.factor.set(o, !a ? [1, 1, null] : a.kind ? [1, 1, a] : [a.out, a.in, a]); };
     for (const k in this.all) for (const t of this.all[k]) of(t, [t.x, t.y]);
     for (const m of this.mapped) for (const t of m.doors) of(t, [t.x, t.y]);
@@ -1609,12 +1642,16 @@ class Demand {
     const {share, from} = this.swaps[k]; if (!from || r >= share) return null;
     const m = from.get(r / share); return m.doors[Math.floor(s * m.doors.length)];
   }
-  // Where vehicles turn in: spots on the streets inside the outline, or on the nearest street when there is none inside.
+  // Where vehicles turn in: spots on the streets inside the outline and where a lane from inside comes out on a street (a.into, from the importer), or on the
+  // nearest street when there is neither. own: how many entrances these are, 0 for the nearest street, which is only a guess. Network.seat adds the
+  // roads of the plan.
   doors(a) {
     const lot = this.kind(a).lot ? {lot: lotKey(a), why: lotOf(a).why} : null, o = [], X = a.pts.reduce((s, p) => s + p[0], 0) / a.pts.length, Y = a.pts.reduce((s, p) => s + p[1], 0) / a.pts.length; let near = null, best = 1e9;
     this.streets.forEach((r, i) => { if (lot && (r.level || r.cls === 'motorway' || r.cls === 'trunk')) return; const c = lengths(r.pts), L = c[c.length - 1]; for (let s = 10; s < L - 5; s += 25) { const p = sample(r.pts, c, s), d = Math.hypot(p[0] - X, p[1] - Y); if (inPoly(p, a.pts)) o.push({i, x: p[0], y: p[1], w: 1, name: a.name, at: true, ...lot}); if (d < best) { best = d; near = {i, x: X, y: Y, w: 1, name: a.name, at: true, ...lot}; } } });
-    if (!o.length) return near ? [near] : [];
-    const few = Math.max(1, Math.ceil(o.length / 40)); return o.filter((_, k) => k % few === 0);
+    const ways = new Set(o.map(t => t.i)); let own = ways.size;
+    for (const p of a.into || []) { let b = -1, d = 20; this.streets.forEach((r, i) => { const k = r.level || r.cls === 'motorway' || r.cls === 'trunk' ? d : project(p, r.pts).d; if (k < d) { d = k; b = i; } }); if (b >= 0 && !ways.has(b)) { own++; o.push({i: b, x: p[0], y: p[1], w: 1, name: a.name, at: true, ...lot}); } }
+    if (!o.length) return near ? [{...near, area: a, own: 0}] : [];
+    const few = Math.max(1, Math.ceil(o.length / 40)); return o.filter((_, k) => k % few === 0).map(t => ({...t, area: a, own}));
   }
   // One trip to (leaving 0) or from (1) a marked area.
   own(m, leaving) {
@@ -1662,10 +1699,18 @@ class Demand {
   }
 }
 // The car parks of the map itself, as areas: [{i: its number in level.parking, a}]. Left out are those under an area that is marked as something, because
-// that area stands in their place. lots: what the person changed, [{at: [x, y], use, places}]. They are kept by position, like the edges of the map.
+// that area stands in their place. lots: what the person changed, [{at: [x, y], use, places, doors}]. They are kept by position, like the edges of the map.
 function lotsOn(level, areas, lots) {
   const L = level.parking || [], set = matchEdges(L.map((o, i) => ({i, at: [o.x, o.y]})), lots), own = new Map(set.map(([p, e]) => [p.i, e]));
-  return L.map((o, i) => ({i, a: {name: o.name || '', kind: 'parking', use: own.get(i)?.use || o.use, places: own.get(i)?.places ?? o.places, pts: o.pts, out: 1, in: 1}})).filter(({i}) => !(areas || []).some(a => a.kind && inPoly([L[i].x, L[i].y], a.pts)));
+  return L.map((o, i) => ({i, a: {name: o.name || '', kind: 'parking', use: own.get(i)?.use || o.use, places: own.get(i)?.places ?? o.places, pts: o.pts, out: 1, in: 1, ...(o.into ? {into: o.into} : {}), ...(own.get(i)?.doors ? {doors: own.get(i).doors} : {})}})).filter(({i}) => !(areas || []).some(a => a.kind && inPoly([L[i].x, L[i].y], a.pts)));
+}
+// The longest stretch of a line inside an outline: {length, at: its middle}, or null when it only touches it. DOORSTEP: a road that ends so close (m) to a
+// car park was meant to reach it.
+const DOORSTEP = 8;
+function runsInto(pts, P) {
+  const c = lengths(pts), L = c[c.length - 1]; let from = null, best = null;
+  for (let s = 0; s <= L; s += 2) if (inPoly(sample(pts, c, s), P)) { from ??= s; if (s - from > (best ? best[1] - best[0] : 5)) best = [from, s]; } else from = null;
+  return best && {length: best[1] - best[0], at: sample(pts, c, (best[0] + best[1]) / 2)};
 }
 // A car park is known by its outline, so it stays the same one when somebody renames it or changes its traffic.
 const lotKey = a => a.pts.join(';');
@@ -1789,7 +1834,7 @@ class Sim {
     const L = this.lot(c.to.lot); if (!L) return true;
     if (L.taken < L.places) { L.taken++; return true; }
     L.full++; (c.tried || (c.tried = [])).push(c.to.lot);
-    const go = (goal, to) => { const s = this.net.seat(goal, to, false, 2, false); c.goal = goal; c.to = to; c.dest = s.dest; c.spot = s.spot; c.door = 0; c.quit = null; this._chooseNext(c); return c.next !== undefined; };
+    const go = (goal, to) => { const s = this.net.seat(goal, to, false, 2 + c.luck % 1, false); c.goal = goal; c.to = to; c.dest = s.dest; c.spot = s.spot; c.door = 0; c.quit = null; this._chooseNext(c); return c.next !== undefined; };
     const here = this._point(c, c.pos), D = this.demand, next = [...this.lots].filter(([k, o]) => !c.tried.includes(k) && o.taken < o.places && o.doors.length && [L.a.use || 'general', 'general'].includes(o.a.use || 'general'))
       .map(([, o]) => { const door = o.doors.reduce((a, b) => dist(here, [b.x, b.y]) < dist(here, [a.x, a.y]) ? b : a); return {door, d: dist(here, [door.x, door.y])}; }).filter(o => o.d < WALK_ON).sort((a, b) => a.d - b.d);
     let ok = next.some(o => go('r' + D.streets[o.door.i].id, o.door));
@@ -2359,5 +2404,5 @@ function goesFirst(level) {
   if (lon > -11 && lon < -5 && lat > 51 && lat < 56) return is('right', true);      // Ireland
   const own = LAWS.find(b => lon > b[2] && lat > b[3] && lon < b[4] && lat < b[5]); return own ? is(own[0], own[1]) : is('left');
 }
-root.Traffic = {goesFirst, postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, turnDots, dotsOf, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, lotsOn, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, GUARD, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {goesFirst, postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, turnDots, dotsOf, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, lotsOn, runsInto, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, GUARD, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);

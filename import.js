@@ -3,7 +3,7 @@
 'use strict';
 // What a map knows depends on when it was imported. READS is the present number, and goes into level.reads. NEWS says for each number what came with it: raise
 // READS and add a line when the importer learns to read something more, and the page offers to update saved maps.
-const NEWS = {2: ['Car parks'], 3: ['Speed bumps', 'Crossings with lights for people on foot', 'Speed limits that change along a street', 'Streets where lorries may not go'], 4: ['Levels of bridges and tunnels'], 5: ['Large roundabouts, where lanes can be kept for certain exits']}, READS = 5;
+const NEWS = {2: ['Car parks'], 3: ['Speed bumps', 'Crossings with lights for people on foot', 'Speed limits that change along a street', 'Streets where lorries may not go'], 4: ['Levels of bridges and tunnels'], 5: ['Large roundabouts, where lanes can be kept for certain exits'], 6: ['Where the lanes of a car park join the streets']}, READS = 6;
 // The numbers that a saved map lacks. Maps from before this was counted don't say, but the ones with car parks are not older than those.
 const lacks = level => { const has = level.reads || (level.parking ? 2 : 1); return Object.keys(NEWS).map(Number).filter(n => n > has); };
 // Streets for cars, from big to small, and the usual speed (km/h) where the map gives none.
@@ -506,6 +506,26 @@ function importOsm(text, want = {}) {
     ['shop', /shopping|supermarket|retail|supermarch|einkauf|supermercado|supermercato|centro comercial|centre commercial|galeria handlowa|\bmarkets?\b|\bmall\b/i]];
   const lotUse = t => /^(aerodrome|terminal)$/.test(t.aeroway) ? 'airport' : t.amenity === 'hospital' || t.healthcare === 'hospital' || t.building === 'hospital' ? 'hospital' : /^(station|halt)$/.test(t.railway) && t.station !== 'subway' || t.building === 'train_station' ? 'rail'
     : t.landuse === 'retail' || /^(supermarket|mall|department_store|doityourself|furniture|garden_centre|wholesale)$/.test(t.shop) || /^(retail|supermarket)$/.test(t.building) && t.shop ? 'shop' : null;
+  // Where the lanes of a car park come out on a street that carries traffic: [[x, y]], the nearest first and at most four. Lanes and dead ends are no streets of
+  // the map, so this follows them from the outline p for up to LANE_FAR metres.
+  const LANE_FAR = 300; let lanes = null; const onStreet = new Map();
+  const comesOut = p => {
+    if (!lanes) {
+      lanes = new Map(); for (const w of raw.ways.values()) {
+        const t = w.tags; if (t.highway !== 'service' && !DRIVE.includes(t.highway) || t.area === 'yes' || ['no', 'private'].includes(t.motor_vehicle || t.vehicle || t.access)) continue;
+        const refs = w.refs.filter(r => raw.nodes.get(r)); refs.forEach((r, i) => { if (!lanes.has(r)) lanes.set(r, []); for (const q of [refs[i - 1], refs[i + 1]]) if (q !== undefined) lanes.get(r).push(q); });
+      }
+    }
+    const ring = [...p, p[0]], X = p.map(q => q[0]), Y = p.map(q => q[1]), b = [Math.min(...X) - 3, Math.min(...Y) - 3, Math.max(...X) + 3, Math.max(...Y) + 3], at = r => P(raw.nodes.get(r));
+    const street = r => { if (!onStreet.has(r)) onStreet.set(r, uses.has(r) && within(at(r)) && roads.some(o => !o.level && !['motorway', 'trunk'].includes(o.cls) && near(at(r), o.pts) < 12)); return onStreet.get(r); };
+    const from = new Map(), todo = [], found = []; for (const r of lanes.keys()) { const q = at(r); if (q[0] > b[0] && q[0] < b[2] && q[1] > b[1] && q[1] < b[3] && (inside(q, p) || near(q, ring) < 2)) { from.set(r, 0); todo.push(r); } }
+    while (todo.length) {
+      let k = 0; todo.forEach((r, i) => { if (from.get(r) < from.get(todo[k])) k = i; }); const r = todo.splice(k, 1)[0], d = from.get(r);
+      if (street(r)) { if (found.length && d > found[0].d * 2 + 50) break; if (!found.some(f => dist(f.p, at(r)) < 20)) found.push({d, p: at(r)}); if (found.length > 3) break; continue; }      // not on along the street
+      for (const q of lanes.get(r)) { const v = d + dist(at(r), at(q)); if (v < LANE_FAR && v < (from.get(q) ?? Infinity)) { if (!todo.includes(q)) todo.push(q); from.set(q, v); } }
+    }
+    return found.map(f => f.p.map(R1));
+  };
   const around = [...shape.map(s => ({u: lotUse(s.t), p: s.p})), ...[...raw.nodes.values()].map(n => ({u: lotUse(n.tags), p: [P(n)]}))].filter(x => x.u && x.p.length).map(x => ({...x, a: x.p.length > 2 ? area(x.p) : 0})).sort((a, b) => a.a - b.a), parking = [];
   for (const {t, p} of shape) {
     if (t.amenity !== 'parking' && t.building !== 'parking' || /^(street_side|lane|on_kerb|half_on_kerb|shoulder|layby)$/.test(t.parking) || t.access === 'no') continue;
@@ -516,6 +536,7 @@ function importOsm(text, want = {}) {
     let use = said || around.find(o => o.p.length > 2 && (o.u !== 'shop' || o.a < 1e5) && inside(c, o.p))?.u;
     if (!use) { let d = 100; for (const o of around) { if (o.a > 1e5 && o.u === 'shop' || dist(o.p[0], c) > 1500) continue; const k = reach(o); if (k < d && (o.u !== 'shop' || t.access === 'customers' || k < 30)) { d = k; use = o.u; } } }      // shops are everywhere in a town centre, so they have to be close, and a shopping district says nothing
     parking.push({use: use || 'general', places, ...(real > 0 ? {} : {guess: true}), name, x: R1(c[0]), y: R1(c[1]), pts: round(simplifyRing(q, flat ? 3 : .8))});
+    const into = comesOut(p); if (into.length) parking[parking.length - 1].into = into;
   }
   // The reason to drive to a place and how many people it draws, or null when nobody drives there.
   // the places people drive to, as [reason, x, y, name, weight]
@@ -779,9 +800,10 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   if (!fits(fresh, all, base)) Object.assign(out, all);       // usually everything still fits together
   else { kept = 0; for (const x of found) { const p = put({...out, nodes: {...out.nodes}, roads: {...out.roads}}, [x]); if (!fits(fresh, p, base)) { Object.assign(out, p); kept++; } } }
   for (const k of ['days', 'kinds']) if (plan[k]) out[k] = JSON.parse(JSON.stringify(plan[k]));
-  if (plan.areas) out.areas = plan.areas.map(a => ({...a, pts: a.pts.map(p => mv(p).map(Math.round))}));
+  const doors = a => a.doors ? {doors: a.doors.map(d => ({...d, at: mv(d.at).map(v => Math.round(v * 10) / 10)}))} : {};      // the roads linked to an area
+  if (plan.areas) out.areas = plan.areas.map(a => ({...a, ...doors(a), pts: a.pts.map(p => mv(p).map(Math.round))}));
   let edges = []; if (plan.edges) { edges = T.matchEdges(T.edgesOf(plain), plan.edges.map(e => ({...e, at: mv(e.at)})), 60).map(([E, e]) => ({...e, at: E.at.map(Math.round)})); if (edges.length) out.edges = edges; }
-  if (plan.lots) { const lots = T.matchEdges((plain.parking || []).map(o => ({at: [o.x, o.y]})), plan.lots.map(e => ({...e, at: mv(e.at)})), 30).map(([E, e]) => ({...e, at: E.at.map(Math.round)})); if (lots.length) out.lots = lots; }
+  if (plan.lots) { const lots = T.matchEdges((plain.parking || []).map(o => ({at: [o.x, o.y]})), plan.lots.map(e => ({...e, ...doors(e), at: mv(e.at)})), 30).map(([E, e]) => ({...e, at: E.at.map(Math.round)})); if (lots.length) out.lots = lots; }
   return {plan: out, kept: kept + built.length + edges.length, all: items.length + (plan.built || []).length + (plan.edges || []).length};
 }
 // ---- a city in a link ----

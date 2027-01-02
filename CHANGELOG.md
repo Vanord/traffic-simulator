@@ -6,6 +6,12 @@ What changed in each version of City traffic lab, for the people who use it. The
 
 Finished changes that are not on the website yet.
 
+### New
+
+- **Every road that goes into a car park is an entrance**, also when it just ends in the middle. Draw a road into a car park and the cars use it, in place of the nearest street. Click a car park to see its entrances as green dots. ([#53](https://github.com/Vanord/traffic-simulator/pull/53))
+- **Link a road to a car park or to any other area.** Click the road, hold Ctrl or Shift and click the area, or press **Link a road** and then click. The same again takes the link away. ([#53](https://github.com/Vanord/traffic-simulator/pull/53))
+- **The car parks of an imported map know where their lanes join the streets.** Press **Update this map** on a map that you have already. Cars then turn in at other places than before, so test results there can change. ([#53](https://github.com/Vanord/traffic-simulator/pull/53))
+
 ## 1.4 (2 January 2027)
 
 ### New

@@ -1063,5 +1063,20 @@
  "Drag the dots to give this street another line. Drag a dot at its end to another street or junction to join it there.": "Arraste os pontos para dar outro traçado a esta rua. Arraste o ponto de uma ponta até outra rua ou cruzamento para a ligar aí.",
  "The grey end stays, because the street leaves the map there.": "A ponta cinzenta fica, porque a rua sai do mapa aí.",
  "Where it crosses another street on its level, a junction is made. Settings of a junction that the street leaves are lost for this street.": "Onde cruza outra rua do seu nível, cria-se um cruzamento. Se a rua deixar um cruzamento, perdem-se as definições desse cruzamento para esta rua.",
- "This street leaves the map here, so this end has to stay.": "Esta rua sai do mapa aqui, por isso esta ponta tem de ficar."
+ "This street leaves the map here, so this end has to stay.": "Esta rua sai do mapa aqui, por isso esta ponta tem de ficar.",
+ "{0} goes into {1} already, so it is an entrance without a link.": "{0} já entra em {1}, por isso é uma entrada mesmo sem ligação.",
+ "{0} roads can be linked to one area. Take one link away first.": "É possível ligar {0} ruas a uma área. Retire primeiro uma ligação.",
+ "{0} is no longer linked to {1}.": "{0} já não está ligada a {1}.",
+ "{0} is an entrance to {1} now.": "{0} é agora uma entrada de {1}.",
+ "Roads that lead in": "Ruas que levam para dentro",
+ "The nearest street. No road leads in.": "A rua mais próxima. Nenhuma rua entra.",
+ "You linked it": "Ligada por si",
+ "It goes in": "Entra",
+ "Unlink": "Retirar ligação",
+ "Link a road": "Ligar uma rua",
+ "The vehicles are shared equally between these roads. You can also hold Ctrl or Shift and click a road on the map.": "Os veículos dividem-se por igual entre estas ruas. Também pode manter premida a tecla Ctrl ou Shift e clicar numa rua do mapa.",
+ "Link to a car park or area": "Ligar a um parque de estacionamento ou área",
+ "Click the car park or area that {0} leads into.": "Clique no parque de estacionamento ou na área para onde leva {0}.",
+ "Click the road that leads into {0}.": "Clique na rua que leva a {0}.",
+ "Where the lanes of a car park join the streets": "Onde as vias de um parque de estacionamento se juntam às ruas"
 }

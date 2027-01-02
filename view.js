@@ -602,6 +602,12 @@ class View {
       if (s.node !== undefined) { const n = this.level.nodes[s.node], r = net.rings[s.node]; if (extra.joins && s === extra.sel) continue; g.beginPath(); g.arc(n.x, n.y, r ? Math.max(r.r + r.half + 3, 12 / this.cam.z) : Math.max(11, 16 / this.cam.z), 0, 7); g.stroke(); g.strokeStyle = '#00539f'; g.lineWidth = w * .5; g.stroke(); }
       else { const X = this.roads.filter(x => x.r.id === s.road); g.globalAlpha = .5; g.strokeStyle = s === extra.sel ? '#2f8fe8' : '#fff'; if (X.length) for (const x of X) { g.lineWidth = Math.max(x.w, 4 / this.cam.z); g.stroke(x.path); } else { g.lineWidth = 3; g.setLineDash([3, 3]); g.stroke(line(this.level.roads[s.road].pts)); g.setLineDash([]); } g.globalAlpha = 1; }
     }
+    // where vehicles turn into an area: a dot on the road, and a dashed line when the road itself doesn't go in. Grey: only the nearest street.
+    for (const d of extra.doors || []) {
+      const col = d.guess ? '#6b7480' : '#1e9e4a', k = Math.max(2.2, 6 / this.cam.z);
+      if (d.to) { g.setLineDash([k * 1.2, k]); g.strokeStyle = '#fff'; g.lineWidth = w * 1.8; g.stroke(line([d.p, d.to])); g.strokeStyle = col; g.lineWidth = w; g.stroke(line([d.p, d.to])); g.setLineDash([]); }
+      g.beginPath(); g.arc(d.p[0], d.p[1], k, 0, 7); g.fillStyle = col; g.fill(); g.lineWidth = w * .7; g.strokeStyle = '#fff'; g.stroke();
+    }
     // roads closed by the plan
     this.level.roads.forEach((r, i) => { if (!this.closed || !this.closed.has(i)) return; g.strokeStyle = '#c8201a'; g.lineWidth = w; g.setLineDash([4, 4]); g.stroke(line(r.pts)); g.setLineDash([]); });
   }
