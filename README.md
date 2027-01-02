@@ -34,7 +34,7 @@ London (Bank), Paris (Opéra) and New York (Midtown) are included.
 
 The simulator is also an app for Windows and Linux, including the Steam Deck. It is free too, and made from the same code as the website. Get it from the [latest release](https://github.com/Vanord/traffic-simulator/releases/latest):
 
-- **Windows:** `City-traffic-lab-Windows-Setup.exe`. Windows may say that the publisher is unknown, because the app is not signed. Choose **More info**, then **Run anyway**.
+- **Windows:** `City-traffic-lab-Windows-Setup.exe`. Windows may say that the publisher is unknown, because the app is not signed. Choose **More info**, then **Run anyway**. `City-traffic-lab-Windows.zip` is the same app without an installer: unzip it and open `City traffic lab.exe`.
 - **Linux and Steam Deck:** `City-traffic-lab-Linux.AppImage`. Allow it to run as a program in its properties, then open it.
 
 [desktop/README.md](desktop/README.md) explains how to build it yourself.
