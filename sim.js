@@ -4,9 +4,9 @@
 'use strict';
 // The constants of the driving model.
 // DT: length of one step. LANE: lane width. GAP: space between standing vehicles. HEADWAY: seconds kept to the vehicle ahead.
-// BRAKE: comfortable braking. PATIENCE: seconds a driver gives way before pushing in. FAIR: after this wait, others let a driver in.
+// BRAKE: comfortable braking. PATIENCE: seconds a driver gives way before pushing in. FAIR: after this wait, others let a driver in. KNOT: after this many seconds, drivers who all wait for each other sort it out.
 // MIN_GREEN: a green lasts at least this long before it may be skipped.
-const DT = 0.1, LANE = 3.2, GAP = 2, HEADWAY = 1.2, BRAKE = 2.8, PATIENCE = 15, FAIR = 60, MIN_GREEN = 6;
+const DT = 0.1, LANE = 3.2, GAP = 2, HEADWAY = 1.2, BRAKE = 2.8, PATIENCE = 15, FAIR = 60, KNOT = 2, MIN_GREEN = 6;
 // AMBER, ALL_RED, GREEN: signal times. CROSSING: room for a crossing in front of a junction. U_TURN: turns sharper than this (radians)
 // are not offered. SHORT: links shorter than this get no light of their own. STUCK: seconds on one link, beyond the normal time, that
 // count as stuck. DOME, ROUND: radius of a mini roundabout's circle and of the path round it. BUS_EVERY, DWELL: seconds between buses
@@ -553,14 +553,14 @@ function reseat(old, fresh, plan) {
 //                      exits: {dir: {lane: [road, ...]}},      lanes into a roundabout: the streets by which they may leave it. Others may use every exit
 //                      first: {dir: [lane, ...]}}}}            the same for the first exit only. Older plans have it, the page now writes exits
 // plan.built holds the roads people drew, see extend(). Numbers of nodes and roads count in the map that extend() makes.
-// control: 'priority', 'lights', 'mini' (a painted circle that everybody drives round) or 'ring'.
+// control: 'priority', 'lights', 'mini' (a painted circle that everybody drives round) or 'ring'. The last two have lights when there are stages.
 // Arrow masks: 1 left, 2 straight, 4 right.
 class Network {
   // The order matters: streets are cut for extra lanes first, then roundabouts replace junctions, then lengths are measured, and only
   // then do links, lane choices, signals and bus lines follow.
   constructor(level, plan) {
     this.level = level = extend(level, plan); this.plan = plan = plan || {nodes: {}, roads: {}};
-    this.side = level.drive_side === 'left' ? -1 : 1;
+    this.side = level.drive_side === 'left' ? -1 : 1; const law = goesFirst(level); this.first = law.who; this.endYields = law.end;
     this.error = level.wrong || null;
     this.nodes = level.nodes.map((n, i) => ({id: i, x: n.x, y: n.y, gate: n.gate, in: [], out: [], origin: i, end: n.end,
       signal: n.signal, ...pickEdit(plan.nodes[i], n.ring, n.mini)}));
@@ -1007,13 +1007,13 @@ class Network {
   _signals() {
     for (const n of this.nodes) { n.phases = []; n.steps = []; n.now = 0; n.next = null; n.clock = (n.id * 7.3) % 20; }
     for (const n of this.nodes) {
-      const ring = this.rings[n.id], lit = n.control ? n.control === 'lights' : n.signal;
-      if (n.gate || n.ringNode || !(ring ? n.stages : lit)) continue;
+      const ring = this.rings[n.id], circle = ring || n.control === 'mini', lit = circle ? n.stages : n.control ? n.control === 'lights' : n.signal;      // a roundabout of either size has lights only with steps in the plan
+      if (n.gate || n.ringNode || !lit) continue;
       const ins = this.entries(n), here = new Set(ins.map(l => String(l.road.id)));
       let steps = (n.stages || []).map(s => Object.fromEntries(Object.entries(s).filter(([r, m]) => m && here.has(r)).map(([r, m]) => [r, ring ? 7 : this.greens(ins.find(l => l.road.id === +r), m)])));
       const own = steps.length > 1 && steps.some(s => Object.keys(s).length);
       if (!own) {
-        if (ring) continue;
+        if (circle) continue;
         steps = this.stepsFor(this.usuallyLit(n), n.split ? 'split' : 'pairs', !!n.control);
         if (steps.length < 2) continue;
       }
@@ -1048,6 +1048,18 @@ class Network {
   // A short stretch between two junctions gets no light of its own unless somebody asks for it, so that it stays clear.
   usuallyLit(n) { const all = this.entries(n), some = all.filter(l => this._roomy(l)); return this.rings[n.id] || some.length < 2 ? all : some; }
   _roomy(l) { return l.length > SHORT || !!this.nodes[l.from].gate || !!this.nodes[l.from].widen; }
+  // Two drivers on links l and f arrive together at a junction where neither street has priority. Does the one on l let the other go first? undefined: the
+  // law doesn't say, or they face each other, and then the one who crosses the other's way waits.
+  lets(l, f) {
+    if (this.first === 'none' || this.facing(l, f)) return undefined;
+    if (this.endYields) { const a = this._stem(l), b = this._stem(f); if (a !== b) return a; }
+    return angleTo(l.end, f.end) < 0 === (this.first !== 'left');      // who comes from the right drives towards the left
+  }
+  // Does the street of link l end here, at a T-junction with a street that goes on?
+  _stem(l) {
+    if (l.stem === undefined) { const M = this.nodes[l.to].mouths, on = (a, b) => dot(a.d, b.d) < -.7, me = M.find(m => m.road === l.road); l.stem = M.length === 3 && !!me && !M.some(m => m !== me && on(m, me)) && M.some(m => m !== me && M.some(o => o !== me && o !== m && on(m, o))); }
+    return l.stem;
+  }
   // Do these two links come from opposite sides?
   facing(a, b) { return dot(a.end, b.end) < -.7; }
   // Ready-made steps for these links. how: 'pairs' opposite approaches together, 'split' one approach at a time, 'turns' like pairs, but
@@ -2003,12 +2015,19 @@ class Sim {
         const o = f.lanes[i].cars[0];
         if (!o || !o.next || o.granted || o.frozen || o.held || net.light(f, o.next) !== 2) continue;
         const d = f.lanes[i].len - o.pos;
-        if (d > Math.max(o.v, 2) * (mini ? 2 : 3)) continue;
+        // Between streets of the same importance, without lights, the law of the country decides. It counts for everybody who arrives at about the same time.
+        const law = !mini && l.phase < 0 && f.phase < 0 && l.prio === f.prio && l.road.ring === undefined ? net.lets(l, f) : undefined;
+        if (d > Math.max(Math.max(o.v, 2) * (mini ? 2 : 3), law ? o.v * ((l.lanes[c.lane].len - c.pos) / Math.max(c.v, 2) + 1.5) : 0)) continue;
         const u = net.turn(f, i, o.next, o.nextLane), stuck = o.wait > FAIR && o.wait > c.wait && d < 3 && l.road.ring === undefined;   // on a roundabout nobody stops to let others in, or all would stand
         if (mini) {                                              // give way to whoever comes round past this entry
           const up = net.sweep(bearing(f), bearing(l)), past = up < u.sweep, me = Math.PI * 2 - up < t.sweep;
           if (!stuck && (!polite || !past || me && up > Math.PI)) continue;
-        } else if (!stuck && (!polite || u.rank < t.rank || u.rank === t.rank && o.wait <= c.wait)) continue;
+        } else {
+          // Where everybody waits for the next one, whoever has waited longest starts.
+          const turn = o.wait === c.wait ? c.id < o.id : c.wait > o.wait;
+          const go = law === undefined ? u.rank < t.rank || u.rank === t.rank && o.wait <= c.wait : net.first === 'first' && o.wait !== c.wait ? o.wait < c.wait : !law || o.wait > KNOT && turn;
+          if (!stuck && (!polite || go)) continue;
+        }
         if (net.clearAfter(t, long, u, o.length > 6) >= 0 && this._room(o.next, o.nextLane, o)) return true;
       }
     }
@@ -2161,5 +2180,19 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, lotsOn, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, GUARD, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+// Who goes first at a junction without signs or lights, between streets of the same size. 'right': whoever comes from the right. 'left': from the left.
+// 'none': nobody has priority. 'first': whoever arrives first, and the one from the right if they arrive together. end: a street that ends at a T-junction waits.
+// The Geneva Convention on Road Traffic (1949, annex 2) says: from the right where people drive on the right, and from the left where they drive on the left.
+// Countries with a rule of their own are in the list, with rough outlines: [who, end, west, south, east, north]. Sources are in docs/DEVELOPMENT.md.
+const LAWS = [['none', false, 14.1, 35.7, 14.7, 36.2],                                                      // Malta
+  ['right', true, 112.5, -44, 154, -10.7], ['right', true, 166, -48, 179, -34], ['right', false, 103.6, 1.15, 104.1, 1.48],      // Australia, New Zealand, Singapore
+  ...[[69.5, 20, 88, 24.3], [71.5, 24.3, 88, 26.3], [75, 26.3, 80, 35], [80, 26.3, 83.5, 27.3], [72.6, 7.9, 79.4, 20], [79.4, 10, 87, 20], [87, 21.5, 88.8, 24.3], [89.7, 26, 96, 26.7]].map(b => ['right', false, ...b])];      // India
+function goesFirst(level) {
+  const left = level.drive_side === 'left', [lat, lon] = level.at || [], miles = (level.units || (level.at ? unitsAt(lat, lon) : '')) === 'mph', is = (who, end = false) => ({who, end});
+  if (!left) return is(miles || lon > -141 && lon < -52 && (lat > 48.3 || lat > 41.6 && lon > -95) ? 'first' : 'right');      // the United States and Canada
+  if (miles) return is('none');                                  // the United Kingdom
+  if (lon > -11 && lon < -5 && lat > 51 && lat < 56) return is('right', true);      // Ireland
+  const own = LAWS.find(b => lon > b[2] && lat > b[3] && lon < b[4] && lat < b[5]); return own ? is(own[0], own[1]) : is('left');
+}
+root.Traffic = {goesFirst, postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, lotsOn, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, GUARD, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);
