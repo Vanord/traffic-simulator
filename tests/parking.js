@@ -32,3 +32,15 @@ way([[290, -230], [310, -230]], {highway: 'service', service: 'parking_aisle'});
 const [w, n] = [20 - 500 / 68500, 52 + 500 / 110574], m = T.importOsm(`<?xml version="1.0"?><osm version="0.6"><bounds minlon="${w}" minlat="${52 - 500 / 110574}" maxlon="${20 + 500 / 68500}" maxlat="${n}"/>${nodes.join('')}${ways.join('')}</osm>`, {}), by = Object.fromEntries((m.parking || []).map(o => [o.name, o]));
 for (const [k, use] of [['H', 'hospital'], ['S', 'shop'], ['Station Car Park', 'rail'], ['Station Road', 'general'], ['T', 'rail'], ['A', 'airport']]) ok(`import: ${k} is ${use}`, by[k]?.use === use, by[k] ? `${by[k].use}, ${by[k].places} places` : 'missing');
 ok('import: the number of the map counts', by.H?.places === 120 && !by.H.guess && by.S?.guess); ok('import: places along a street are left out', !by.Side); ok('import: lanes in a car park are not drawn as streets', m.paths.length === 1, m.paths.length);
+// The car parks of the map work by themselves, as part of the usual traffic.
+{
+  const M = {...l, parking: [[40, 30], [-60, -40], [90, -70]].map(([x, y], i) => ({use: ['general', 'rail', 'shop'][i], places: 150, name: 'M' + i, x, y, pts: sq(x, y, 15)}))}, b = new T.Network(M, null), set = {time: 'midday', volume: 1, accidents: 'off'};
+  const trips = (B, more) => { const D = new T.Demand(B, 5, {...set, ...more}), o = []; for (let i = 0; i < 20000; i++) o.push(D.one()); return o; }, A = trips(base), Z = trips(b), lot = t => t && (t.to?.lot || t.from?.lot);
+  ok('map: no extra trips', Math.abs(A.filter(Boolean).length - Z.filter(Boolean).length) < 100, `${A.filter(Boolean).length} and ${Z.filter(Boolean).length}`); ok('map: cars come and go', Z.some(t => t?.to?.lot) && Z.some(t => t?.from?.lot), Z.filter(lot).length);
+  ok('map: all other trips stay the same', Z.every((t, i) => lot(t) || !t || !A[i] || t.dest === A[i].dest && t.why === A[i].why)); ok('map: nobody going home or passing through parks there', Z.every(t => !t?.to?.lot || t.why !== 'home' && t.why !== 'pass'));
+  const at = [-60, -40], use = T.lotsOn(M, [], [{at, use: 'hospital', places: 9}])[1].a; ok('map: type and places can be changed', use.use === 'hospital' && use.places === 9 && T.lotsOn(M, [], [])[1].a.places === 150);
+  ok('map: a marked area takes its place', T.lotsOn(M, [{kind: 'school', pts: sq(...at, 20)}], []).length === 2); ok('map: changes survive a new import', T.carryPlan(M, M, {nodes: {}, roads: {}, form: 2, lots: [{at, places: 9}]}).plan.lots?.[0].places === 9);
+  const s = new T.Sim(new T.Network(M, null), new T.Demand(b, 5, set)), was = [...s.lots.values()].map(L => L.taken); let bad = 0; if (M.big) s.prefill(20); for (let i = 0; i < 6000; i++) { s.step(); for (const L of s.lots.values()) if (L.taken < 0 || L.taken > L.places) bad++; }
+  ok('map: they fill and empty', !bad && [...s.lots.values()].some((L, i) => L.taken !== was[i]), [...s.lots.values()].map((L, i) => `${was[i]} to ${L.taken}`).join(', '));
+  s.demand.settings.lots = [{at, places: 9}]; ok('map: a change counts at once', s.lot(T.lotKey(use)).places === 9 && s.lots.size === 3);
+}
