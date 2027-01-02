@@ -802,12 +802,11 @@ class Network {
   screenAngle(a, b) { return angleTo(a.end, b.start); }
   turnAngle(a, b) { return -this.screenAngle(a, b) * this.side; }   // positive crosses oncoming traffic
   heading(a, b) { const t = this.screenAngle(a, b); return t < -.6 ? 1 : t > .6 ? 4 : 2; }
-  // Does anybody on link l meet more important traffic at its junction, on the same way out or on a way that crosses? Where a street only
-  // changes its name or kind there is nobody to give way to. Works from the order of the ways in and out round the junction.
-  givesWay(l) {
-    const n = this.nodes[l.to], at = (k, out) => { const e = out ? k.start : [-k.end[0], -k.end[1]]; return Math.atan2(e[1], e[0]) + (out ? .02 : -.02) * this.side; };
-    const round = (a, b) => ((b - a) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI), from = at(l);
-    return n.in.some(o => o !== l && o.prio > l.prio && o.out.some(y => l.out.some(x => x === y || round(from, at(o)) < round(from, at(x, true)) !== round(from, at(y, true)) < round(from, at(x, true)))));
+  // Does anybody on link l, or in its lane i, meet more important traffic at its junction? Only where the ways really touch, lane by lane: who
+  // gets a lane of their own behind the junction, or stays on the other side of the street, has nobody to give way to.
+  givesWay(l, i) {
+    const n = this.nodes[l.to]; if (n.widen) return false;
+    return n.in.some(o => o !== l && o.prio > l.prio && this.paths(o).some(u => this.paths(l, i).some(t => this.clearAfter(t, false, u, false) >= 0)));
   }
   // Decides which links follow which: by angle, by the arrows in the plan, and by lines that were drawn by hand.
   _connect() {
@@ -1055,19 +1054,41 @@ class Network {
   }
   // How far round from one bearing to another, the way traffic circulates.
   sweep(t0, t1) { const s = (t1 - t0) * (this.side < 0 ? 1 : -1) % (Math.PI * 2); return s < 0 ? s + Math.PI * 2 : s; }
-  // Metres along t that a vehicle's rear must reach before s is free; -1 when the two paths never meet.
+  // Metres along t that a vehicle's rear must reach before s is free; -1 when two vehicles on these paths never touch. sLong, tLong: whether
+  // the vehicles on them are long ones. In a turn these cut the corner, so they need more room, but only on the inner side of their turn.
   clearAfter(s, sLong, t, tLong) {
     if (s.a === t.a && s.i === t.i) return -1;
     if (s.b === t.b && s.j === t.j) return t.length;
-    const wide = sLong && s.swing || tLong && t.swing, key = t.id * 2 + (wide ? 1 : 0);
+    const key = t.id * 4 + (sLong ? 2 : 0) + (tLong ? 1 : 0);
     let v = s.clear.get(key);
     if (v !== undefined) return v;
-    const need = s.a === t.a ? 1.2 : wide ? 4.2 : 2.7;
-    v = -1;
-    for (let i = t.pts.length - 2; i >= 0 && v < 0; i--) for (let j = 0; j < s.pts.length - 1; j++)
-      if (segSeg(t.pts[i], t.pts[i + 1], s.pts[j], s.pts[j + 1]) < need) { v = t.cum[i + 1]; break; }
+    // slim: closer than this and they touch. wide: the distance drivers keep from a path that does touch theirs.
+    const beside = s.a === t.a, slim = beside ? 1.2 : 2.2 + (sLong ? .25 : 0) + (tLong ? .25 : 0), wide = beside ? 1.2 : 2.7;
+    const inner = (u, k, q) => { const a = u.pts[k], b = u.pts[k + 1]; return ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) * this.screenAngle(u.a, u.b) > 0; };
+    let touch = false; v = -1;
+    for (let i = t.pts.length - 2; i >= 0 && !(touch && v >= 0); i--) for (let j = 0; j < s.pts.length - 1; j++) {
+      const d = segSeg(t.pts[i], t.pts[i + 1], s.pts[j], s.pts[j + 1]); if (d >= 4.2) continue;
+      const more = !beside && (sLong && s.swing && inner(s, j, t.pts[i + 1]) || tLong && t.swing && inner(t, i, s.pts[j + 1])) ? 1.5 : 0;
+      if (v < 0 && d < wide + more) v = t.cum[i + 1];
+      if (d < slim + more) touch = true;
+    }
+    if (!touch) v = -1;
     s.clear.set(key, v);
     return v;
+  }
+  // All paths across the junction at the end of link l, from lane i or from every lane.
+  paths(l, i) {
+    const all = l.paths || (l.paths = l.out.flatMap(b => l.joins.get(b).flatMap((to, i) => to.map(j => this.turn(l, i, b, j)))));
+    return i === undefined ? all : all.filter(t => t.i === i);
+  }
+  // Does nobody else at the junction ever get in the way of path t? Then a queue may stand on it, because it blocks nobody. Only for junctions
+  // without lights, where nobody walks across, and not for roundabouts.
+  lonely(t) {
+    if (t.alone === undefined) {
+      const n = this.nodes[t.a.to];
+      t.alone = !n.ringNode && !n.dome && n.in.every(l => l.phase < 0 && this.paths(l).every(u => this.clearAfter(t, true, u, true) < 0 && this.clearAfter(u, true, t, true) < 0));
+    }
+    return t.alone;
   }
   // dest is 'n<id>' for a way out of the map or 'r<id>' for a street in it. bus: for a bus, which may also use the directions for buses only.
   ends(dest, bus) {
@@ -1776,16 +1797,17 @@ class Sim {
     if (l.sign === 'stop' && l.phase < 0 && !c.halted) return;
     this._plan(c);
     const to = c.next;
-    const open = net.nodes[l.to].widen;                          // only the number of lanes changes here, so a queue may stand across it
+    const t = net.turn(l, c.lane, to, c.nextLane), long = c.length > 6, res = this.reserved[l.to];
+    const open = net.nodes[l.to].widen;                          // only the number of lanes changes here
+    const free = open || net.lonely(t);                          // a queue may stand across the junction
     const round = l.road.ring !== undefined && to.road.ring !== undefined;   // going on round: close up behind the next vehicle, never wait for a whole free stretch
-    if (!open && !round && !this._room(to, c.nextLane, c)) return;
-    if (!open && to.walks && !this._roomBefore(to, c.nextLane, c)) return;
+    if (!free && !round && !this._room(to, c.nextLane, c)) return;
+    if (!free && to.walks && !this._roomBefore(to, c.nextLane, c)) return;
     if (to.road.ring !== undefined && l.road.ring === undefined) {   // keep a roundabout from filling up and locking
       let used = 0, len = 0; for (const o of net.rings[to.road.ring].links) for (const k of o.lanes) { used += k.used; len += k.len; }
       if (used + c.length + GAP > len * .7 && used > 0) return;
       if (!this._wayOut(c, to)) return;
     }
-    const t = net.turn(l, c.lane, to, c.nextLane), long = c.length > 6, res = this.reserved[l.to];
     for (const o of res) {
       const u = o.granted && o.link.to === l.to ? o.granted : o.turn;
       if (!u) continue;
