@@ -6,8 +6,11 @@ What changed in each version of City traffic lab, for the people who use it. The
 
 Finished changes that are not on the website yet.
 
+## 1.3 (2 January 2027)
+
 ### New
 
+- **A desktop app for Windows and Linux**, with its own window and icon. It works without the internet, except for importing maps and loading hills, and asks where to save your files. Your maps and plans in the browser stay there, and you can move them over with **Save all my maps and changes**. Get it from the [latest release](https://github.com/Vanord/traffic-simulator/releases/latest). ([#33](https://github.com/Vanord/traffic-simulator/pull/33))
 - **Levels for bridges and tunnels, from −5 to +5.** Every bridge and tunnel shows its level on the map. You can set the level of any street and of every new road. Streets on different levels pass over or under each other without a junction. The page tells you when a slope gets steeper than on real roads. ([#32](https://github.com/Vanord/traffic-simulator/pull/32))
 - **New roads can join a bridge or a tunnel**, for example with a ramp up from the ground. ([#32](https://github.com/Vanord/traffic-simulator/pull/32))
 - To get the exact levels from OpenStreetMap on a map that you have already, press **Update this map**. Until then every bridge is on level +1 and every tunnel on −1. ([#32](https://github.com/Vanord/traffic-simulator/pull/32))
@@ -22,8 +25,6 @@ Finished changes that are not on the website yet.
 - **Update a saved map with one click.** When the page learns to read more from OpenStreetMap, your saved maps show what is new and an **Update this map** button. Your changes stay, and most maps need no download. ([#31](https://github.com/Vanord/traffic-simulator/pull/31))
 - **Switch between the light and the dark theme** with the moon or sun at the top. Your choice is kept in this browser. Until you press it, the page follows your device, as before. ([#30](https://github.com/Vanord/traffic-simulator/pull/30))
 
-- **A desktop app for Windows and Linux**, with its own window and icon. It works without the internet, except for importing maps and loading hills, and asks where to save your files. Your maps and plans in the browser stay there, and you can move them over with **Save all my maps and changes**. Get it from the [latest release](https://github.com/Vanord/traffic-simulator/releases/latest). ([#33](https://github.com/Vanord/traffic-simulator/pull/33))
-
 ### Better
 
 - **New roads can join a roundabout where you click.** Before, they always ran to its middle, so the page often refused them as too close to another street. Now the road joins at the edge of the circle, and you can drag its end round to another side. This works for roundabouts on the map and for those you make yourself. ([#28](https://github.com/Vanord/traffic-simulator/pull/28))
@@ -32,9 +33,12 @@ Finished changes that are not on the website yet.
 
 ### Good to know
 
+- Your saved plans and the links that you shared keep working.
+- Windows warns about an unknown publisher when you install the desktop app, because the app is not signed. It does not update itself: get the new file from the latest release.
 - How many people come to a crossing is a guess that you can change. The crossings that come with a map start with the same guess.
 - After an update, the page works out the amount of traffic on that map again, so test results can differ from earlier ones.
 - How many cars come to a car park in an hour is an estimate from its type and its places. Where the map doesn't say how many places there are, that is an estimate too.
+- The translations of the new texts have not been checked by native speakers yet.
 
 ## 1.2 (1 January 2027)
 
