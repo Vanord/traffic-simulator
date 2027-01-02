@@ -8,8 +8,8 @@ Try out fixes for real traffic jams, in your browser. City traffic lab simulates
 
 ## What you can do
 
-- Turn a crossroads into a roundabout, mini roundabout, traffic lights or a give-way junction, or let the page try every type for you.
-- Set up traffic lights step by step: choose which approaches have lights, give a turn its own green, and put lights on a roundabout.
+- Turn a crossroads into a roundabout, mini roundabout or plain crossroads, each with or without traffic lights, or let the page try every type for you.
+- Set up traffic lights step by step: choose which approaches have lights, give a turn its own green, and put lights on a roundabout of any size.
 - Drag coloured arrows to decide which lane leads where, including on roundabouts.
 - Add or remove a lane just before a junction, and set bus lanes, one-way streets, speed limits and lorry bans.
 - Draw new roads, straight or curved: one-way and two-way streets, dual carriageways and highways, with a car park at the end if you like.

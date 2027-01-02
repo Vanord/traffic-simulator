@@ -1,4 +1,4 @@
-// lights with steps of their own, on crossroads and roundabouts, changed again and again under live traffic
+// lights with steps of their own, on crossroads, mini roundabouts and roundabouts, changed again and again under live traffic
 require('../sim.js'); require('../import.js'); const T = globalThis.Traffic, fs = require('fs');
 const f = process.argv[2], vol = +process.argv[3] || 1, l = T.whole(JSON.parse(fs.readFileSync(f))), base = new T.Network(l, null); base.pairs = base.gatePairs();
 const say = (what, ok, more = '') => console.log(ok ? 'ok  ' : 'FAIL', what, more), clone = o => JSON.parse(JSON.stringify(o));
@@ -18,7 +18,7 @@ const run = (s, steps) => { for (let i = 0; i < steps; i++) {
 // 1. every ready-made set of steps, and random ones, on random junctions
 let plan = {nodes: {}, roads: {}}; const s = new T.Sim(new T.Network(l, plan), new T.Demand(base, 1, S)), t0 = Date.now();
 while (Date.now() - t0 < 20000) {
-  const n = pick(spots), p = clone(plan), ring = r() < .4, e = p.nodes[n] = ring ? {control: 'ring', ring: {r: pick([16, 22]), lanes: pick([1, 2])}} : {control: 'lights'};
+  const n = pick(spots), p = clone(plan), ring = r() < .4, e = p.nodes[n] = ring ? {control: 'ring', ring: {r: pick([16, 22]), lanes: pick([1, 2])}} : {control: r() < .4 ? 'mini' : 'lights'};
   let net = new T.Network(l, p); if (net.error) { no[net.error.slice(0, 40)] = 1; continue; }
   const ins = net.entries(net.nodes[n]), how = pick(['pairs', 'split', 'turns', 'own']);
   if (how !== 'own') e.stages = net.stepsFor(ring && r() < .5 ? [pick(ins)] : ins, how); else e.stages = [0, 1, 2].map(() => Object.fromEntries(ins.filter(() => r() < .5).map(x => [x.road.id, ring ? 7 : 1 + Math.floor(r() * 7)])));
@@ -30,13 +30,17 @@ say('vehicles keep apart and stop at red', !bad && !nan && !red, `overlaps ${bad
 // 2. one junction at a time: everybody gets their turn, and nobody gets stuck on a roundabout with lights. (Before a small roundabout on a
 // wide avenue people wait long without lights too, so those queues don't count.)
 const today = (() => { const q = new T.Sim(new T.Network(l, null), new T.Demand(base, 3, S)); run(q, 9000); return q; })(), late = []; let tried = 0, lost = 0;
-for (let k = 0; k < spots.length && Date.now() - t0 < 50000; k += 5) for (const kind of ['lights', 'ring']) {
-  const n = spots[k], p = {nodes: {[n]: kind === 'ring' ? {control: 'ring', ring: {r: 16, lanes: 1}} : {control: 'lights'}}, roads: {}}; let net = new T.Network(l, p); if (net.error) continue;
+for (let k = 0; k < spots.length && Date.now() - t0 < 50000; k += 5) for (const kind of ['lights', 'mini', 'ring']) {
+  const n = spots[k], p = {nodes: {[n]: kind === 'ring' ? {control: 'ring', ring: {r: 16, lanes: 1}} : {control: kind}}, roads: {}}; let net = new T.Network(l, p); if (net.error) continue;
   p.nodes[n].stages = net.stepsFor(net.entries(net.nodes[n]), kind === 'ring' ? 'pairs' : 'turns'); if (T.check(l, p, base)) continue;
-  const q = new T.Sim(new T.Network(l, p), new T.Demand(base, 3, S)); let worst = 0; for (let i = 0; i < 9; i++) { run(q, 1000); for (const L of q.net.links) if (q.net.nodes[L.to].origin === n && (kind === 'lights' || L.road.ring !== undefined)) for (const c of L.lanes) if (c.cars[0]) worst = Math.max(worst, q.now - c.cars[0].entered - L.free); }
+  const q = new T.Sim(new T.Network(l, p), new T.Demand(base, 3, S)); let worst = 0; for (let i = 0; i < 9; i++) { run(q, 1000); for (const L of q.net.links) if (q.net.nodes[L.to].origin === n && (kind !== 'ring' || L.road.ring !== undefined)) for (const c of L.lanes) if (c.cars[0]) worst = Math.max(worst, q.now - c.cars[0].entered - L.free); }
   tried++; lost += q.lost / q.made; if (worst > 240) late.push(`${kind} ${n}: ${Math.round(worst)} s`);
 }
 say('nobody waits at the front for more than four minutes', !late.length, `${tried} junctions, lost per trip ${(lost / tried).toFixed(0)}, today ${(today.lost / today.made).toFixed(0)} ${late.join(', ')}`);
+
+// a mini roundabout has lights only when the plan gives it steps
+{ const n = spots.find(n => !T.check(l, {nodes: {[n]: {control: 'mini'}}, roads: {}}, base)), lamps = e => new T.Network(l, {nodes: {[n]: {control: 'mini', ...e}}, roads: {}}).nodes[n], N = lamps({}), lit = lamps({stages: base.stepsFor(N.in, 'pairs')});
+  say('lights are an option on a mini roundabout', !N.steps.length && lit.steps.length > 1 && lit.in.every(k => k.phase >= 0) && lit.dome > 0); }
 
 // 3. a street drawn through the junction's arm shifts numbers, and the steps have to follow
 let kept = 0, all = 0;
