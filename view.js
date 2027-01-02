@@ -344,8 +344,9 @@ class View {
       if (!n.gate && r.ring === undefined) {
         const a = l.lanes[0], b = l.lanes[l.n - 1], e = l.end, h = W / 2 - .2, s = net.side;
         const p = a.pts[a.pts.length - 1], q = b.pts[b.pts.length - 1];
-        const seg = [[p[0] - e[1] * h * s, p[1] + e[0] * h * s], [q[0] + e[1] * h * s, q[1] - e[0] * h * s]];
-        if (l.phase >= 0 || l.sign === 'stop') add(stop, seg); else if (n.ringNode || n.dome || !n.widen && net.givesWay(l)) add(give, seg);
+        const across = (p, q) => [[p[0] - e[1] * h * s, p[1] + e[0] * h * s], [q[0] + e[1] * h * s, q[1] - e[0] * h * s]];
+        if (l.phase >= 0 || l.sign === 'stop') add(stop, across(p, q)); else if (n.ringNode || n.dome) add(give, across(p, q));
+        else l.lanes.forEach((k, i) => { if (net.givesWay(l, i)) { const u = k.pts[k.pts.length - 1]; add(give, across(u, u)); } });      // only the lanes that meet somebody
         if ((l.goes || (l.n > 1 || l.masks) && !n.ringNode) && l.length > 18 && this.cam.z > 1.6 && !n.widen) l.lanes.forEach((k, i) => this.arrow(arrows, T.sample(k.pts, k.cum, k.len - 5), l.end, l.shown[i]));
       }
       if (one && r.ring === undefined && l.length > 30) l.lanes.forEach(k => { const p = T.sample(k.pts, k.cum, k.len / 2), q = T.sample(k.pts, k.cum, k.len / 2 + 1); this.arrow(arrows, p, T.unit(p, q), 2); });

@@ -6,6 +6,15 @@ What changed in each version of City traffic lab, for the people who use it. The
 
 Finished changes that are not on the website yet.
 
+### Better
+
+- **No more needless stops at a give way.** Vehicles drive on when nobody can get in their way, for example when the other street only turns into a lane of its own. Before, they also waited for long vehicles in the lane beside them, and for a queue that they would not have blocked. ([#36](https://github.com/Vanord/traffic-simulator/pull/36))
+- The give way line is now drawn only across the lanes that really have to give way. ([#36](https://github.com/Vanord/traffic-simulator/pull/36))
+
+### Good to know
+
+- Traffic flows a little differently at junctions, so test results can differ slightly from earlier ones.
+
 ## 1.3 (2 January 2027)
 
 ### New

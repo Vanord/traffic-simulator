@@ -21,6 +21,8 @@ Not sure which to choose? **Try every type here** tests them all with the same t
 
 With **Give way**, the larger street normally has priority. To change that, choose a sign for each street under **Approaches**: by size of street, main road, give way or stop. You can also [put up the sign on the map](Streets-and-new-roads#signs).
 
+Vehicles give way only to traffic that can get in their way. If you [draw the lanes](Lanes) so that the other street turns into a lane of its own, both drive on without waiting. A dashed line marks the lanes that have to give way. At a **Stop** sign everybody stops, even when nobody comes.
+
 ## Roundabouts
 
 ![A roundabout with two lanes inside](images/roundabout.jpg)
