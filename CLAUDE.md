@@ -46,6 +46,7 @@ node tests/hills.js
 node tests/share.js data/london.json
 node tests/lang.js
 node tests/lights.js data/london.json
+node tests/first.js data/london.json data/paris.json
 node tests/twins.js data/london.json
 node tests/edges.js data/london.json
 node tests/give-way.js data/london.json

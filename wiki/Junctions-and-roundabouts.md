@@ -6,20 +6,32 @@ Click any junction on the map to change it. Streets that arrive there get a lett
 
 | Type | How it works |
 | --- | --- |
-| **Give way** | No lights. Traffic from the smaller streets waits for the bigger ones, unless you put up other signs. |
-| **Lights** | Streets take turns. See [Traffic lights](Traffic-lights). |
+| **Crossroads** | Traffic from the smaller streets waits for the bigger ones, unless you put up other signs. Between streets of the same size, the law of the country decides. |
 | **Mini roundabout** | A painted circle that everybody drives round. Real ones suit slow streets with one lane each way. |
 | **Roundabout** | A real island. Traffic already going round has priority. |
 
 Both kinds of roundabout need at least three streets.
 
+Every type can also have lights. Tick **Traffic lights** under the types, or press **Lights** on the map. The lights stay when you choose another type. You can give a light to only some of the streets, and the others then give way. See [Traffic lights](Traffic-lights).
+
 Not sure which to choose? **Try every type here** tests them all with the same traffic and puts the best one first. Press **Use** to put one in your plan.
 
 **As today** on the map, or **Back to today's junction** in the panel, undoes your changes there.
 
-## Give way, stop and main road
+## Who goes first without lights
 
-With **Give way**, the larger street normally has priority. To change that, choose a sign for each street under **Approaches**: by size of street, main road, give way or stop. You can also [put up the sign on the map](Streets-and-new-roads#signs).
+At **Crossroads** without lights, the larger street normally has priority. To change that, choose a sign for each street under **Approaches**: by size of street, main road, give way or stop. You can also [put up the sign on the map](Streets-and-new-roads#signs).
+
+Where streets of the same size meet and no sign decides, the page follows the Geneva Convention on Road Traffic: whoever comes from the right goes first where people drive on the right, and whoever comes from the left where they drive on the left. Some countries have a rule of their own, and the map follows that one:
+
+| Country | Who goes first |
+| --- | --- |
+| United Kingdom, Malta | Nobody has priority. Here, whoever has waited longest goes first. |
+| United States, Canada | Whoever arrives first. If two arrive together, the one from the right. |
+| Ireland, Australia, New Zealand | Whoever comes from the right. A street that ends at a T-junction waits. |
+| India, Singapore | Whoever comes from the right. |
+
+To use this rule between a large and a small street, give both the sign **Main road**.
 
 Vehicles give way only to traffic that can get in their way. If you [draw the lanes](Lanes) so that the other street turns into a lane of its own, both drive on without waiting. A dashed line marks the lanes that have to give way. At a **Stop** sign everybody stops, even when nobody comes.
 
@@ -30,7 +42,7 @@ Vehicles give way only to traffic that can get in their way. If you [draw the la
 - **Size across** goes from 24 m to 100 m. If a size does not fit because another junction is too close, the page says so.
 - **Lanes inside** can be one to four. With two or more, you can choose the lanes for entering and leaving.
 - The page warns you when the circle would cut into buildings. The simulator allows it, but a real city might not.
-- **Lights on it** puts lights on the roundabout, for one street or for all. Small roundabouts have little room for waiting vehicles, so lights often make them worse.
+- **Traffic lights** puts lights on the roundabout, for one street or for all. Small roundabouts have little room for waiting vehicles, so lights often make them worse.
 
 Vehicles only enter when the street they want to leave by has room for them, so that they don't block the circle.
 

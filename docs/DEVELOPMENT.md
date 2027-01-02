@@ -55,15 +55,26 @@ A traffic simulator that runs in the browser.
 - Not read from the map yet: which lane leads to which exit (`turn:lanes`, `destination:lanes`), and an extra lane on the last metres before the circle.
 - Check: `node tests/large-roundabouts.js data/london.json`, or with an .osm file behind it.
 
+## Who goes first without lights
+
+- `link.prio` comes from the size of the street or from a sign. Where it is equal, `Network.lets` asks the law of the country, `net.first` from `goesFirst(level)`: `right`, `left`, `none` or `first` (to arrive). `endYields`: a street that ends at a T-junction waits. Drivers who face each other still go by who crosses whose way.
+- The default is annex 2 of the [Geneva Convention on Road Traffic](https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/36/12127) of 1949: the vehicle from the left gives way where people drive on the right, and the vehicle from the right where they drive on the left.
+- Exceptions: [United Kingdom](https://www.rac.co.uk/drive/advice/road-safety/unmarked-crossroads-who-has-the-priority), [Ireland](https://revisedacts.lawreform.ie/eli/1997/si/182/section/8/revised/en/html), [India](https://vikaspedia.in/social-welfare/social-awareness/consumer-education/safe-driving/motor-vehicles-driving-regulations-2017), [Malta](https://www.transport.gov.mt/RoadCodeEN.pdf-f10821), and [United States, Canada, Australia, New Zealand, Singapore](https://en.wikipedia.org/wiki/Priority_to_the_right). Other countries that drive on the left use the convention because no source was checked, except [Japan](https://gaimengo.jp/blog/left-priority-rule-japan-intersections) and [Thailand](https://open-exam-prep.com/study-guides/th-dlt-car/right-of-way-intersections-and-maneuvers/intersection-priority-and-right-of-way), which agree with it.
+- The built-in cities have no `at`, so their country follows from the side and the unit of speed.
+- When everybody waits for the next one, whoever has waited longest starts after `KNOT` seconds.
+- Check: `node tests/first.js data/london.json data/paris.json`.
+
 ## Lights
 
 - Lights go through steps. In a plan: `nodes[id].stages = [{<road>: 7 or [<road>, …]}]` says who has green in each step: 7 for everybody from that street, a list for those on the way to these streets. `greens` has the seconds. A street that is in no step has no light and gives way to the others. An empty step stops everybody who has a light.
 - Older plans have arrow masks there (1 left, 2 straight, 4 right, also added up). They go by the angle, so where a street bends, two ways on can share one. `net.greens` turns them into lists when the network is built, and the page saves lists from the next change on. `link.ways` has every way on, also those that the plan closes with arrows.
 - Without `stages`, `Network._signals` makes the steps: opposite approaches together, or one at a time with `split: true`. Short links between two junctions then get no light. `stepsFor` holds the ready-made orders, also the one where turns across oncoming traffic get their own step. The way to the street on the other side is never such a turn, even if the street bends. `node.steps` always has the steps in use.
 - `net.light(link, next)` is the light for one way on. `link.green` says in which steps each way is green. A way that stays green in the next step gets no amber. A way that the steps forget goes along with the rest of its approach, so that nobody is stuck for ever; the page refuses such steps (`forgotten`).
+- To the person, lights are an option of every type of junction, not a type. The plan keeps its older form: `control: 'lights'` is a plain crossroads with lights, while `mini` and `ring` have lights when there are `stages`. In `app.js`, `shapeOf` is the type without the lights, `hasLights` says whether they are on, and `retype` changes the type and keeps the lights where they fit.
+- On a mini roundabout the steps work as at a crossroads, with a green for each way on. Whoever has green still gives way to those coming round.
 - A roundabout has lights only with `stages`. Its streets use mask 7. While a street has green, traffic going round waits in front of it, but whoever leaves the roundabout there may go. `link.post` is the junction whose clock counts, because the nodes on the circle have none.
 - A step nobody waits for is left out (`Sim._nextStep`), and a green nobody uses ends early (`Sim._skipEmptyGreens`).
-- In `app.js`, `putSteps` is the one place that writes steps. `net.clashes` finds steps where crossing traffic is green together, and `sharing` finds turns with their own light but without their own lane. Both only give advice.
+- In `app.js`, `writeSteps` is the one place that writes steps (`putSteps` does it as a change of the plan). `net.clashes` finds steps where crossing traffic is green together, and `sharing` finds turns with their own light but without their own lane. Both only give advice.
 - The buttons of a step stand for one way on each. `wayIcon` draws them as seen on the map, not as the driver sees them, with the letter of the street from `approaches`. `data-see` (`step:from:to`) says what the pointer is on, and `seenWays` gives `view.ways` the lines to draw over the junction.
 - Small roundabouts on wide streets have little room, so lights often make them worse. That is real, not a fault.
 - Lights in OpenStreetMap don't say which turns have their own green, so an imported map always starts with the usual order.

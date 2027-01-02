@@ -1,4 +1,6 @@
-Click a junction and choose **Lights**. The lights go through a list of steps and then start again. Each step says who has green, and for how long.
+Click a junction and tick **Traffic lights** in the panel, or press **Lights** on the map. This works with every type of junction: crossroads, mini roundabout and roundabout. The lights stay when you choose another type.
+
+The lights go through a list of steps and then start again. Each step says who has green, and for how long.
 
 ![The steps of the lights at a junction in London, with one way shown on the map](images/lights.jpg)
 
@@ -30,7 +32,7 @@ The page tells you when two streets that cross have green in the same step. Here
 
 ## Lights for only some streets
 
-Under **Which approaches have lights**, switch off a street to take its light away. Traffic from there then gives way to the others.
+Under **Which approaches have lights**, switch off a street to take its light away. Traffic from there then gives way to the others. Taking the last one away switches the lights off.
 
 ## Give a turn its own lane
 
@@ -38,7 +40,9 @@ A turn with its own green works best with its own lane. If it shares one, a sing
 
 ## Lights on a roundabout
 
-Choose **Roundabout**, then **Lights on it**. While a street has green, the traffic going round waits in front of it.
+Choose **Roundabout** and tick **Traffic lights**. While a street has green, the traffic going round waits in front of it.
+
+On a **Mini roundabout** there is no room to wait on the circle. Vehicles with green drive in, and still give way to those coming round.
 
 ## Crossings for people on foot
 
