@@ -55,6 +55,7 @@ jobs:
           name: ${{ runner.os }}
           path: |
             desktop/dist/City-traffic-lab-*.exe
+            desktop/dist/City-traffic-lab-*.zip
             desktop/dist/City-traffic-lab-*.AppImage
           if-no-files-found: error
           retention-days: 14

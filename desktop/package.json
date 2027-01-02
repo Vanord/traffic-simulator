@@ -60,9 +60,15 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
         }
       ],
-      "artifactName": "City-traffic-lab-Windows-Setup.${ext}"
+      "artifactName": "City-traffic-lab-Windows.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -76,7 +82,9 @@
         "it_IT",
         "pl_PL",
         "pt_PT"
-      ]
+      ],
+      "packElevateHelper": false,
+      "artifactName": "City-traffic-lab-Windows-Setup.${ext}"
     },
     "linux": {
       "target": [
