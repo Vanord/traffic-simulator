@@ -10,9 +10,18 @@ const HOME = 'app://lab/';
 // A page opened from file:// may not load its own maps or start workers, so it gets an address of its own.
 protocol.registerSchemesAsPrivileged([{scheme: 'app', privileges: {standard: true, secure: true, supportFetchAPI: true}}]);
 
+// A saved city that the person opened with the app, for example with a double-click. The page can read this one file, at the address OPENED, and no other.
+const OPENED = '/opened-file'; let given = null;
+const cityIn = (args, dir) => { const f = args.find(a => !a.startsWith('-') && /\.trafficlab$/i.test(a)); return f ? path.resolve(dir, f) : null; };
+function hand(file) {
+  if (!file || !win) return; given = file;
+  loaded.then(() => win?.webContents.executeJavaScript(`lab.openFile(${JSON.stringify(OPENED)}, ${JSON.stringify(path.basename(file))})`)).catch(() => {});
+}
+
 function serve(request) {
   const {host, pathname} = new URL(request.url);
   let name; try { name = decodeURIComponent(pathname); } catch { return new Response('', {status: 400}); }
+  if (host === 'lab' && name === OPENED) return given ? net.fetch(pathToFileURL(given).href).catch(() => new Response('', {status: 404})) : new Response('', {status: 404});
   const file = path.join(SITE, name === '/' ? 'index.html' : name);
   if (host !== 'lab' || !file.startsWith(SITE + path.sep)) return new Response('', {status: 404});
   return net.fetch(pathToFileURL(file).href).catch(() => new Response('', {status: 404}));
@@ -32,7 +41,7 @@ function lastPlace() {
 // Only web and mail addresses go to the person's browser. Other kinds could start programs.
 const outside = url => { if (/^(https?|mailto):/i.test(url)) shell.openExternal(url); };
 
-let win;
+let win, loaded;                                   // loaded: resolves when the page is there
 function open() {
   const last = lastPlace();
   win = new BrowserWindow({width: 1440, height: 900, ...last?.bounds, minWidth: 480, minHeight: 480, show: false, title: 'City traffic lab',
@@ -44,13 +53,13 @@ function open() {
   win.on('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(({url}) => { outside(url); return {action: 'deny'}; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(HOME)) { e.preventDefault(); outside(url); } });
-  win.loadURL(HOME);
+  loaded = win.loadURL(HOME); loaded.catch(() => {});
 }
 
 // Two copies would write to the same saved maps, so a second start only brings the window forward.
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('second-instance', (_, args, dir) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); hand(cityIn(args.slice(1), dir)); } });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(() => {
     protocol.handle('app', serve);
@@ -59,6 +68,6 @@ else {
     session.defaultSession.setPermissionRequestHandler((_, what, answer) => answer(what === 'clipboard-sanitized-write'));
     // The menu is never shown, so it needs no translation. It only brings the usual keys: F11, Ctrl and +, − or 0, Ctrl+R.
     Menu.setApplicationMenu(Menu.buildFromTemplate([{label: 'View', submenu: ['togglefullscreen', 'zoomIn', 'zoomOut', 'resetZoom', 'reload', 'toggleDevTools', 'quit'].map(role => ({role}))}]));
-    open();
+    open(); hand(cityIn(process.argv.slice(1), process.cwd()));
   });
 }

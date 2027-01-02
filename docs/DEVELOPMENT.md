@@ -155,13 +155,20 @@ A traffic simulator that runs in the browser.
 
 - `HOME` in `app.js` is true on `*.github.io` and when `window.LAB_HOME = true` is set before the scripts. There `download()` gets maps straight from OpenStreetMap, trying both Overpass servers in turn. This page sets it in `index.html`. Without it, the visitor downloads the file through a link.
 - `tools/pack_home.py <site folder> <output.html>` packs everything into one page that opens with a double-click.
-- "Save only <name>" writes one file with just the map or city that is open (`saveMaps(key)`). "Save all my maps and changes" writes `my-traffic-maps.json` with every own map, its zone files and its changes, and the changes on the built-in cities. Adding that file on the import page brings them in. A map that is already there is never overwritten.
+
+## Saving cities to a file
+
+- "Save this city to a file" (`saveMaps(key)`) writes `<name>.trafficlab` with the map or city that is open. "Save all my maps and changes" writes `my-traffic-maps.trafficlab` with every own map, and every built-in city that has changes.
+- The file is JSON packed with gzip: `{"city-traffic-lab": 1, saved, maps, plans, levels, set}`. Each of `maps` has its key, name, map (`level`), zone files (`files`), changes (`plan`) and heights (`hills`, in tenths of a metre). `plans` has the changes on built-in cities and `levels` the maps of those cities, in case a later version of the page brings other ones. `set` has the traffic settings and is only in a file with one city.
+- Files from before were plain `.json` without `levels`, `hills` and `set`. `savedText` tells what a file is by how it starts, never by its name. Keep the old ones readable. Where `HOME` is false the page still writes `.json`, because the host may not accept an ending that it doesn't know.
+- `loadMaps` never overwrites anything. The same map with the same changes is skipped, and one that differs comes beside it with "(from file)" in its name. Changes on a built-in city go on the city itself only when it has none yet and its map is the same.
+- In the desktop app a file can come from the system: `desktop/main.js` lets the page read that one file and calls `lab.openFile`.
 
 ## The desktop app
 
 - `desktop/main.js` opens one Electron window and serves this folder's files under `app://lab/`. The page is the same as on the website and doesn't know that it runs in an app.
 - Saved maps and plans belong to the address `app://lab/`. A different address would lose them.
-- Links open in the person's own browser. A saved file goes through the system's own window for saving.
+- Links open in the person's own browser. A saved file goes through the system's own window for saving. The installer for Windows makes `.trafficlab` files open with the app, and on every system the app takes such a file as an argument.
 - `.github/workflows/desktop.yml` builds and tests it on Windows and Linux. See `desktop/README.md`.
 
 ## Sharing a city

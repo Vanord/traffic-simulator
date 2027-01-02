@@ -15,6 +15,8 @@ The app keeps its own maps and plans, apart from those in your browser.
 1. On the website, open **Import my own map** and press **Save all my maps and changes**.
 2. In the app, open **Import my own map** and add that file.
 
+On Windows you can also double-click a saved city, a file that ends in `.trafficlab`, and it opens in the app. On Linux, choose **Open with** and the app, or drop the file on its window.
+
 ## Good to know
 
 - The built-in cities work without the internet. Importing a map needs it, and so do the hills the first time you open a map.
