@@ -15,6 +15,7 @@ Finished changes that are not on the website yet.
 - **Up to four lanes inside a roundabout**, and sizes up to 100 m. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
 - **One more lane on only a part of a roundabout**, from one street to the next. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
 - **A bypass to the first exit** with one button. Traffic that turns off there no longer enters the roundabout. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
+- **The Windows app also comes as a zip file** that you can use without installing anything. ([#43](https://github.com/Vanord/traffic-simulator/pull/43))
 
 ### Better
 

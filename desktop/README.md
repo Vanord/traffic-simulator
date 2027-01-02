@@ -22,6 +22,6 @@ npm test                # tests what was built; add "-- --map" to import a map t
 
 ## Releases
 
-`.github/workflows/desktop.yml` builds both files when a GitHub release is published and adds them to it. The version comes from the tag, so `v1.3` becomes 1.3.0. It also runs on pull requests that change this folder, and keeps the files for two weeks under **Artifacts** on the run's page.
+`.github/workflows/desktop.yml` builds the files when a GitHub release is published and adds them to it. The version comes from the tag, so `v1.3` becomes 1.3.0. It also runs on pull requests that change this folder, and keeps the files for two weeks under **Artifacts** on the run's page.
 
-The app is not signed, so Windows warns about an unknown publisher. It doesn't update itself.
+The app is not signed, so Windows warns about an unknown publisher. It doesn't update itself. `packElevateHelper` is off, because that small extra program is only needed for updates, and without it a virus scanner has one unsigned program less to judge.
