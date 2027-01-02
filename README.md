@@ -14,7 +14,7 @@ Try out fixes for real traffic jams, in your browser. City traffic lab simulates
 - Add or remove a lane just before a junction, and set bus lanes, one-way streets, speed limits and lorry bans.
 - Draw new roads, straight or curved: one-way and two-way streets, dual carriageways and highways, with a car park at the end if you like.
 - See the signs on the map, and put up speed limits, lorry bans, give way and stop signs by clicking a street. A speed sign can stand anywhere along a street, and speed bumps too.
-- Put crossings with lights on a street, where people press a button to cross, and set how soon the lights change.
+- Put crossings on a street, with or without lights, or a school guard who stops the traffic. Set how soon the lights change and how many people come.
 - Split a street in two parts, for example to give one of them an extra lane.
 - Through traffic keeps to main roads, and takes local streets or streets with bumps only when it has to.
 - Draw an area, mark it as a school, shops and so on, and raise or lower its traffic.

@@ -17,8 +17,11 @@ const EASE = 1.5, BUMP = 5.5, BUMP_LONG = 4.2;
 // Crossings with lights for people on foot, called walks here. WALK: what a new one is set to, in seconds. delay: from pressing the button until the
 // lights begin to change. rest: from the end of one green for people to the start of the next, at least. green: how long that green is. every: how often
 // somebody comes, on average. HALF: half the width of a crossing. WAIT_LINE: from its middle to the line where vehicles wait. PACE: walking speed, m/s.
+// kind: 'zebra' is a crossing without lights: vehicles give way to people, and of the times only every counts. kind: 'guard' is a place where a school guard stops
+// the traffic for children: rest is then the time from one stop to the next. GUARD: what a new one is set to. SCHOOL_HOURS: when children go to school and back, in minutes
+// since midnight. A guard is there only then. A crossing with school: seconds is a school crossing: somebody comes that often in these hours, instead of every. LOOK: seconds that people look before they step off.
 // ALL_STOP: seconds between red for vehicles and green for people. MIN_GO: vehicles always get at least this long. WALK_MOST: the largest values.
-const WALK = {delay: 5, rest: 30, green: 8, every: 60}, WALK_MOST = {delay: [0, 120], rest: [5, 300], green: [4, 60], every: [3, 3600]}, HALF = 1.5, WAIT_LINE = 3, PACE = 1.3, ALL_STOP = 1, MIN_GO = 5;
+const WALK = {delay: 5, rest: 30, green: 8, every: 60}, WALK_MOST = {delay: [0, 120], rest: [5, 300], green: [4, 60], every: [3, 3600]}, HALF = 1.5, WAIT_LINE = 3, PACE = 1.3, ALL_STOP = 1, MIN_GO = 5, LOOK = 1, GUARD = {rest: 60, green: 8, every: 10}, SCHOOL_HOURS = [[480, 540], [900, 930]];
 // Traffic that only passes through prefers main roads. To these drivers, streets up to rank LOCAL feel twice as long (SHUN more of the real
 // time), streets slower than CALM (m/s) feel longer too, and every bump feels like JOLT more seconds. Queues count as they are, so a jam on
 // the main road still sends them through the small streets. All of these are estimates.
@@ -542,7 +545,7 @@ function reseat(old, fresh, plan) {
 //         roads: {id: {lanes: [there, back], kmh, bus: [bool, bool], noLorry, round: part of a large roundabout, see _loops, arrows: {dir: [mask per lane]},
 //                      only: [bool, bool],                     this whole direction is for buses. The streets of a map can have it too
 //                      bumps: [m, ...],                        speed bumps across the whole street, m metres along its points
-//                      walks: [{at: m, delay, rest, green, every}],    crossings with lights for people on foot, see WALK
+//                      walks: [{at: m, delay, rest, green, every, kind, school}],    crossings for people on foot, see WALK. kind: 'zebra', 'guard' or nothing for lights. school: seconds, for a school crossing
 //                      limits: {dir: [[m, kmh], ...]},         speed signs along the street, m metres after its start in the direction of travel
 //                      off: {bumps, walks, limits},            what the map has along the street and the plan takes away, by its metres, see postsAlong
 //                      extra: {dir: {kerb: m, mid: m}},        one more lane on that side for the last m metres before the junction, or one fewer when m is negative
@@ -823,8 +826,9 @@ class Network {
     l.travel = l.free = slow + (l.zones ? l.zones.reduce((t, z, i) => t + ((l.zones[i + 1]?.pos ?? l.length) - z.pos) / z.v, l.zones[0].pos / l.speed) : l.length / l.speed);
     l.shun = r.ring !== undefined ? 0 : l.free * ((l.rank <= LOCAL ? SHUN : 0) + clamp(CALM * l.free / l.length - 1, 0, 1.5) / 2) + (l.bumps ? l.bumps.length * JOLT : 0);
   }
-  // The crossings with lights. walk = {road, k: which one of the street, p: its middle, d: the way the street runs, w: the width of the street, live: lights and
-  // people, see Sim._walk}. link.walks = [{walk, at: [metres along each lane]}] in driving order, or undefined when there are none.
+  // The crossings for people on foot. walk = {road, k: which one of the street, p: its middle, d: the way the street runs, w: the width of the street, live: lights and
+  // people, see Sim._walk}. link.walks = [{walk, at: [metres along each lane], y: [metres from the
+  // middle of the street to each lane, as people walk]}] in driving order, or undefined when there are none.
   _walks() {
     this.walks = [];
     for (const r of this.roads) r.walks.forEach((e, k) => {
@@ -832,8 +836,8 @@ class Network {
       const m = lengths(r.mid), long = m[m.length - 1], s = project(sample(P, c, e.at), r.mid).s; if (s < 2 || s > long - 2) return;      // swallowed by a junction that has grown
       const p = sample(r.mid, m, s), walk = {road: r, k, p, d: unit(p, sample(r.mid, m, s + 1)), w: (r.lanes[0] + r.lanes[1]) * LANE, ...WALK, ...e, live: null}; this.walks.push(walk);
       walk.clear = (walk.w + 1.6) / PACE;                        // who steps off at the last moment still gets across
-      const red = AMBER + ALL_STOP + walk.green + walk.clear, round = Math.max(walk.rest + walk.green, walk.delay + walk.every + red), wait = (red + 4) ** 2 / (2 * round);      // an estimate, for choosing a way
-      for (const d of [0, 1]) { const l = this.byKey.get(r.keys ? r.keys[d] : r.key + (d ? '<' : '>')); if (!l || l.road !== r) continue; (l.walks || (l.walks = [])).push({walk, at: l.lanes.map(q => project(p, q.pts).s)}); l.travel = l.free += wait; l.shun += wait / 2; }
+      const red = walk.kind ? walk.clear : AMBER + ALL_STOP + walk.green + walk.clear, round = walk.kind ? walk.every + red : Math.max(walk.rest + walk.green, walk.delay + walk.every + red), wait = walk.kind === 'guard' ? 0 : (red + 4) ** 2 / (2 * round);      // an estimate, for choosing a way. Guards are there for a short time only
+      for (const d of [0, 1]) { const l = this.byKey.get(r.keys ? r.keys[d] : r.key + (d ? '<' : '>')); if (!l || l.road !== r) continue; (l.walks || (l.walks = [])).push({walk, at: l.lanes.map(q => project(p, q.pts).s), y: l.lanes.map(q => { const o = sample(q.pts, lengths(q.pts), project(p, q.pts).s); return (o[1] - p[1]) * walk.d[0] - (o[0] - p[0]) * walk.d[1]; })}); l.travel = l.free += wait; l.shun += wait / 2; }
     });
     for (const l of this.links) if (l.walks) l.walks.sort((a, b) => a.at[0] - b.at[0]);
   }
@@ -1361,6 +1365,11 @@ class Demand {
   }
   // What a marked area is: one of KINDS, or a kind the person made (settings.kinds).
   kind(a) { return !a.kind ? null : Object.hasOwn(KINDS, a.kind) ? KINDS[a.kind] : this.settings.kinds?.[a.kind] || null; }
+  // Do children go to school or back now? On a day when the schools are closed they don't. The times without a clock that fall into their hours are the morning and the school run.
+  get schoolTime() {
+    const day = this.settings.day, m = this.clock / 60; if (!day) return SCHOOL_HOURS.some(([a, b]) => CLOCK[this.settings.time] * 60 >= a && CLOCK[this.settings.time] * 60 < b);
+    return SCHOOL_HOURS.some(([a, b]) => m >= a && m < b) && (day.hours.school || WEEKDAY.school).some(v => v > 0);
+  }
   get hour() { return Math.floor(this.clock / 3600) % 24; }
   // The numbers for now: the chosen time of day, or the present hour of the chosen day.
   get now() {
@@ -1619,16 +1628,19 @@ class Sim {
   // reserved: for every junction, the vehicles that may cross it now or are crossing it.
   _read(net) {
     this.net = net; this.reserved = net.nodes.map(() => []);
-    for (const w of net.walks) if (!w.live) { const draw = random(Math.round(w.p[0] * 10) * 73856093 ^ Math.round(w.p[1] * 10) * 19349663 ^ this.demand.seed * 83492791); w.live = {phase: 0, t: MIN_GO, since: Infinity, pressed: null, folk: [], draw, due: draw() * w.every, came: 0, over: 0, waited: 0}; }
+    for (const w of net.walks) if (!w.live) { const draw = random(Math.round(w.p[0] * 10) * 73856093 ^ Math.round(w.p[1] * 10) * 19349663 ^ this.demand.seed * 83492791); w.live = {phase: 0, t: MIN_GO, since: Infinity, pressed: null, folk: [], draw, due: draw(), came: 0, over: 0, waited: 0}; }
   }
+  // How often somebody comes to a crossing now, in seconds. live.due counts down to the next one, as a share of this.
+  _every(w) { return w.school && this.demand.schoolTime ? w.school : w.every; }
   // The lights and the people at a crossing, for one step. live.phase: 0 vehicles go, 1 amber, 2 all stop, 3 people have green, 4 the last ones get across.
   // t: seconds in this phase. since: seconds since people last had green. pressed: seconds since somebody pressed the button, or null.
   // folk: {at: when they came, side: the kerb they start from, y: where on the crossing, go: metres walked, or null while they wait}.
   // People have random numbers of their own, which depend on the place, so they change nothing about the trips.
   _walk(w) {
+    if (w.kind) return w.kind === 'guard' ? this._guard(w) : this._zebra(w);
     const q = w.live; q.t += DT; if (q.phase !== 3) q.since += DT; if (q.pressed !== null) q.pressed += DT;
-    if ((q.due -= DT) <= 0) {
-      q.due = -Math.log(1 - q.draw()) * w.every; q.came++; q.folk.push({at: this.now, side: q.draw() < .5 ? 0 : 1, y: q.draw() * 2 - 1, go: null});
+    if ((q.due -= DT / this._every(w)) <= 0) {
+      q.due = -Math.log(1 - q.draw()); q.came++; q.folk.push({at: this.now, side: q.draw() < .5 ? 0 : 1, y: q.draw() * 2 - 1, go: null});
       if (q.phase !== 3 && q.pressed === null) q.pressed = 0;
     }
     const to = f => { q.phase = f; q.t = 0; };
@@ -1640,23 +1652,59 @@ class Sim {
     for (const f of q.folk) { if (f.go !== null) f.go += PACE * DT; else if (q.phase === 3) { f.go = 0; q.over++; q.waited += this.now - f.at; } }
     if (q.folk.length && q.folk[0].go > w.w + 1.6) q.folk.shift();
   }
+  // The same for a crossing without lights. People step off as soon as every vehicle that is near can still stop for them, and has to, see _shut.
+  _zebra(w) {
+    const q = w.live;
+    if ((q.due -= DT / this._every(w)) <= 0) { q.due = -Math.log(1 - q.draw()); q.came++; q.folk.push({at: this.now, side: q.draw() < .5 ? 0 : 1, y: q.draw() * 2 - 1, go: null}); }
+    const free = q.folk.some(f => f.go === null && this.now - f.at >= LOOK) && this._clear(w); if (free) q.blocked = false;
+    for (const f of q.folk) { if (f.go !== null) f.go += PACE * DT; else if (free && this.now - f.at >= LOOK) { f.go = 0; q.over++; q.waited += this.now - f.at; } }
+    if (q.folk.length && q.folk[0].go > w.w + 1.6) q.folk.shift();
+  }
+  // The same for a school guard. live.phase: 0 vehicles go, 1 the guard is about to step out, 3 children start to cross, 4 the last ones get across. since: seconds
+  // since the guard last stopped the traffic. Children come only while the guard is there, and the guard stays until they are across.
+  _guard(w) {
+    const q = w.live, to = f => { q.phase = f; q.t = 0; }; q.t += DT; q.since += DT;
+    if (this.demand.schoolTime && (q.due -= DT / this._every(w)) <= 0) { q.due = -Math.log(1 - q.draw()); q.came++; q.folk.push({at: this.now, side: q.draw() < .5 ? 0 : 1, y: q.draw() * 2 - 1, go: null}); }
+    if (q.phase !== 1) q.blocked = false;
+    if (q.phase === 0) { if (q.folk.length && q.since >= w.rest && q.t >= MIN_GO) { to(1); q.since = 0; } }
+    else if (q.phase === 1) { if (q.t >= LOOK && this._clear(w)) to(3); }
+    else if (q.phase === 3) { if (q.t >= w.green) to(4); }
+    else if (q.t >= w.clear) to(0);
+    for (const f of q.folk) { if (f.go !== null) f.go += PACE * DT; else if (q.phase === 3) { f.go = 0; q.over++; q.waited += this.now - f.at; } }
+    if (q.folk.length && q.folk[0].go > w.w + 1.6) q.folk.shift();
+  }
+  // Is nobody on the crossing, or too close to it to stop? live.blocked: a vehicle stands on it. People can't start then, so the other lanes don't wait for
+  // them. Otherwise that vehicle could be waiting for one that waits for the people.
+  _clear(w) {
+    let clear = true; w.live.blocked = false; const late = (c, d) => d < 0 || c.v * c.v / 8 > d;
+    for (const l of this.net.links) for (const o of l.walks || []) if (o.walk === w) {
+      for (let i = 0; i < l.n; i++) for (const c of l.lanes[i].cars) { const d = o.at[i] - WAIT_LINE - c.pos; if (c.pos - c.length < o.at[i] + HALF && late(c, d)) { clear = false; if (d < 0 && c.v < .5) w.live.blocked = true; } }
+      if (o === l.walks[0]) for (const b of l.into) for (const k of b.lanes) { const c = k.cars[0]; if (c && c.granted && c.next === l && late(c, k.len - c.pos + c.granted.length + o.at[c.nextLane] - WAIT_LINE)) clear = false; }      // about to come round the corner
+    }
+    return clear;
+  }
+  // Does lane j have to wait at a crossing of link.walks? At one without lights it waits for everybody who wants to cross or has not passed that lane yet.
+  _shut(o, j) {
+    const w = o.walk; if (w.kind === 'guard' && w.live.phase === 1) return !w.live.blocked; if (w.kind !== 'zebra') return this.net.walkLight(w) !== 2;
+    return w.live.folk.some(f => { if (f.go === null) return !w.live.blocked; const s = f.go - w.w / 2 - .8, y = f.side ? -o.y[j] : o.y[j]; return s < y + LANE / 2 + .3; });
+  }
   // How far c may still drive before it has to wait in front of a crossing. Infinity when nothing keeps it. ahead: the vehicle in front in the same lane, if
   // there is one. A vehicle that is too close to stop drives on, and nobody stops on the crossing itself when the traffic behind it stands.
   _held(c, l, ahead) {
     const near = d => d >= 0 && c.v * c.v / 8 <= d;
     for (const w of l.walks || []) {
       const at = w.at[c.lane], d = at - WAIT_LINE - c.pos; if (!near(d)) continue;
-      if (this.net.walkLight(w.walk) !== 2) return d;
+      if (this._shut(w, c.lane)) return d;
       const rear = ahead ? ahead.pos - ahead.length : 0; if (ahead && rear > at - WAIT_LINE && ahead.v < 2 && rear < at + HALF + c.length + GAP) return d;
     }
     if (!ahead && c.granted && c.next?.walks) {                  // the one just after the junction
-      const w = c.next.walks[0], d = l.lanes[c.lane].len - c.pos + c.granted.length + w.at[c.nextLane] - WAIT_LINE; if (near(d) && this.net.walkLight(w.walk) !== 2) return d;
+      const w = c.next.walks[0], d = l.lanes[c.lane].len - c.pos + c.granted.length + w.at[c.nextLane] - WAIT_LINE; if (near(d) && this._shut(w, c.nextLane)) return d;
     }
     return Infinity;
   }
-  // Is there room for c between the junction and a crossing behind it that is red? If not, it would wait on the junction.
+  // Is there room for c between the junction and a crossing behind it where vehicles have to wait? If not, it would wait on the junction.
   _roomBefore(to, j, c) {
-    const w = to.walks[0]; if (this.net.walkLight(w.walk) === 2) return true;
+    const w = to.walks[0]; if (!this._shut(w, j)) return true;
     const k = to.lanes[j], line = w.at[j] - WAIT_LINE; let used = k.used; for (const o of k.cars) if (o.pos > line) used -= o.length + GAP;
     return used + c.length <= line;
   }
@@ -1787,7 +1835,7 @@ class Sim {
     let w = list.findIndex(o => o.pos < at); if (w < 0) w = list.length;
     if (w > 0 && list[w - 1].pos - list[w - 1].length - GAP < at) return false;
     if (w < list.length && at - c.length - GAP - list[w].v * 2.5 < list[w].pos) return false;
-    const line = at > c.length || !l.walks ? null : l.walks[0].at[c.lane] - WAIT_LINE, shut = line !== null && this.net.walkLight(l.walks[0].walk) !== 2;      // a red crossing close to the edge of the map
+    const line = at > c.length || !l.walks ? null : l.walks[0].at[c.lane] - WAIT_LINE, shut = line !== null && this._shut(l.walks[0], c.lane);      // a red crossing close to the edge of the map
     if (shut && line < at) return false;
     c.pos = at; c.v = w < list.length || at > c.length ? 0 : this.net.limitAt(l, at) * .6;
     if (w > 0) c.v = Math.min(c.v, list[w - 1].v);
@@ -2018,7 +2066,7 @@ class Sim {
     for (const l of old.links) { const t = net.byKey.get(l.key); if (t && t.road.root === l.road.root) { t.travel = l.travel; t.loss = l.loss; t.flow = l.flow; t.sumLoss = l.sumLoss; t.sumRun = l.sumRun; } }
     for (const n of net.nodes) { const o = old.nodes[n.id]; if (o && spot(n, o) && !n.ringNode && o.phases.length === n.phases.length) { n.now = o.now; n.clock = o.clock; n.next = o.next; } }
     for (const b of net.buses) { const o = old.buses.find(o => o.index === b.index); if (o) b.due = o.due; }
-    for (const w of net.walks) { const o = old.walks.find(o => o.road.root === w.road.root && dist(o.p, w.p) < .5); if (o) w.live = o.live; }
+    for (const w of net.walks) { const o = old.walks.find(o => o.road.root === w.road.root && dist(o.p, w.p) < .5 && o.kind === w.kind); if (o) w.live = o.live; }
     this._read(net); this.count = 0;
     for (const c of cars) {
       const l = moved(c.link, Math.max(c.pos, 0)), p = c.prev && end(c.prev);
@@ -2101,5 +2149,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, lotsOn, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, lotsOn, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, GUARD, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);

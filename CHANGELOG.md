@@ -8,6 +8,9 @@ Finished changes that are not on the website yet.
 
 ### New
 
+- **Crossings without lights.** Press **Crossing** on the map, choose **Without lights** and click a street. Vehicles stop for everybody who wants to cross. You can switch any crossing between lights and no lights, and test which one works better. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
+- **School guards.** A person stops the traffic so that children can cross, from 8:00 to 9:00 and from 15:00 to 15:30 on days when the schools are open. You choose how often they stop it. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
+- **School crossings.** Mark any crossing as a school crossing, and more people come at school times, so vehicles have to stop more often. You choose how often somebody comes. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
 - **Large roundabouts, such as those over a motorway, now work as roundabouts.** Click one and choose **Open the roundabout** to keep each lane going in for certain exits, or to change the lanes on one part only. On a map that you have already, press **Update this map** first. Traffic on such maps moves differently than before, so test results there can change. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
 - **Up to four lanes inside a roundabout**, and sizes up to 100 m. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
 - **One more lane on only a part of a roundabout**, from one street to the next. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
