@@ -27,6 +27,7 @@ node tests/mini.js data/london.json
 node tests/extra.js data/london.json
 node tests/leaving.js data/london.json
 node tests/roundabouts.js - data/london.json 1.6
+node tests/roundabouts.js - data/paris.json 1.6
 node tests/large-roundabouts.js data/london.json
 node tests/enter.js data/london.json
 node tests/areas.js - data/paris.json

@@ -6,43 +6,45 @@ What changed in each version of City traffic lab, for the people who use it. The
 
 Finished changes that are not on the website yet.
 
-### New
-
-- **Take a junction away.** Choose **No junction** where streets only join side by side. Every lane then leads on, and nobody stops or gives way. It works only where no way through crosses another, and the page tells you when that is not so. ([#49](https://github.com/Vanord/traffic-simulator/pull/49))
-
-### Better
-
-- **A queue uses the empty space on a junction** when it is in nobody's way there. Before, it stopped at the line even where the other street has lanes of its own. Test results can differ a little from earlier ones. ([#49](https://github.com/Vanord/traffic-simulator/pull/49))
+## 1.4 (2 January 2027)
 
 ### New
 
-- **Crossings without lights.** Press **Crossing** on the map, choose **Without lights** and click a street. Vehicles stop for everybody who wants to cross. You can switch any crossing between lights and no lights, and test which one works better. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
-- **School guards.** A person stops the traffic so that children can cross, from 8:00 to 9:00 and from 15:00 to 15:30 on days when the schools are open. You choose how often they stop it. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
-- **School crossings.** Mark any crossing as a school crossing, and more people come at school times, so vehicles have to stop more often. You choose how often somebody comes. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
+- **Bend and move the streets of the map.** Click a street, press **Bend or move** and drag its dots. Drag an end to another street or junction to join it there. The street keeps its lanes, name, speed limit and signs, and **Old line** puts it back. ([#48](https://github.com/Vanord/traffic-simulator/pull/48))
+- **Every type of junction can have traffic lights.** Lights are no longer a type of their own. Choose crossroads, mini roundabout or roundabout, and switch **Lights** on or off with it. They stay when you choose another type, and you can still give a light to only some of the streets. Mini roundabouts can have lights for the first time. ([#45](https://github.com/Vanord/traffic-simulator/pull/45))
+- **Crossroads follow the law of the country.** Where streets of the same size meet without signs or lights, whoever comes from the right goes first, for example in France, Germany and Poland. In countries that drive on the left it is whoever comes from the left, as the Geneva Convention on Road Traffic says. The United Kingdom, Ireland, the United States, Canada, Australia, New Zealand, India, Singapore and Malta have rules of their own. The panel of a junction tells you which rule counts there. ([#45](https://github.com/Vanord/traffic-simulator/pull/45))
 - **Large roundabouts, such as those over a motorway, now work as roundabouts.** Click one and choose **Open the roundabout** to keep each lane going in for certain exits, or to change the lanes on one part only. On a map that you have already, press **Update this map** first. Traffic on such maps moves differently than before, so test results there can change. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
 - **Up to four lanes inside a roundabout**, and sizes up to 100 m. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
 - **One more lane on only a part of a roundabout**, from one street to the next. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
 - **A bypass to the first exit** with one button. Traffic that turns off there no longer enters the roundabout. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
-- **Save a whole city to one file.** **Save this city to a file**, in **My plan** and under **Share my city**, keeps the map with all its zones, its name, your changes and the traffic settings together. Open the file in another browser or in the desktop app, without the internet. On Windows a double-click on it opens the app. The files now end in `.trafficlab`. Files that you saved before still open, but version 1.3 and older can't open the new ones. ([#44](https://github.com/Vanord/traffic-simulator/pull/44))
-- **Every type of junction can have traffic lights.** Lights are no longer a type of their own. Choose crossroads, mini roundabout or roundabout, and switch **Lights** on or off with it. They stay when you choose another type, and you can still give a light to only some of the streets. Mini roundabouts can have lights for the first time. ([#45](https://github.com/Vanord/traffic-simulator/pull/45))
-- **Crossroads follow the law of the country.** Where streets of the same size meet without signs or lights, whoever comes from the right goes first, for example in France, Germany and Poland. In countries that drive on the left it is whoever comes from the left, as the Geneva Convention on Road Traffic says. The United Kingdom, Ireland, the United States, Canada, Australia, New Zealand, India, Singapore and Malta have rules of their own. The panel of a junction tells you which rule counts there. ([#45](https://github.com/Vanord/traffic-simulator/pull/45))
 - **Add a lane just after a junction or roundabout.** Every street now has one blue **+** for traffic coming in and one for traffic going out. Before, both were for traffic coming in and looked the same. To add a lane beside the middle of the street, use the buttons under **Approaches**. ([#47](https://github.com/Vanord/traffic-simulator/pull/47))
+- **Take a junction away.** Choose **No junction** where streets only join side by side. Every lane then leads on, and nobody stops or gives way. It works only where no way through crosses another, and the page tells you when that is not so. ([#49](https://github.com/Vanord/traffic-simulator/pull/49))
+- **Crossings without lights.** Press **Crossing** on the map, choose **Without lights** and click a street. Vehicles stop for everybody who wants to cross. You can switch any crossing between lights and no lights, and test which one works better. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
+- **School guards.** A person stops the traffic so that children can cross, from 8:00 to 9:00 and from 15:00 to 15:30 on days when the schools are open. You choose how often they stop it. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
+- **School crossings.** Mark any crossing as a school crossing, and more people come at school times, so vehicles have to stop more often. You choose how often somebody comes. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
+- **Save a whole city to one file.** **Save this city to a file**, in **My plan** and under **Share my city**, keeps the map with all its zones, its name, your changes and the traffic settings together. Open the file in another browser or in the desktop app, without the internet. On Windows a double-click on it opens the app. The files now end in `.trafficlab`. Files that you saved before still open, but version 1.3 and older can't open the new ones. ([#44](https://github.com/Vanord/traffic-simulator/pull/44))
 - **The Windows app also comes as a zip file** that you can use without installing anything. ([#43](https://github.com/Vanord/traffic-simulator/pull/43))
-- **Bend and move the streets of the map.** Click a street, press **Bend or move** and drag its dots. Drag an end to another street or junction to join it there. The street keeps its lanes, name, speed limit and signs, and **Old line** puts it back. ([#48](https://github.com/Vanord/traffic-simulator/pull/48))
 
 ### Better
 
+- **Vehicles enter a roundabout as soon as nobody is in their way.** Before, a single car on it could keep everybody else waiting until it had left. ([#46](https://github.com/Vanord/traffic-simulator/pull/46))
+- **No more needless stops at a give way.** Vehicles drive on when nobody can get in their way, for example when the other street only turns into a lane of its own. Before, they also waited for long vehicles in the lane beside them, and for a queue that they would not have blocked. ([#36](https://github.com/Vanord/traffic-simulator/pull/36))
+- **A queue uses the empty space on a junction** when it is in nobody's way there. Before, it stopped at the line even where the other street has lanes of its own. ([#49](https://github.com/Vanord/traffic-simulator/pull/49))
+- **Vehicles no longer block each other where a street gets more lanes**, for example just before a roundabout. Before, a vehicle on its way to a free lane could stop behind the end of a queue in the lane beside it, and everybody coming the other way waited for it. ([#42](https://github.com/Vanord/traffic-simulator/pull/42))
+- The give way line is now drawn only across the lanes that really have to give way. ([#36](https://github.com/Vanord/traffic-simulator/pull/36))
 - **The car parks of an imported map work straight away.** Cars park there as part of the usual traffic. Click a sign to see how full it is and to change its type and its places. There is no button to press first, and they don't count as areas. ([#40](https://github.com/Vanord/traffic-simulator/pull/40))
 - A map can have 100 areas of your own, up from 20. ([#40](https://github.com/Vanord/traffic-simulator/pull/40))
-- **No more needless stops at a give way.** Vehicles drive on when nobody can get in their way, for example when the other street only turns into a lane of its own. Before, they also waited for long vehicles in the lane beside them, and for a queue that they would not have blocked. ([#36](https://github.com/Vanord/traffic-simulator/pull/36))
-- **Vehicles no longer block each other where a street gets more lanes**, for example just before a roundabout. Before, a vehicle on its way to a free lane could stop behind the end of a queue in the lane beside it, and everybody coming the other way waited for it. ([#42](https://github.com/Vanord/traffic-simulator/pull/42))
-- **Vehicles enter a roundabout as soon as nobody is in their way.** Before, a single car on it could keep everybody else waiting until it had left. ([#46](https://github.com/Vanord/traffic-simulator/pull/46))
-- The give way line is now drawn only across the lanes that really have to give way. ([#36](https://github.com/Vanord/traffic-simulator/pull/36))
+
+### Fixed
+
+- In rare cases all traffic stopped moving when a driver at a full junction looked for another way. ([#50](https://github.com/Vanord/traffic-simulator/pull/50))
 
 ### Good to know
 
-- Traffic flows a little differently at junctions, so test results can differ slightly from earlier ones.
+- Your saved plans and the links that you shared keep working.
+- Traffic flows differently at junctions and roundabouts now, so test results can differ from earlier ones. Test a plan again before you compare it with an older result.
 - On imported maps that show car parks, some trips now end or start at a car park and no longer at the door. Test results can differ there too.
+- The translations of the new texts have not been checked by native speakers yet.
 
 ## 1.3 (2 January 2027)
 
