@@ -35,4 +35,4 @@ Below the numbers are the streets that got better and worse. On the map, blue st
 
 ## How far to trust it
 
-Streets, lights and bus lines come from OpenStreetMap. The amount of traffic, the light timings and some lane counts are estimates, and there are no pedestrians, cyclists or parked cars. Read the results as better or worse, not as a forecast.
+Streets, lights and bus lines come from OpenStreetMap. The amount of traffic, the light timings and some lane counts are estimates, and there are no cyclists or parked cars. Read the results as better or worse, not as a forecast.

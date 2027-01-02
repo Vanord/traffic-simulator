@@ -79,7 +79,7 @@ for s in drivable:
             sp = next((r["max_speed"] for r in s["speed_limits"] or [] if applies(r, mid) and r["max_speed"]), None)
             kmh = 32 if not sp else sp["value"] * (1.609 if sp["unit"] == "mph" else 1)
             name = next((r["value"] for r in (s["names"] or {}).get("rules") or [] if r["variant"] == "common" and not r["language"] and applies(r, mid)), None) or (s["names"] or {}).get("primary") or ""
-            add_edge(*ends, g, cls=s["class"], oneway=fwd != back, level=max(-1, min(1, level)), kmh=round(kmh), name=name)
+            add_edge(*ends, g, cls=s["class"], oneway=fwd != back, level=max(-5, min(5, level)), kmh=round(kmh), name=name)
 gate = lambda n: str(n).startswith("gate")
 
 def join(a, b, n):

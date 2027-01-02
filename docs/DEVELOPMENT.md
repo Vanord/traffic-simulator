@@ -9,7 +9,7 @@ A traffic simulator that runs in the browser.
 - Add a city: `tools/fetch_osm.py`, `tools/fetch_map.py`, `tools/build_level.py` (usage at the top of each), add `"flow"` (vehicles per hour at midday), then add it to `FILES` in `app.js` and to the city list in `index.html`.
 - Stress test: `node tests/stress.js data/london.json 2400` rebuilds every junction and checks that no vehicles overlap.
 - Lane test: `node tests/lanes.js data/london.json` draws random lane connections and checks that vehicles follow them.
-- Not modelled: pedestrians, cyclists, parked cars. Traffic volumes and light timings are estimates.
+- Not modelled: cyclists and parked cars. Pedestrians exist only at crossings with lights. Traffic volumes and light timings are estimates.
 
 ## Big maps (3 km and more)
 
@@ -72,6 +72,18 @@ A traffic simulator that runs in the browser.
 - Vehicles that enter and leave at the edge of the map have the reason `pass` (Passing through) and nothing else.
 - A drawn area can be marked with a `kind` (`KINDS` in `sim.js`). It then gets that kind's typical traffic, scaled by its size, on top of the normal traffic; places the map has inside it are ignored. `out` and `in` multiply the typical traffic. The typical numbers are estimates, change them in `KINDS`. Check: `node tests/kinds.js - data/paris.json`.
 
+## Car parks
+
+- A drawn area of the kind `parking` also has `use`, its type (`LOTS` in `sim.js`: general, hospital, shop, airport, rail), and `places`. The type decides what its trips are for and whose hours it follows (`like`). The traffic is `places` times `turn`, whatever the size of the outline. All these numbers are estimates.
+- `Sim.lots` counts the cars in each one. It starts as full as is typical for the time of day (`taken`). Nobody leaves an empty car park. Who finds it full drives on (`_park`) to the nearest one within 800 m (`WALK_ON`) of the same type or a general one that has a free place, or else leaves the map.
+- `Demand` draws the same trips for every plan, but a trip out of an empty car park is dropped, and that depends on how many cars got there. So two plans can differ by a few vehicles.
+- A car park is known by its outline (`lotKey`). It keeps its cars when the plan changes, unless its outline, type or number of places does.
+- The importer puts car parks in `level.parking`: `{use, places, guess, name, x, y, pts}`. `guess` marks a number worked out from the area and the levels. The type comes from the tags and the name, then from the grounds around it, then from the nearest station, airport, hospital or large shop. Places along a street are left out. Lanes inside a car park (`service=parking_aisle`) are not drawn as streets.
+- Car parks of the map only have a sign, and no traffic of their own, so the traffic of old maps stays as it is. "Use this car park" (`takeLot` in `app.js`) makes one an area. Maps wider than 12 km don't ask for car parks, and maps of 1.5 to 12 km only for those with an outline of more than 200 m.
+- The built-in cities have no `parking`. Older saved maps get it with "Import again".
+- A car park at the end of a drawn road (`park: true`) is something else: it has no type and no number of places.
+- Check: `node tests/parking.js data/london.json`.
+
 ## Traffic at the edge of the map
 
 - In a plan: `edges: [{at: [x, y], in, out}]`, where 1 is the usual amount. `at` is the place where a street leaves the map. Like areas, they are traffic and not a change of the streets: they reach the simulation through `settings.edges`, tests use them for today and for the plan, and they are not in the list of changes.
@@ -85,6 +97,23 @@ A traffic simulator that runs in the browser.
 
 - "Import again" fills in the place, size and name of a saved map, and the fresh map replaces it under the same key. `Traffic.carryPlan(old, fresh, plan)` moves the plan and areas over by position, because street numbers can change. Changes that no longer fit are left out.
 - Check: `node tests/carry.js some-imported-map.json`.
+
+## Updating a saved map
+
+- `level.reads` says what the importer could read when a map was made. `READS` in `import.js` is the number of today, and `NEWS` says what came with each number. `T.lacks(level)` gives the numbers that a map lacks. Maps without `reads` count as 1, or as 2 when they have car parks.
+- To make the importer read something more: raise `READS` and add a line to `NEWS`. The names there need translations.
+- The page then shows "This map can show more now" (`newsHtml`) and an Update button in the list of maps (`stale`). `freshen()` builds the map again from the map files that the browser keeps (`raw:…`), so nothing is downloaded. Maps without those files go through "Import again". Both move the plan over with `carryPlan`.
+- The amount of traffic is worked out again, because bumps and crossings take time.
+
+## What an import reads along a street
+
+- On a street of the map: `bumps: [metres]`, `walks: [metres]` (crossings with lights), `limits: {direction: [[metres, km/h]]}` and `noLorry`. They mean the same as in a plan. A crossing starts with the times in `WALK`, because OpenStreetMap doesn't say them.
+- Bumps come from `traffic_calming` (bump, hump, table, cushion and the like, not islands or chicanes). Crossings come from `crossing=traffic_signals`, but not near a junction with lights, because those belong to its lights. Lorry bans come from `hgv` and `goods` (no, destination, delivery, private).
+- While the importer joins and straightens streets, an edge has `pace`, the length and limit of its pieces in each direction, and `posts`, the places of bumps and crossings. `along` turns them into metres at the end. A piece shorter than 30 m (`SHORT`) gets no signs, and a piece without a limit on the map takes the one beside it.
+- `whole()` keeps the limits of the pieces that it joins as signs, so maps saved earlier get those too.
+- A plan adds its own things, and `roads[id].off = {bumps, walks, limits}` takes those of the map away, by metres. So plans and links from before still mean the same. `postsAlong` puts both together: something of the plan close to one of the map (`BESIDE`) stands in its place, and a limit for the whole street (`kmh`) replaces the signs of the map. `noLorry: false` opens a street to lorries.
+- Not read yet: lane arrows, bus lanes beside other lanes, turn bans, give way and stop signs. The built-in cities have none of this, because their data is made in another way.
+- Check: `node tests/reads.js`, or with an .osm file behind it.
 
 ## Links for turning round
 
@@ -114,6 +143,13 @@ A traffic simulator that runs in the browser.
 - `tools/pack_home.py <site folder> <output.html>` packs everything into one page that opens with a double-click.
 - "Save only <name>" writes one file with just the map or city that is open (`saveMaps(key)`). "Save all my maps and changes" writes `my-traffic-maps.json` with every own map, its zone files and its changes, and the changes on the built-in cities. Adding that file on the import page brings them in. A map that is already there is never overwritten.
 
+## The desktop app
+
+- `desktop/main.js` opens one Electron window and serves this folder's files under `app://lab/`. The page is the same as on the website and doesn't know that it runs in an app.
+- Saved maps and plans belong to the address `app://lab/`. A different address would lose them.
+- Links open in the person's own browser. A saved file goes through the system's own window for saving.
+- `.github/workflows/desktop.yml` builds and tests it on Windows and Linux. See `desktop/README.md`.
+
 ## Sharing a city
 
 - "Share my city" (`share()` in `app.js`) makes a link that ends in `#city=` and one long text. There is no storage: the text is JSON, packed with deflate and written in base64 with `-` and `_` (`T.toLink`, `T.fromLink`). What stands behind a `#` is never sent to the web host.
@@ -124,6 +160,12 @@ A traffic simulator that runs in the browser.
 - A link has about 500 characters for 12 changes and 1,400 for 45. Above 2,000 the page warns that some chat apps cut it off.
 - Links lead to the website the page is on. From the one-file copy or a local server they lead to `SITE`.
 - Check: `node tests/share.js data/london.json`. With a newer copy of an imported map as second argument it prints how many changes still fit.
+
+## Light and dark theme
+
+- The moon or sun in the header switches the theme. The choice is kept as `theme` in `ctl-options`: `light`, `dark`, or `auto`, which follows the device. Picking the theme that the device has anyway goes back to `auto`.
+- `data-theme` on `<html>` holds a choice that differs from the device. A small script in the head of `index.html` sets it before the page is drawn, and `theme()` in `app.js` afterwards.
+- Colours of the page are `light-dark()` variables at the top of `index.html`. Colours of the map are in `LOOK` in `view.js`, one set for each theme, and drawings read them from `view.tints`. Signs, plates and vehicles look the same in both.
 
 ## Languages
 
@@ -151,13 +193,36 @@ A traffic simulator that runs in the browser.
 
 ## Drawn roads
 
-- In a plan: `built: [{id, type, name, kmh, over, pts}]`. `type` is a key of `BUILD` in `sim.js`. A point is `[x, y]`, or `[x, y, 1]` when the bit that leads to it is a curve (`shape`). `over` puts the road on a bridge, so that it joins other streets only at its ends.
+- In a plan: `built: [{id, type, name, kmh, level, pts}]`. `type` is a key of `BUILD` in `sim.js`. A point is `[x, y]`, or `[x, y, 1]` when the bit that leads to it is a curve (`shape`). `level` is its level, see "Bridges and tunnels".
 - `extend(map, plan)` returns the map with these roads in it. Streets that they meet are cut in two. The numbers of the map's own junctions and streets stay the same and new ones come after them. `road.root` says which pieces are one street, `road.at` where a piece lies in it. `Network` calls `extend` itself, so it takes either map.
 - In `app.js`, `map` is the plain map and `level` is the one with the drawn roads. Numbers in `plan.nodes` and `plan.roads` count in `level`. Change `plan.built` only through `rebuilt()`, because `reseat()` then moves all other changes to the new numbers.
 - Trips never depend on drawn roads, or a test would compare different traffic. `Network.seat` decides where a trip really ends: on the right piece of a street that was cut, on a drawn road that is closer to the place, or in a car park.
+- A road that starts or ends on a roundabout has two points there: one just outside the circle and the middle of the roundabout, where the junction is. The bit between them makes the road an arm on that side. In the page only the first one is a dot to drag (`hubs`, `toHubs`); `asBuilt` adds the middle and `reshape` takes it off again. `ringSpot` in `sim.js` chooses the place: as close as possible to where the person pointed, clear of the other streets and on the side that the road comes from. Roads from older plans go to the middle only and still work. Check: `node tests/ring-roads.js data/london.json`.
 - A drawn road that ends loose is a dead end (`node.end`). With `park: true` it ends at a car park instead. Half of the cars for places within 150 m (`PARK`) use it. That share is an estimate.
 - Tests add up the time lost by `road.root`, so a street that was cut counts as one.
 - `node tests/built.js data/london.json` draws, bends and removes random roads under live traffic. `carry.js` checks that they survive a new import.
+
+## Bridges and tunnels
+
+- `road.level` goes from -5 to 5 (`LEVELS`): 0 is the ground, above it is a bridge, below it a tunnel. The importer takes it from `layer`, else from `bridge` (1) and `tunnel` (-1). On OpenStreetMap a layer only says what lies above what, so the height in metres is a rule of thumb. Maps from before this change only have -1, 0 and 1.
+- Streets on different levels cross without a junction. At its ends a street comes to the level of the junction there: the one that most of its streets have, else the one closest to the ground (`meetAt`).
+- A drawn road makes a junction with every street on its own `level` that it crosses. Its ends join a street on any level; where streets lie over each other, the one on its own level comes first, then the one closest to the ground. Drawn roads from older plans have no `level` but maybe `over: true`. They keep their old meaning: with `over` on level 1 and joining only at the ends, without it on the ground and joining only streets there.
+- Any other street gets an entry `{id, type: 'level', level, pts: [start, between, end], of}` in `plan.built`, which finds its stretch like a deleted street does. Its pieces have `road.lifted`. It is refused when the street would then run into another one on the same level. `setLevel` in `app.js` decides which of the two ways is used.
+- One level is 6 m (`LEVEL`): 5.3 m of free height under a new bridge (British standard CD 127) plus the deck. `slopeOf` works out how steep a street gets, also to clear the streets that it crosses. Above 8% (`STEEP`, the limit in CD 109) the page warns but does not refuse. Only streets that people drew or moved are checked, because the land itself is not flat. Slopes don't change how fast vehicles drive.
+- `view.js` draws level by level, writes the number on bridges and tunnels (`levelBadges`), and makes vehicles faint where they are under a bridge (`covers`).
+- Check: `node tests/levels.js data/london.json`.
+
+## Hills
+
+- `hills.js` loads the height of the ground from Terrain Tiles on AWS: free pictures in which the colour of each dot is a height. Only the page can read pictures, so `loadHills` needs a page. `makeHills` gets its tiles from a function and also runs in Node.
+- The heights are on a grid of at most about 200 by 200 points, 10 m apart or more. In some places the source includes roofs and bridges, so the middle value of 25 neighbours is taken and then smoothed twice. Short steep bits of a street can get lost that way.
+- A map and a plan hold no heights. `findHills` in `app.js` loads them when a map opens, and keeps them in IndexedDB as `hills:<map>`. It loads them again when the size of the map has changed. Without a connection, or where the page may not reach the server, everything else works and the panel says that the heights are missing.
+- The built-in cities don't say where they are, so `MIDDLE` in `hills.js` does. It was found by comparing their junctions with OpenStreetMap.
+- `groundAlong` measures a street: lowest and highest point, climb, and the steepest stretch of 50 m. On a bridge or in a tunnel it is the ground below or above, not the road.
+- `slopeOf(lv, i, ground)` counts the hill in the slope of a street. A bridge need not follow a valley down, and a tunnel need not follow a hill up. Only streets that people drew or moved get a warning, because real steep streets exist.
+- `setHills` in `view.js` draws the shading once, one dot for each point of the grid, and `ground()` stretches it over the map. `relief` in `LOOK` says how strong it is in each theme.
+- Hills don't change the traffic: `sim.js` and the tests in the page never see them.
+- Check: `node tests/hills.js`.
 
 ## Streets in one piece, and splits
 
@@ -187,8 +252,20 @@ A traffic simulator that runs in the browser.
 
 - In a plan: `roads[id].limits = {direction: [[metres, km/h]]}`, measured from the start of the street in that direction. A sign counts up to the next sign or junction. `roads[id].bumps = [metres]` goes along the points of the street, and a bump lies across all lanes.
 - `Network._signs` turns them into `link.zones` and `link.bumps`. Vehicles brake early and gently (`EASE`) in `Sim._move`. Everything that compares a speed with the limit has to use `limitAt(link, metres)`.
+- Imported maps have signs and bumps of their own, see "What an import reads along a street".
 - `reseat` and `carryPlan` keep both where they stand when streets are cut, renumbered or turned round.
 - On the page a sign or bump is a "post". `mark` is the chosen one, `haul` the one being dragged, and `ghostOf` says what the map shows before the click. Setting the limit of the whole street leaves its signs alone.
+
+## Crossings with lights
+
+- In a plan: `roads[id].walks = [{at, delay, rest, green, every}]`. `at` is in metres along the points of the street, the rest in seconds. `WALK` in `sim.js` has the values of a new one and says what each means, `WALK_MOST` the limits.
+- `Network._walks` turns them into `net.walks`, and into `link.walks` with the place along each lane. A crossing that a grown junction swallows stays in the plan but is left out.
+- `Sim._walk` runs the button: somebody comes, presses, and after `delay` vehicles get amber, if the last green for people ended long enough ago (`rest`). People get green `AMBER + ALL_STOP` seconds after the change begins. After that green, `walk.clear` lets the last ones get across. Nobody waiting means no red. Vehicles always get at least `MIN_GO` seconds.
+- `walk.live` holds the lights and the people. `Sim.adopt` keeps it for a crossing that stays in its place. People have random numbers of their own, drawn from the place and the seed, so the trips stay the same whatever the plan.
+- `Sim._held` is how far a vehicle may drive before it has to wait there, also for a crossing just after the next junction. Vehicles don't stop on the crossing when a queue stands behind it. While it is red, `_roomBefore` keeps vehicles from waiting on the junction in front of it, and `_revoke` takes back a turn that was granted already.
+- On the page a crossing is a post like a bump (`kind: 'walk'`), and `walkHtml` is its panel. At junctions, "Add a step for people on foot" adds an ordinary empty step, and `View.walkers` draws people there for show.
+- An import brings the crossings of the map, see "What an import reads along a street".
+- Check: `node tests/walks.js data/london.json`.
 
 ## Directions that only buses may use
 
@@ -215,5 +292,6 @@ A traffic simulator that runs in the browser.
 ## The menu on the map, and signs
 
 - `menu()` in `app.js` fills `#menu`, the round buttons at the bottom of the map, on every `render()`. It offers only what is possible with what is chosen now. The buttons use the same `data-do` actions as the panel (`press`), and `sub` is the part that is open.
+- `kindDots` in `menu()` lists what an area can be, in the colours of `WHY`. It shows before the first corner of a new area (`pen.kind` keeps the choice) and for a chosen area. While the corners are drawn it is hidden, to keep the map clear. `markArea` serves these dots and the list in the panel.
 - `View.posts` decides where signs stand: speed limits where they change, no entry, no lorries, give way and stop. `View.drawSigns` leaves out signs that would overlap. The pictures are in `SIGN` in `app.js`.
 - `brush` is the sign that the next click on a street puts up. Signs are ordinary changes to the plan (`kmh`, `noLorry`, `signs`).

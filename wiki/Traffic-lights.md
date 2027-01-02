@@ -22,7 +22,7 @@ The **Order** list has three ready-made ones:
 - Press a button in a step to switch that way to green or red. Every way has a button of its own, also where a street bends and two ways go to the same side.
 - Use **−** and **+** to change how many seconds the step lasts.
 - **Add a step** and **Remove step** change the list.
-- A step with no green at all stops everybody who has a light, as when people cross the street.
+- **Add a step for people on foot** adds a step in which every street with a light waits while people cross.
 
 A green that nobody is using ends early, and a step that nobody waits for is left out.
 
@@ -39,5 +39,22 @@ A turn with its own green works best with its own lane. If it shares one, a sing
 ## Lights on a roundabout
 
 Choose **Roundabout**, then **Lights on it**. While a street has green, the traffic going round waits in front of it.
+
+## Crossings for people on foot
+
+Press **Crossing with lights** on the map, then click the place on a street where people should cross. Vehicles stop only when somebody has pressed the button. Set the times in the panel:
+
+| Setting | What it does |
+| --- | --- |
+| Lights start to change after | The time between the button and amber for vehicles. People get green 4 seconds after that. |
+| Green for people | How long people may start to cross. Whoever is still on the street gets across before vehicles go again. |
+| Shortest time to the next green | How long after one green the next one can start. Who presses the button earlier waits. |
+| Somebody comes | How busy the crossing is, on average. This is a guess, so set it to what you know of the place. |
+
+Drag a crossing to move it, and click it to change its times or remove it. The panel also shows how long people wait on average.
+
+Maps don't bring crossings of their own, so add the ones that matter to you.
+
+## Where the times come from
 
 OpenStreetMap knows where lights stand, but not how long they stay green. All times you see at first are estimates.

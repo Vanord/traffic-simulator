@@ -4,7 +4,7 @@ No. The streets are real, but the amount of traffic, the light timings and some 
 
 ### What is not simulated?
 
-Pedestrians, cyclists and parked cars. Trams and trains are missing too.
+Cyclists and parked cars. People on foot appear only at [crossings with lights](Traffic-lights#crossings-for-people-on-foot). Trams and trains are missing too. [Hills](Streets-and-new-roads#hills) are shown, but they do not slow vehicles down.
 
 ### Which vehicles are there?
 
@@ -33,6 +33,10 @@ Maps are saved in one browser only. Look whether you are in another browser, in 
 ### Can I change the language?
 
 Yes, with the list at the top: English, German, French, Spanish, Portuguese, Italian or Polish. The page starts in the language of your browser.
+
+### Can I make the page dark?
+
+Yes, press the moon at the top. It turns into a sun, which makes the page light again. Until you press it, the page follows the setting of your device. Your choice is kept in this browser.
 
 ### Does it cost anything?
 
