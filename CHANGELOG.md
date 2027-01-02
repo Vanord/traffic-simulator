@@ -15,6 +15,7 @@ Finished changes that are not on the website yet.
 - **Up to four lanes inside a roundabout**, and sizes up to 100 m. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
 - **One more lane on only a part of a roundabout**, from one street to the next. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
 - **A bypass to the first exit** with one button. Traffic that turns off there no longer enters the roundabout. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
+- **Save a whole city to one file.** **Save this city to a file**, in **My plan** and under **Share my city**, keeps the map with all its zones, its name, your changes and the traffic settings together. Open the file in another browser or in the desktop app, without the internet. On Windows a double-click on it opens the app. The files now end in `.trafficlab`. Files that you saved before still open, but version 1.3 and older can't open the new ones. ([#44](https://github.com/Vanord/traffic-simulator/pull/44))
 - **The Windows app also comes as a zip file** that you can use without installing anything. ([#43](https://github.com/Vanord/traffic-simulator/pull/43))
 
 ### Better

@@ -2,10 +2,11 @@
 
 City traffic lab as an app for Windows and Linux. It is an [Electron](https://www.electronjs.org) window round the website's own files in the folder above, so there is only one simulator to change.
 
-- `main.js`: the window, the address `app://lab/` that serves the files, and what opens outside the app.
+- `main.js`: the window, the address `app://lab/` that serves the files, what opens outside the app, and opening a saved city (`.trafficlab`) with the app.
+- `fileAssociations` in `package.json`: tells Windows that `.trafficlab` files belong to the app. Only the installer does that.
 - `package.json`: the versions of the tools, and which files go into the app (`extraResources`).
 - `overrides` in `package.json`: newer versions of packages that electron-builder brings along, because the ones it asks for have known security holes. They only run while the app is built and are not in the app. electron-builder 27 asks for fixed versions itself, so remove the overrides when updating to it, and check with `npm audit`.
-- `test.js`: starts the built app and uses it: tries junction types, saves a file, restarts, opens links.
+- `test.js`: starts the built app and uses it: tries junction types, saves a file, restarts, opens that file, opens links.
 
 ## Try it
 

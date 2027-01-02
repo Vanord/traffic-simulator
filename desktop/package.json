@@ -45,6 +45,14 @@
       "pt-PT"
     ],
     "icon": "icon.png",
+    "fileAssociations": [
+      {
+        "ext": "trafficlab",
+        "name": "City traffic lab city",
+        "description": "City traffic lab city",
+        "mimeType": "application/x-trafficlab"
+      }
+    ],
     "win": {
       "target": [
         {
