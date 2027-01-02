@@ -3,7 +3,7 @@
 'use strict';
 // What a map knows depends on when it was imported. READS is the present number, and goes into level.reads. NEWS says for each number what came with it: raise
 // READS and add a line when the importer learns to read something more, and the page offers to update saved maps.
-const NEWS = {2: ['Car parks'], 3: ['Speed bumps', 'Crossings with lights for people on foot', 'Speed limits that change along a street', 'Streets where lorries may not go']}, READS = 3;
+const NEWS = {2: ['Car parks'], 3: ['Speed bumps', 'Crossings with lights for people on foot', 'Speed limits that change along a street', 'Streets where lorries may not go'], 4: ['Levels of bridges and tunnels']}, READS = 4;
 // The numbers that a saved map lacks. Maps from before this was counted don't say, but the ones with car parks are not older than those.
 const lacks = level => { const has = level.reads || (level.parking ? 2 : 1); return Object.keys(NEWS).map(Number).filter(n => n > has); };
 // Streets for cars, from big to small, and the usual speed (km/h) where the map gives none.
@@ -256,7 +256,7 @@ function importOsm(text, want = {}) {
       : f && b ? [Math.min(f, 5), Math.min(b, 5)] : all ? [clamp(Math.floor(all / 2), 1, 5), clamp(Math.floor(all / 2), 1, 5)] : big ? [2, 2] : [1, 1];
     const said = limitOf(t.maxspeed) || limitOf(t['maxspeed:type']) || limitOf(t['source:maxspeed']), usual = said || (miles ? Math.max(1, Math.round(SPEED[cls] / 1.609 / 5)) * 5 * 1.609 : SPEED[cls]), inRange = v => Math.round(clamp(v, 10, 120)), ways = [':forward', ':backward'].map(k => inRange(limitOf(t['maxspeed' + k]) || usual)), known = [':forward', ':backward'].map(k => !!(limitOf(t['maxspeed' + k]) || said)); if (turned || against) { ways.reverse(); known.reverse(); }
     const kmh = ways[0], noLorry = [t.hgv, t.goods].some(v => /^(no|destination|delivery|private)$/.test(v || '')) || undefined;
-    const level = clamp(Math.sign(parseInt(t.layer, 10) || (t.bridge && t.bridge !== 'no' ? 1 : t.tunnel && t.tunnel !== 'no' ? -1 : 0)), -1, 1);
+    const level = clamp(parseInt(t.layer, 10) || (t.bridge && t.bridge !== 'no' ? 1 : t.tunnel && !['no', 'building_passage'].includes(t.tunnel) ? -1 : 0), -T.LEVELS, T.LEVELS);      // a way through a building is on the ground
     const refs = w.refs.filter(r => raw.nodes.get(r)); if (turned || against) refs.reverse();
     for (let i = 0; i < refs.length - 1;) {
       let j = i + 1; while (j < refs.length - 1 && uses.get(refs[j]) < 2) j++;
@@ -732,7 +732,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   // A plan that takes streets away may have gaps that lock somebody out. It had them before, so they are no reason to leave something out.
   const gaps = (plan.built || []).some(b => b.type === 'gone'), fits = (l, p, base) => T.check(l, p, base, gaps);
   // Drawn roads move over first, because the numbers of everything else depend on them.
-  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!fits(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null)) && (q.type !== 'gone' || T.extend(fresh, {built: [...built, q]}).roads.some(r => r.gone === q.id))) built.push(q); }
+  const built = [], plain = fresh; for (const b of [...more, ...(plan.built || [])]) { const q = {...b, pts: b.pts.map(p => [...mv(p).map(v => Math.round(v * 10) / 10), ...p.slice(2)])}; if (!fits(fresh, {nodes: {}, roads: {}, built: [...built, q]}, new T.Network(fresh, null)) && (!['gone', 'level'].includes(q.type) || T.extend(fresh, {built: [...built, q]}).roads.some(r => r.gone === q.id || r.lifted === q.id))) built.push(q); }
   if (!old.marks) old = T.extend(old, plan); fresh = T.extend(fresh, {built});
   const N = new Map(), R = new Map();
   // Number of the same junction or street on the fresh map. Junctions may have moved 12 m. A street may also be drawn the other way round.

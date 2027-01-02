@@ -29,6 +29,7 @@ const SAID = [
   'Too many roads meet here for that size. Try a larger roundabout.', 'A lane into the roundabout leads to a lane inside it that does not reach its exit.',
   'Traffic on the roundabout would never get past one of the streets. Take its green away in at least one step.', 'Traffic on the roundabout would never get past {0}. Take its green away in at least one step.',
   'Traffic on one of these roads would have nowhere to go.', 'Some traffic would get in and never get out again.', 'Nobody could get from {0} to {1} any more.', 'One street would be cut off from the other streets.', '{0} would be cut off from the other streets.',
+  'On this level it would run into another street. Choose another one.', 'On this level it would run into {0}. Choose another one.',
   'A new road has to be at least 20 m long.', 'A new road can’t cross itself.', 'A new road has to join a street. Start or end it on one.', 'A one-way road has to join a street at both ends, or nobody could get in or out.',
   'A new road can’t come back to a junction it has already joined.', 'A roundabout needs at least three roads.', 'A mini roundabout needs at least three roads.',
   'The file is damaged: it stops half way.', 'This file holds no OpenStreetMap data.', 'This is not an OpenStreetMap file. It should end in .osm.', 'The file is damaged: it stops half way. Download it again.',

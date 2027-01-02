@@ -186,7 +186,7 @@ A traffic simulator that runs in the browser.
 
 ## Drawn roads
 
-- In a plan: `built: [{id, type, name, kmh, over, pts}]`. `type` is a key of `BUILD` in `sim.js`. A point is `[x, y]`, or `[x, y, 1]` when the bit that leads to it is a curve (`shape`). `over` puts the road on a bridge, so that it joins other streets only at its ends.
+- In a plan: `built: [{id, type, name, kmh, level, pts}]`. `type` is a key of `BUILD` in `sim.js`. A point is `[x, y]`, or `[x, y, 1]` when the bit that leads to it is a curve (`shape`). `level` is its level, see "Bridges and tunnels".
 - `extend(map, plan)` returns the map with these roads in it. Streets that they meet are cut in two. The numbers of the map's own junctions and streets stay the same and new ones come after them. `road.root` says which pieces are one street, `road.at` where a piece lies in it. `Network` calls `extend` itself, so it takes either map.
 - In `app.js`, `map` is the plain map and `level` is the one with the drawn roads. Numbers in `plan.nodes` and `plan.roads` count in `level`. Change `plan.built` only through `rebuilt()`, because `reseat()` then moves all other changes to the new numbers.
 - Trips never depend on drawn roads, or a test would compare different traffic. `Network.seat` decides where a trip really ends: on the right piece of a street that was cut, on a drawn road that is closer to the place, or in a car park.
@@ -194,6 +194,28 @@ A traffic simulator that runs in the browser.
 - A drawn road that ends loose is a dead end (`node.end`). With `park: true` it ends at a car park instead. Half of the cars for places within 150 m (`PARK`) use it. That share is an estimate.
 - Tests add up the time lost by `road.root`, so a street that was cut counts as one.
 - `node tests/built.js data/london.json` draws, bends and removes random roads under live traffic. `carry.js` checks that they survive a new import.
+
+## Bridges and tunnels
+
+- `road.level` goes from -5 to 5 (`LEVELS`): 0 is the ground, above it is a bridge, below it a tunnel. The importer takes it from `layer`, else from `bridge` (1) and `tunnel` (-1). On OpenStreetMap a layer only says what lies above what, so the height in metres is a rule of thumb. Maps from before this change only have -1, 0 and 1.
+- Streets on different levels cross without a junction. At its ends a street comes to the level of the junction there: the one that most of its streets have, else the one closest to the ground (`meetAt`).
+- A drawn road makes a junction with every street on its own `level` that it crosses. Its ends join a street on any level; where streets lie over each other, the one on its own level comes first, then the one closest to the ground. Drawn roads from older plans have no `level` but maybe `over: true`. They keep their old meaning: with `over` on level 1 and joining only at the ends, without it on the ground and joining only streets there.
+- Any other street gets an entry `{id, type: 'level', level, pts: [start, between, end], of}` in `plan.built`, which finds its stretch like a deleted street does. Its pieces have `road.lifted`. It is refused when the street would then run into another one on the same level. `setLevel` in `app.js` decides which of the two ways is used.
+- One level is 6 m (`LEVEL`): 5.3 m of free height under a new bridge (British standard CD 127) plus the deck. `slopeOf` works out how steep a street gets, also to clear the streets that it crosses. Above 8% (`STEEP`, the limit in CD 109) the page warns but does not refuse. Only streets that people drew or moved are checked, because the land itself is not flat. Slopes don't change how fast vehicles drive.
+- `view.js` draws level by level, writes the number on bridges and tunnels (`levelBadges`), and makes vehicles faint where they are under a bridge (`covers`).
+- Check: `node tests/levels.js data/london.json`.
+
+## Hills
+
+- `hills.js` loads the height of the ground from Terrain Tiles on AWS: free pictures in which the colour of each dot is a height. Only the page can read pictures, so `loadHills` needs a page. `makeHills` gets its tiles from a function and also runs in Node.
+- The heights are on a grid of at most about 200 by 200 points, 10 m apart or more. In some places the source includes roofs and bridges, so the middle value of 25 neighbours is taken and then smoothed twice. Short steep bits of a street can get lost that way.
+- A map and a plan hold no heights. `findHills` in `app.js` loads them when a map opens, and keeps them in IndexedDB as `hills:<map>`. It loads them again when the size of the map has changed. Without a connection, or where the page may not reach the server, everything else works and the panel says that the heights are missing.
+- The built-in cities don't say where they are, so `MIDDLE` in `hills.js` does. It was found by comparing their junctions with OpenStreetMap.
+- `groundAlong` measures a street: lowest and highest point, climb, and the steepest stretch of 50 m. On a bridge or in a tunnel it is the ground below or above, not the road.
+- `slopeOf(lv, i, ground)` counts the hill in the slope of a street. A bridge need not follow a valley down, and a tunnel need not follow a hill up. Only streets that people drew or moved get a warning, because real steep streets exist.
+- `setHills` in `view.js` draws the shading once, one dot for each point of the grid, and `ground()` stretches it over the map. `relief` in `LOOK` says how strong it is in each theme.
+- Hills don't change the traffic: `sim.js` and the tests in the page never see them.
+- Check: `node tests/hills.js`.
 
 ## Streets in one piece, and splits
 
