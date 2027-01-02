@@ -8,6 +8,14 @@ Finished changes that are not on the website yet.
 
 ### New
 
+- **Take a junction away.** Choose **No junction** where streets only join side by side. Every lane then leads on, and nobody stops or gives way. It works only where no way through crosses another, and the page tells you when that is not so. ([#NN](https://github.com/Vanord/traffic-simulator/pull/NN))
+
+### Better
+
+- **A queue uses the empty space on a junction** when it is in nobody's way there. Before, it stopped at the line even where the other street has lanes of its own. Test results can differ a little from earlier ones. ([#NN](https://github.com/Vanord/traffic-simulator/pull/NN))
+
+### New
+
 - **Crossings without lights.** Press **Crossing** on the map, choose **Without lights** and click a street. Vehicles stop for everybody who wants to cross. You can switch any crossing between lights and no lights, and test which one works better. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
 - **School guards.** A person stops the traffic so that children can cross, from 8:00 to 9:00 and from 15:00 to 15:30 on days when the schools are open. You choose how often they stop it. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))
 - **School crossings.** Mark any crossing as a school crossing, and more people come at school times, so vehicles have to stop more often. You choose how often somebody comes. ([#41](https://github.com/Vanord/traffic-simulator/pull/41))

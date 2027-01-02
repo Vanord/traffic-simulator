@@ -32,7 +32,7 @@ const SAID = [
   'This street leaves the map here, so this end has to stay.',
   'On this level it would run into another street. Choose another one.', 'On this level it would run into {0}. Choose another one.',
   'A road has to be at least 20 m long.', 'A road can’t cross itself.', 'A road has to join a street. Start or end it on one.', 'A one-way road has to join a street at both ends, or nobody could get in or out.',
-  'A road can’t come back to a junction it has already joined.', 'A roundabout needs at least three roads.', 'There is no room for that many lanes. Choose a larger roundabout.', 'A mini roundabout needs at least three roads.',
+  'A road can’t come back to a junction it has already joined.', 'A roundabout needs at least three roads.', 'There is no room for that many lanes. Choose a larger roundabout.', 'A mini roundabout needs at least three roads.', 'The ways through this junction cross each other, so it has to stay a junction.',
   'The file is damaged: it stops half way.', 'This file holds no OpenStreetMap data.', 'This is not an OpenStreetMap file. It should end in .osm.', 'The file is damaged: it stops half way. Download it again.',
   'There are no streets in this file.', 'That file is empty.', 'The map server was too busy and sent a file without all the streets.', 'That is not an OpenStreetMap file.',
   'That file stops half way, so the download was not finished.', 'That file has no streets in it.', 'This area is too small. Choose at least {0} m on each side.',

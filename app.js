@@ -73,7 +73,7 @@ const ringOf = (p, n) => p.nodes[n]?.ring || level.nodes[n].ring;
 const todayKind = n => level.nodes[n].ring ? 'ring' : level.nodes[n].mini ? 'mini' : n < map.nodes.length && base.nodes[n].phases.length ? 'lights' : 'priority';
 const kindOf = n => { const e = plan.nodes[n]; return e && e.control || (level.nodes[n].ring ? 'ring' : level.nodes[n].mini ? 'mini' : level.nodes[n].signal && base.nodes[n].phases.length ? 'lights' : 'priority'); };
 
-// The type of a junction without its lights: 'priority', 'mini' or 'ring'. Each of them can have lights. In a plan, lights on a plain junction
+// The type of a junction without its lights: 'priority', 'mini', 'ring' or 'free' (no junction). All but the last can have lights. In a plan, lights on a plain junction
 // are control: 'lights', and lights on a roundabout of either size are its steps (stages).
 const shapeOf = n => { const k = kindOf(n); return k === 'lights' ? 'priority' : k; }, hasLights = n => kindOf(n) === 'lights' || net.nodes[n].steps.length > 0;
 
@@ -162,6 +162,7 @@ const WHOFIRST = {right: later('Where streets of the same size meet, whoever com
 function control(p, n, kind, extra) { const e = node(p, n);
   if ((kind === 'ring') !== (kindOf(n) === 'ring')) { delete e.joins; for (const a of approaches(n)) for (const k of ['joins', 'first', 'exits']) if (p.roads[a.i]?.[k]) delete p.roads[a.i][k][a.dir]; }   // those lines lead nowhere now
   if (extra?.ring?.lanes === 1) delete e.joins;
+  if (kind === 'free') { delete e.joins; delete e.signs; for (const a of approaches(n)) for (const k of ['joins', 'arrows']) if (p.roads[a.i]?.[k]) delete p.roads[a.i][k][a.dir]; }      // every lane gets its way by itself, see openLanes in sim.js
   if (kind !== 'ring' || kindOf(n) !== 'ring') { delete e.greens; delete e.stages; }      // a roundabout of another size keeps its lights
   delete e.ring; delete e.split; e.control = kind; Object.assign(e, extra); if (kind === todayKind(n) && !Object.keys(extra || {}).length) delete e.control; }
 
@@ -228,7 +229,7 @@ function changes() {
     const n = +key, e = plan.nodes[n], to = atNode(n), today = todayKind(n);
     // Green times need control to be 'lights', also where lights are there today. Then the lights are no change of their own, and go with the last thing that needs them.
     const spare = p => { const q = node(p, n); if (q.control === today && !q.ring && !q.greens && !q.split && !q.stages) delete q.control; };
-    const type = {ring: () => e.ring.lanes > 2 ? tr('Roundabout, {0} m wide, {1} lanes', e.ring.r * 2, e.ring.lanes) : tr(e.ring.lanes > 1 ? later('Roundabout, {0} m wide, two lanes') : later('Roundabout, {0} m wide'), e.ring.r * 2), lights: () => tr('Traffic lights'), mini: () => tr('Mini roundabout'), priority: () => tr(today === 'lights' ? later('No lights') : later('Crossroads'))}[e.control];
+    const type = {ring: () => e.ring.lanes > 2 ? tr('Roundabout, {0} m wide, {1} lanes', e.ring.r * 2, e.ring.lanes) : tr(e.ring.lanes > 1 ? later('Roundabout, {0} m wide, two lanes') : later('Roundabout, {0} m wide'), e.ring.r * 2), lights: () => tr('Traffic lights'), mini: () => tr('Mini roundabout'), free: () => tr('No junction'), priority: () => tr(today === 'lights' ? later('No lights') : later('Crossroads'))}[e.control];
     if (type && (e.control !== today || e.ring || !e.split && !e.greens && !e.stages && !e.signs && !e.joins)) add(to, type(), p => { control(p, n, today); delete node(p, n).joins; });
     for (const i in e.ring?.more) add(to, tr('Extra lane on a part of the roundabout, after {0}', roadName(i)), p => { const q = node(p, n).ring; if (q?.more) delete q.more[i]; });
     if (e.split) add(to, tr('Lights for one approach at a time'), p => { const q = node(p, n); delete q.split; delete q.greens; spare(p); });
@@ -940,11 +941,12 @@ function nodeHtml(n) {
   const kind = kindOf(n), e = plan.nodes[n] || {}, A = approaches(n), N = net.nodes[n], P = (draft || {plan}).plan;
   const tag = i => `<span class="tag">${A.find(a => a.i === i)?.tag || '?'}</span>`;
   let h = `<button class="back" data-do="back">${tr('Back')}</button><h2>${esc(nodeName(n))}</h2><p class="soft" id="nodeNow"></p>
-  ${seg('kind', [['priority', tr('Crossroads')], ['mini', tr('Mini round­about'), A.length < 3], ['ring', tr('Round­about'), A.length < 3]], shapeOf(n), 'three')}${lightsSwitch(n, kind, A)}${big !== false && big !== undefined ? `<p class="soft" style="margin-top:12px">${tr('This junction is a part of a large roundabout.')}</p><button class="full" data-do="openround" data-v="${big}">${tr('Open the roundabout')}</button>` : ''}`;
+  ${seg('kind', [['priority', tr('Crossroads')], ['mini', tr('Mini round­about'), A.length < 3], ['ring', tr('Round­about'), A.length < 3], ['free', tr('No junction')]], shapeOf(n), 'four')}${kind === 'free' ? `<p class="soft" style="margin-top:12px">${tr('Every lane leads straight on, and nobody gives way or waits for space behind here. This works only where no way through crosses another. Turns that would cross are closed.')}</p>` : lightsSwitch(n, kind, A)}${big !== false && big !== undefined ? `<p class="soft" style="margin-top:12px">${tr('This junction is a part of a large roundabout.')}</p><button class="full" data-do="openround" data-v="${big}">${tr('Open the roundabout')}</button>` : ''}`;
   const wider = '<p>' + tr('To add a lane just before or just after the junction, drag a blue <b>+</b> away from it along the street. Every street has one + for traffic coming in and one for traffic going out. How far you drag sets the length. Hold <b>Ctrl</b> while you drag to take a lane away instead. Drag the handle into the junction to undo it.') + '</p>';
   if (kind === 'ring') h += `${ringOf(plan, n).lanes > 1 ? `<h3>${tr('Where each lane goes')}</h3><p>${tr('On the map, drag from a coloured dot to a white ring. Dots on the streets are for <b>entering</b>: choose the lane they lead into. Dots on the roundabout are for <b>leaving</b>: send that lane out, on round, or both. Drag the same line again to remove it.')}</p>
     ${draft ? `<p class="worse"><b>${tr('Not in use yet.')}</b> ${esc(draft.why)} ${tr('Draw another line to fix that.')}</p><p><button data-do="undraft">${tr('Drop these lines')}</button></p>` : ''}
     <p class="soft">${tr('Solid arrows are yours. Dashed arrows are lanes that still choose for themselves.')}</p>${P.nodes[n]?.joins || A.some(a => P.roads[a.i]?.joins?.[a.dir]) ? '<button class="full" data-do="autolanes">' + tr('Let all lanes choose again') + '</button>' : ''}` : '<p class="soft" style="margin-top:12px">' + tr('With two lanes inside, you can choose the lanes for entering and leaving.') + '</p>'}<h3>${tr('Lanes beside the junction')}</h3>${wider}`;
+  else if (kind === 'free') h += `<h3>${tr('Lanes beside the junction')}</h3>${wider}`;
   else h += `<h3>${tr('Where each lane goes')}</h3><p>${tr('On the map, drag from a coloured dot to a white ring to send that lane there. Drag the same line again to remove it.')}</p>${wider}
     ${draft ? `<p class="worse"><b>${tr('Not in use yet.')}</b> ${esc(draft.why)} ${tr('Draw another line to fix that.')}</p><p><button data-do="undraft">${tr('Drop these lines')}</button></p>` : ''}
     <p class="soft">${tr('Solid arrows are yours. Dashed arrows are lanes that still choose for themselves.')}</p>${A.some(a => P.roads[a.i]?.joins?.[a.dir]) ? '<button class="full" data-do="autolanes">' + tr('Let all lanes choose again') + '</button>' : ''}`;
@@ -968,11 +970,11 @@ function nodeHtml(n) {
     if (kind === 'priority' && a.link) h += `<div class="row"><label for="sign${a.i}">${tr('Sign')}</label>${pickOne('sign' + a.i, [['auto', tr('By size of street')], ['main', tr('Main road')], ['yield', tr('Give way')], ['stop', tr('Stop')]], e.signs?.[a.i] || 'auto', `data-sign="${a.i}"`)}</div>`;
     if (a.link) h += extraHtml(a.i, a.dir);
     if (net.along(a.i, 1 - a.dir).length) h += extraHtml(a.i, 1 - a.dir, true);
-    h += kind === 'ring' ? exitsHtml(a, A) : laneHtml(a);
+    h += kind === 'ring' ? exitsHtml(a, A) : kind === 'free' ? '' : laneHtml(a);
     if (kind === 'ring') h += `<label class="check"><input type="checkbox" data-more="${a.i}" ${ringOf(plan, n).more?.[a.i] ? 'checked' : ''}>${tr('One more lane on the roundabout from here to the next street')}</label>${bypassHtml(a)}`;
     h += '</div>';
   }
-  if (kind !== 'ring') h += '<p class="soft">' + tr('These buttons do the same for whole turns, as the driver sees them. Switch a turn off in every lane to ban it. They replace lines you drew on that street.') + '</p>';
+  if (kind !== 'ring' && kind !== 'free') h += '<p class="soft">' + tr('These buttons do the same for whole turns, as the driver sees them. Switch a turn off in every lane to ban it. They replace lines you drew on that street.') + '</p>';
   if (plan.nodes[n] || A.some(a => plan.roads[a.i]?.arrows?.[a.dir] || plan.roads[a.i]?.joins?.[a.dir] || plan.roads[a.i]?.extra?.[a.dir] || plan.roads[a.i]?.leave?.[1 - a.dir] || plan.roads[a.i]?.first?.[a.dir] || plan.roads[a.i]?.exits?.[a.dir])) h += `<button class="full" data-do="reset">${n < map.nodes.length ? tr('Back to today’s junction') : tr('Undo my changes to this junction')}</button>`;
   return h;
 }
@@ -1092,9 +1094,9 @@ async function tryAll(n) {
   const kind = kindOf(n), e = plan.nodes[n] || {}, rows = [{label: tr('As it is now'), now: true, plan}];
   // lights with a step for turns, where that makes a difference
   const q = clone(plan); delete q.nodes[n]; control(q, n, 'lights', {}); node(q, n).control = 'lights'; const Q = new T.Network(level, q), at = Q.nodes[n], own = Q.stepsFor(Q.usuallyLit(at), 'turns'), turnsToo = JSON.stringify(own) === JSON.stringify(at.steps) ? [] : [[tr('Lights, turns across traffic on their own'), 'lights', {stages: own}]];
-  const want = [[tr('Crossroads without lights'), 'priority', {}], [tr('Traffic lights'), 'lights', {}], [tr('Lights, one approach at a time'), 'lights', {split: true}], ...turnsToo, [tr('Mini roundabout'), 'mini', {}], [tr('Mini roundabout with lights'), 'mini', {}, true], ...SIZES.slice(0, 3).map(([r, l]) => [tr('Roundabout, {0} m', r * 2), 'ring', {ring: {r, lanes: 1}}]), [tr('Roundabout, 44 m, two lanes'), 'ring', {ring: {r: 22, lanes: 2}}], [tr('Roundabout, 44 m, two lanes, with lights'), 'ring', {ring: {r: 22, lanes: 2}}, true]];
+  const want = [[tr('Crossroads without lights'), 'priority', {}], [tr('No junction'), 'free', {}], [tr('Traffic lights'), 'lights', {}], [tr('Lights, one approach at a time'), 'lights', {split: true}], ...turnsToo, [tr('Mini roundabout'), 'mini', {}], [tr('Mini roundabout with lights'), 'mini', {}, true], ...SIZES.slice(0, 3).map(([r, l]) => [tr('Roundabout, {0} m', r * 2), 'ring', {ring: {r, lanes: 1}}]), [tr('Roundabout, 44 m, two lanes'), 'ring', {ring: {r: 22, lanes: 2}}], [tr('Roundabout, 44 m, two lanes, with lights'), 'ring', {ring: {r: 22, lanes: 2}}, true]];
   for (const [label, k, extra, lit] of want) {
-    if (k === kind && (k === 'priority' || k === 'lights' || hasLights(n) === !!lit) && (k === 'mini' || k === 'priority' && !e.signs || k === 'lights' && !e.greens && (e.stages ? JSON.stringify(e.stages) === JSON.stringify(extra.stages) : !extra.stages && !!e.split === !!extra.split) || k === 'ring' && ringOf(plan, n).r === extra.ring.r && ringOf(plan, n).lanes === extra.ring.lanes)) continue;
+    if (k === kind && (k === 'priority' || k === 'lights' || hasLights(n) === !!lit) && (k === 'mini' || k === 'free' || k === 'priority' && !e.signs || k === 'lights' && !e.greens && (e.stages ? JSON.stringify(e.stages) === JSON.stringify(extra.stages) : !extra.stages && !!e.split === !!extra.split) || k === 'ring' && ringOf(plan, n).r === extra.ring.r && ringOf(plan, n).lanes === extra.ring.lanes)) continue;
     const p = clone(plan); delete p.nodes[n]; if (lit) retype(p, n, k, extra, {how: 'pairs'}); else control(p, n, k, extra); tidy(p);
     if (!check(level, p, base)) rows.push({label, plan: p});
   }
@@ -1129,7 +1131,7 @@ const press = ev => {                             // also used by the menu on th
     test, stop: () => busy.stop(), try: () => tryAll(n),
     usetry: () => { const keep = tried, r = tried.rows[v]; undo.push(plan); redo = []; use(r.plan); keep.rows.forEach(x => { x.now = x === r; }); const at = r.lost; keep.rows.forEach(x => { x.d = x.lost / at - 1; x.sure = Math.abs(x.d) > .05; }); tried = null; render(); toast(tr('{0} is now in your plan.', r.label)); },
     kind: () => {
-      if (v === shapeOf(n)) return; const lit = lightsNow(n);      // the lights stay when the type changes
+      if (v === shapeOf(n)) return; const lit = v === 'free' ? null : lightsNow(n);      // the lights stay when the type changes
       if (v !== 'ring' || level.nodes[n].ring) return edit(p => retype(p, n, v, {}, lit));
       for (const r of [16, 12, 22, 30]) { const go = p => retype(p, n, 'ring', {ring: {r, lanes: 1}}, lit), p = clone(plan); go(p); if (!check(level, p, base) || r === 30) return edit(go); }
     },
@@ -1237,7 +1239,7 @@ function cleanPlan(p, map = theMap()) {         // text from outside: keep only 
   const level = T.extend(map, o);                // the numbers below count in the map with the drawn roads
   for (const n in p.nodes || {}) if (level.nodes[n] && !level.nodes[n].gate) {
     const e = p.nodes[n], q = o.nodes[+n] = {};
-    if (['ring', 'mini', 'lights', 'priority'].includes(e.control)) q.control = e.control;
+    if (['ring', 'mini', 'lights', 'priority', 'free'].includes(e.control)) q.control = e.control;
     if (q.control === 'ring') { q.ring = {r: num(e.ring?.r, 12, 50), lanes: num(e.ring?.lanes, 1, 4)}; const M = Object.entries(e.ring?.more || {}).filter(([a, v]) => level.roads[a] && +v > 0).map(([a]) => [+a, 1]); if (M.length) q.ring.more = Object.fromEntries(M); }
     if (e.joins && typeof e.joins === 'object') { q.joins = {}; for (const a in e.joins) if (level.roads[a]) { q.joins[+a] = {}; for (let l = 0; l < 5; l++) if (Array.isArray(e.joins[a]?.[l])) q.joins[+a][l] = e.joins[a][l].filter(okRef).slice(0, 20); } }
     if (Array.isArray(e.stages)) q.stages = e.stages.slice(0, 8).map(s => Object.fromEntries(Object.entries(s && typeof s === 'object' ? s : {}).filter(([r, m]) => level.roads[r] && (Array.isArray(m) || m >= 1 && m <= 7)).map(([r, m]) => [+r, Array.isArray(m) ? [...new Set(m.filter(b => Number.isInteger(b) && level.roads[b]))].slice(0, 12) : Math.round(m)])));
@@ -1569,7 +1571,7 @@ function putSign(x, y) {
   if (k === 'kmh') { const like = w => Math.abs(shown(w) - shown(v)) < 1; if (!e.kmh && like(r.kmh) && !r.limits) return toast(tr('{0} has that limit already.', roadName(i))); return edit(p => { if (e.kmh && like(e.kmh)) delete road(p, i).kmh; else road(p, i).kmh = like(r.kmh) ? r.kmh : v; }); }
   if (k === 'lorry') return edit(p => { road(p, i).noLorry = !noLorry(i); });
   const w = view.world(x, y), ends = [r.a, r.b].map((n, j) => ({n, dir: j ? 0 : 1, d: T.dist(w, [level.nodes[n].x, level.nodes[n].y])})).filter(q => !level.nodes[q.n].gate && roadsAt(q.n).length > 2).sort((a, b) => a.d - b.d), q = ends[0];
-  if (!q) return toast(tr('This street has no junction for that sign.')); if (kindOf(q.n) !== 'priority') return toast(tr('That junction has lights or a roundabout, so this sign would change nothing there.'));
+  if (!q) return toast(tr('This street has no junction for that sign.')); if (kindOf(q.n) === 'free') return toast(tr('There is no junction any more, so this sign would change nothing there.')); if (kindOf(q.n) !== 'priority') return toast(tr('That junction has lights or a roundabout, so this sign would change nothing there.'));
   if (!net.along(i, q.dir).length) return toast(tr('No traffic comes to that junction from this street.'));
   edit(p => { const s = node(p, q.n); s.signs = {...s.signs}; if (s.signs[i] === k) delete s.signs[i]; else s.signs[i] = k; });
 }
@@ -1664,7 +1666,7 @@ const brushHtml = () => brush.k === 'walk' ? '<h2>' + tr('Add a crossing') + '</
 const ICON = {
   edge: 'M12 3v18M22 8H4M8 4L4 8l4 4M2 16h18M16 12l4 4-4 4',
   hills: 'M2 19l6-10 4 6 3-5 7 9zM17 5h.1', road: 'M7 21L10 3M17 21L14 3M12 5v2M12 11v2M12 17v2', area: 'M5 8l8-4 7 7-5 9-9-3z', sign: 'M12 14v8M12 2a6 6 0 100 12 6 6 0 000-12zM9 8h6', eye: 'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z', done: 'M6 6l12 12M18 6L6 18', check: 'M5 13l5 5L20 7',
-  priority: 'M9 3v6H3M15 3v6h6M3 15h6v6M21 15h-6v6', zebra: 'M4 5v14M9.3 5v14M14.6 5v14M20 5v14', guard: 'M8 5a2 2 0 100 4 2 2 0 000-4zM4 21v-7a4 4 0 018 0v7M17 4a3 3 0 100 6 3 3 0 000-6zM17 10v11M12 14h5', lights: 'M8 2h8v20H8zM12 6v.1M12 12v.1M12 18v.1', mini: 'M12 10a2 2 0 100 4 2 2 0 000-4zM5 9a8 8 0 0113-2M19 15a8 8 0 01-13 2', ring: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 9a3 3 0 100 6 3 3 0 000-6z', reset: 'M5 5v5h5M5 10a8 8 0 112 8', straight: 'M5 19L19 5', curve: 'M4 19C4 9 11 5 20 5',
+  free: 'M5 21V3M12 21V3M19 21c0-8-3-9-3-18', priority: 'M9 3v6H3M15 3v6h6M3 15h6v6M21 15h-6v6', zebra: 'M4 5v14M9.3 5v14M14.6 5v14M20 5v14', guard: 'M8 5a2 2 0 100 4 2 2 0 000-4zM4 21v-7a4 4 0 018 0v7M17 4a3 3 0 100 6 3 3 0 000-6zM17 10v11M12 14h5', lights: 'M8 2h8v20H8zM12 6v.1M12 12v.1M12 18v.1', mini: 'M12 10a2 2 0 100 4 2 2 0 000-4zM5 9a8 8 0 0113-2M19 15a8 8 0 01-13 2', ring: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 9a3 3 0 100 6 3 3 0 000-6z', reset: 'M5 5v5h5M5 10a8 8 0 112 8', straight: 'M5 19L19 5', curve: 'M4 19C4 9 11 5 20 5',
   park: 'M8 21V4h5a4.5 4.5 0 010 9H8', bridge: 'M2 9h20M5 9v9M19 9v9M5 16c2-5 12-5 14 0', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', bends: 'M4 19l6-11 5 6 5-9M4 19h.1M10 8h.1M15 14h.1M20 5h.1', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', lanes: 'M5 3v18M19 3v18M12 4v3M12 10v4M12 17v3', both: 'M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4', arrow: 'M12 21V4M6 10l6-6 6 6', closed: 'M12 3a9 9 0 100 18 9 9 0 000-18zM6 6l12 12', flip: 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4', back: 'M15 5l-7 7 7 7',
   split: 'M8 3v18M16 3v18M3 12h4M17 12h4M10 12h4', joined: 'M8 3v18M16 3v18M12 20V6M9.5 8.5L12 6l2.5 2.5', one: 'M12 21V4M6 10l6-6 6 6', two: 'M8 20V5M5 8l3-3 3 3M16 4v15M13 16l3 3 3-3', dual1: 'M8 20V5M5 8l3-3 3 3M16 20V5M13 8l3-3 3 3', dual2: 'M12 3v18M5 20V5M8 20V5M16 4v15M19 4v15', highway: 'M3 21L8 3M21 21L16 3M11 21V3M13 21V3'};
 // Pictures for what a drawn area can be. asis: no kind, own: a kind the person made.
@@ -1701,8 +1703,8 @@ function menu() {
   else if (sel?.car) { title = tr(T.TYPES[sel.car.type].name); L = [dot('back', 'done', tr('Done'))]; }
   else if (sel?.node !== undefined) {
     const n = sel.node, few = roadsAt(n).length < 3, now = shapeOf(n); title = nodeName(n);
-    L = [['priority', tr('Crossroads')], ['mini', tr('Mini round­about'), few], ['ring', tr('Round­about'), few]].map(([k, l, off]) => dot('kind', k, l, {v: k, on: now === k, off}));
-    L.push(dot('lights', 'lights', tr('Lights'), {on: hasLights(n)}));      // goes with each of the types
+    L = [['priority', tr('Crossroads')], ['mini', tr('Mini round­about'), few], ['ring', tr('Round­about'), few], ['free', tr('No junction')]].map(([k, l, off]) => dot('kind', k, l, {v: k, on: now === k, off}));
+    if (now !== 'free') L.push(dot('lights', 'lights', tr('Lights'), {on: hasLights(n)}));      // goes with each of the types
     if (plan.nodes[n]) L.push(dot('reset', 'reset', n < map.nodes.length ? tr('As today') : tr('As drawn'))); L.push(dot('back', 'done', tr('Done')));
   } else if (sel?.road !== undefined) {
     const i = sel.road, r = level.roads[i], e = plan.roads[i] || {}, W = e.lanes || r.lanes, edge = level.nodes[r.a].gate || level.nodes[r.b].gate, p = r.pts, turn = d => { const a = d ? p.at(-1) : p[0], b = d ? p[0] : p.at(-1); return Math.atan2(b[0] - a[0], a[1] - b[1]) * 180 / Math.PI; }; title = roadName(i);
@@ -1765,7 +1767,7 @@ function lay() {                                // the dots and lines at the cho
         pads.push({i: a.i, dir, side, out, has, lo, hi, d, w: (at.road.lanes[0] + at.road.lanes[1]) / 2, half: (at.n - at.road.lanes[1 - dir]) / 2, p: [p[0] - d[1] * aside, p[1] + d[0] * aside]});
       }
     }
-    if (ring && !N.rings[n]) continue;
+    if (ring && !N.rings[n] || kindOf(n) === 'free') continue;
     if (l) l.lanes.forEach((k, i) => from.push({l, i, enters: ring, goes: goesOf(l, i), p: T.sample(k.pts, k.cum, k.len - 1.6), color: DYES[from.length % DYES.length], fixed: !!l.fixed[i]}));
     if (b) b.lanes.forEach((k, j) => to.push({b, j, p: T.sample(k.pts, k.cum, 1.6)}));
   }
