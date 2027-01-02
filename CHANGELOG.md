@@ -8,11 +8,11 @@ Finished changes that are not on the website yet.
 
 ### New
 
-- **Take a junction away.** Choose **No junction** where streets only join side by side. Every lane then leads on, and nobody stops or gives way. It works only where no way through crosses another, and the page tells you when that is not so. ([#NN](https://github.com/Vanord/traffic-simulator/pull/NN))
+- **Take a junction away.** Choose **No junction** where streets only join side by side. Every lane then leads on, and nobody stops or gives way. It works only where no way through crosses another, and the page tells you when that is not so. ([#49](https://github.com/Vanord/traffic-simulator/pull/49))
 
 ### Better
 
-- **A queue uses the empty space on a junction** when it is in nobody's way there. Before, it stopped at the line even where the other street has lanes of its own. Test results can differ a little from earlier ones. ([#NN](https://github.com/Vanord/traffic-simulator/pull/NN))
+- **A queue uses the empty space on a junction** when it is in nobody's way there. Before, it stopped at the line even where the other street has lanes of its own. Test results can differ a little from earlier ones. ([#49](https://github.com/Vanord/traffic-simulator/pull/49))
 
 ### New
 
