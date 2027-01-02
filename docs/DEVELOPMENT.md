@@ -41,6 +41,9 @@ A traffic simulator that runs in the browser.
 ## Roundabouts
 
 - Vehicles on a roundabout never stop to let others in, close up behind each other, and enter only when the street they leave by has room for them (`Sim._wayOut`).
+- The stretches between two streets are often shorter than two cars. So a driver who enters doesn't wait for a whole free place there, but follows whoever drives on (`Sim._follows`). Only behind a standing vehicle does it need its full length. An exit shorter than 16 m takes two more vehicles than fit, while nobody stands in it.
+- A roundabout takes no more vehicles when 70 % of its circle is full. Each vehicle counts once there, although one that drives on has a place on two stretches.
+- `node tests/enter.js data/london.json` measures how long drivers wait while nobody is in their way. A few seconds are left, mostly for exits shorter than the vehicle itself.
 - Lane choices on the roundabout itself are in `nodes[id].joins = {arm: {lane: [refs]}}`. The entries use `roads[id].joins`, as at crossroads.
 - `nodes[id].ring = {r, lanes, more}`: the radius (up to 50 m), one to four lanes, and `more: {road: 1}` for one more lane on the outside of the stretch behind that street. With more than two lanes the island needs a radius of at least 6 m, or `check` refuses the plan.
 - The stretches of such a roundabout are roads that the network makes, with a negative `id`. A large roundabout (below) consists of ordinary streets with an `id` of 0 or more. Both have `road.ring`, so test `road.id < 0` where only the made ones are meant.

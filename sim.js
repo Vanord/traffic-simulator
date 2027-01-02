@@ -1978,11 +1978,14 @@ class Sim {
     const open = net.nodes[l.to].widen;                          // only the number of lanes changes here
     const free = open || net.lonely(t);                          // a queue may stand across the junction
     const round = l.road.ring !== undefined && to.road.ring !== undefined && !(l.road.id >= 0 && l.phase >= 0);   // going on round: close up behind the next vehicle, never wait for a whole free stretch
-    if (!free && !round && !this._room(to, c.nextLane, c)) return;
+    const enters = to.road.ring !== undefined && l.road.ring === undefined;
+    if (!free && !round && !(enters ? this._follows(to, c.nextLane, c) : this._room(to, c.nextLane, c))) return;
     if (!free && to.walks && !this._roomBefore(to, c.nextLane, c)) return;
     if (!free && !round) { const b = this._tail(c, t, -d); if (b && b.v < .5) return; }      // whoever went first stands in the way: wait at the line, not in the middle of the junction
-    if (to.road.ring !== undefined && l.road.ring === undefined) {   // keep a roundabout from filling up and locking
-      let used = 0, len = 0; for (const o of net.rings[to.road.ring].links) for (const k of o.lanes) { used += k.used; len += k.len; }
+    if (enters) {                                                // keep a roundabout from filling up and locking
+      // Count every vehicle once: whoever drives on to the next stretch has a place kept there and is still on this one. Small ones have a good part of their length on the junctions.
+      const ring = net.rings[to.road.ring]; let used = 0, len = ring.loop ? 0 : Math.PI * 2 * ring.r * Math.min(...ring.links.map(o => o.n));
+      for (const o of ring.links) for (const k of o.lanes) { used += k.used; if (ring.loop) len += k.len; for (const v of k.cars) if (v.granted && v.next.road.ring !== undefined) used -= v.length + GAP; }
       if (used + c.length + GAP > len * .7 && used > 0) return;
       if (!this._wayOut(c, to)) return;
     }
@@ -1995,6 +1998,9 @@ class Sim {
     if (!open && this._mustYield(c, l, t, long, c.wait < (net.nodes[l.to].dome ? 5 : PATIENCE) && !last)) return;
     c.granted = t; to.lanes[c.nextLane].used += c.length + GAP; res.push(c);
   }
+  // May c come onto stretch l of a roundabout? The stretches are short, often shorter than two cars, so a whole free place is too much to ask:
+  // behind somebody who drives on there is room soon. Only behind somebody who stands does c need its full length.
+  _follows(l, i, c) { const k = l.lanes[i].cars, o = k[k.length - 1]; return !o || o.v > 2 || o.pos - o.length >= c.length + GAP; }
   // Where a vehicle on a roundabout, or about to enter it, is going to leave it.
   _exit(c, l, past) {                                            // past: only the first street after a roundabout counts
     if (c.line) { let i = c.line.links.indexOf(l, c.leg); if (past) while (i >= 0 && i < c.line.links.length && c.line.links[i].road.ring === undefined) i++; for (; i >= 0 && i < c.line.links.length; i++) if (c.line.links[i].road.ring === undefined) return c.line.links[i]; return null; }
@@ -2010,6 +2016,8 @@ class Sim {
     for (const o of this.net.rings[first.road.ring].links) for (const k of o.lanes) for (const v of k.cars)
       if (!(v.granted && v.next === out) && this._exit(v, o) === out) { need += v.length + GAP; others++; }
     let free = 0; for (const k of out.lanes) free += Math.max(0, k.len - k.used);
+    // a street too short for two cars is soon empty again while nobody stands in it, so two more may be on their way to it
+    if (out.length < 16 && out.lanes.every(k => k.cars.every(v => v.v > 1))) free += 14;
     // round a large one a queue may stand on the stretches before the exit without locking anything
     if (this.net.rings[first.road.ring].loop) { let o = this.net.nodes[out.from].in.find(l => l.road.ring !== undefined), room = 0; for (let k = 0; o && k < 3 && room < 80; k++) { room += o.length; o = this.net.nodes[o.from].in.find(l => l.road.ring !== undefined); } free += room; }
     return need <= free || !others && out.lanes.some(k => k.used <= .01);     // a very short street takes one at a time
@@ -2036,7 +2044,8 @@ class Sim {
           const go = law === undefined ? u.rank < t.rank || u.rank === t.rank && o.wait <= c.wait : net.first === 'first' && o.wait !== c.wait ? o.wait < c.wait : !law || o.wait > KNOT && turn;
           if (!stuck && (!polite || go)) continue;
         }
-        if (net.clearAfter(t, long, u, o.length > 6) >= 0 && this._room(o.next, o.nextLane, o)) return true;
+        // somebody who goes on round comes past even without a whole free place ahead, see round in _ask
+        if (net.clearAfter(t, long, u, o.length > 6) >= 0 && (f.road.ring !== undefined && o.next.road.ring !== undefined || this._room(o.next, o.nextLane, o))) return true;
       }
     }
     return false;

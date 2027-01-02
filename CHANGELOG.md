@@ -27,6 +27,7 @@ Finished changes that are not on the website yet.
 - A map can have 100 areas of your own, up from 20. ([#40](https://github.com/Vanord/traffic-simulator/pull/40))
 - **No more needless stops at a give way.** Vehicles drive on when nobody can get in their way, for example when the other street only turns into a lane of its own. Before, they also waited for long vehicles in the lane beside them, and for a queue that they would not have blocked. ([#36](https://github.com/Vanord/traffic-simulator/pull/36))
 - **Vehicles no longer block each other where a street gets more lanes**, for example just before a roundabout. Before, a vehicle on its way to a free lane could stop behind the end of a queue in the lane beside it, and everybody coming the other way waited for it. ([#42](https://github.com/Vanord/traffic-simulator/pull/42))
+- **Vehicles enter a roundabout as soon as nobody is in their way.** Before, a single car on it could keep everybody else waiting until it had left. ([#46](https://github.com/Vanord/traffic-simulator/pull/46))
 - The give way line is now drawn only across the lanes that really have to give way. ([#36](https://github.com/Vanord/traffic-simulator/pull/36))
 
 ### Good to know
