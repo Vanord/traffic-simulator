@@ -1,0 +1,21 @@
+name: Idea
+description: Something the simulator should be able to do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The traffic problem or the task you have, for example a real junction you want to try out.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: Leave this empty if you have no idea yet.
+  - type: textarea
+    id: example
+    attributes:
+      label: An example
+      description: A place on OpenStreetMap, a picture, or a "Share my city" link. Everybody can read it here.

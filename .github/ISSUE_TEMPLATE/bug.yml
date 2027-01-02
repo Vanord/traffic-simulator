@@ -1,0 +1,43 @@
+name: Something is wrong
+description: The page, the traffic or a map does something it should not.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: Say also what you expected. You can drop a picture in here.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: The steps, one by one.
+      placeholder: |
+        1. Open London
+        2. Click a junction
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: link
+    attributes:
+      label: Link to your city
+      description: Press "Share my city" and paste the link. It holds the place and all your changes, and everybody can read it here. Leave this empty if you would rather not show it.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where do you use it?
+      options:
+        - Website
+        - Desktop app on Windows
+        - Desktop app on Linux or Steam Deck
+        - My own copy of the code
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Browser, or version of the app
+      placeholder: Firefox on Windows 11
