@@ -792,7 +792,7 @@ class Network {
       length: lengths(mid).pop(), bus: r.bus[d] && n > 1, only: r.only[d], noLorry: r.noLorry, phase: -1, post: null, turnLights: false, loss: 0, flow: 1, count: 0, sumLoss: 0, sumRun: 0};
     for (let i = 0; i < n; i++) {                                // lane 0 is next to the kerb
       const off = (n + other - 1) / 2 - i, p = offsetLine(mid, off * LANE * this.side), c = lengths(p);
-      l.lanes.push({pts: p, cum: c, len: c[c.length - 1], cars: [], used: 0, last: null});
+      l.lanes.push({pts: p, cum: c, len: c[c.length - 1], cars: [], used: 0});
     }
     const p = l.lanes[0].pts, c = l.lanes[0].cum, L = l.lanes[0].len;
     l.end = unit(sample(p, c, L - Math.min(6, L)), p[p.length - 1]); l.start = unit(p[0], sample(p, c, Math.min(6, L)));
@@ -1092,7 +1092,7 @@ class Network {
     const p1 = [p0[0] + a.end[0] * h, p0[1] + a.end[1] * h], p2 = [p3[0] - b.start[0] * h, p3[1] - b.start[1] * h], pts = [];
     for (let k = 0; k <= 10; k++) { const t = k / 10, u = 1 - t; pts.push([0, 1].map(x => u * u * u * p0[x] + 3 * u * u * t * p1[x] + 3 * u * t * t * p2[x] + t * t * t * p3[x])); }
     const ang = this.turnAngle(a, b), dome = this.nodes[a.to].dome && this._round(a, i, b, p0, p3), line = dome ? dome.pts : pts, cum = lengths(line);
-    t = {id: this.turns.size, a, i, b, j, pts: line, cum, length: Math.max(cum[cum.length - 1], .5), bent: Math.abs(ang) > .6 || !!dome, swing: Math.abs(ang) > .6, sweep: dome ? dome.sweep : 0, clear: new Map(),
+    t = {id: this.turns.size, a, i, b, j, pts: line, cum, length: Math.max(cum[cum.length - 1], .5), bent: Math.abs(ang) > .6 || !!dome, swing: Math.abs(ang) > .6, sweep: dome ? dome.sweep : 0, clear: new Map(), parts: new Map(),
       rank: (a.phase >= 0 ? 0 : a.prio * 2) + (ang > .6 ? 0 : a.phase >= 0 && ang < -.6 ? .5 : 1)};
     this.turns.set(key, t);
     return t;
@@ -1120,7 +1120,8 @@ class Network {
     let v = s.clear.get(key);
     if (v !== undefined) return v;
     // slim: closer than this and they touch. wide: the distance drivers keep from a path that does touch theirs.
-    const beside = s.a === t.a, slim = beside ? 1.2 : 2.2 + (sLong ? .25 : 0) + (tLong ? .25 : 0), wide = beside ? 1.2 : 2.7;
+    // Two streams that only pass each other on the same street may come closer: where the number of lanes changes, both shift sideways together.
+    const beside = s.a === t.a, pass = !s.swing && !t.swing && s.a.road === t.b.road && s.b.road === t.a.road, slim = beside || pass ? 1.2 : 2.2 + (sLong ? .25 : 0) + (tLong ? .25 : 0), wide = beside ? 1.2 : 2.7;
     const inner = (u, k, q) => { const a = u.pts[k], b = u.pts[k + 1]; return ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) * this.screenAngle(u.a, u.b) > 0; };
     let touch = false; v = -1;
     for (let i = t.pts.length - 2; i >= 0 && !(touch && v >= 0); i--) for (let j = 0; j < s.pts.length - 1; j++) {
@@ -1132,6 +1133,15 @@ class Network {
     if (!touch) v = -1;
     s.clear.set(key, v);
     return v;
+  }
+  // Two paths t and u out of the same lane: how many metres along u a vehicle's rear must be, so that somebody on t can pass it. Infinity when both lead to
+  // the same lane.
+  partsAt(t, tLong, u, uLong) {
+    if (t === u || t.b === u.b && t.j === u.j) return Infinity;
+    const key = u.id * 4 + (tLong ? 2 : 0) + (uLong ? 1 : 0); let v = t.parts.get(key); if (v !== undefined) return v;
+    const need = 2.2 + (tLong ? .25 : 0) + (uLong ? .25 : 0) + (tLong && t.swing || uLong && u.swing ? 1.5 : 0);      // a long vehicle cuts the corner
+    v = 0; for (let k = u.pts.length - 2; k >= 0 && !v; k--) for (let j = 0; j < t.pts.length - 1; j++) if (segSeg(u.pts[k], u.pts[k + 1], t.pts[j], t.pts[j + 1]) < need) { v = u.cum[k + 1]; break; }
+    t.parts.set(key, v); return v;
   }
   // All paths across the junction at the end of link l, from lane i or from every lane.
   paths(l, i) {
@@ -1584,13 +1594,13 @@ function findTargets(level, streets) {
 // ---- vehicles on the move ----
 // A vehicle c: link, lane and pos (metres along the lane, of its front) say where it is. pos is negative while it is still on the turn that
 // leads into its lane. next, nextLane: where it goes after this link. granted: the turn it may make. turn: the turn it is still on.
-// behind: the vehicle it followed into the junction. door: where on its last street it stops. quit: the exit it has to take,
+// crossed: a number that grows with every vehicle that drives into a junction, so the lower one went first. door: where on its last street it stops. quit: the exit it has to take,
 // when it came onto the roundabout in a lane that is only for some exits.
 // lane.used is the length taken by vehicles in a lane, including those that were granted a turn into it.
 class Sim {
   constructor(net, demand) {
     this.demand = demand; this.now = 0; this.waiting = []; this.arrived = []; this.done = 0; this.made = 0; this.count = 0; this.lost = 0; this.driven = 0; this.time = 0;
-    this.vsec = 0; this.stuck = 0; this.crashes = []; this.crashDue = 1; this.nextId = 1; this.rescued = 0;
+    this.vsec = 0; this.stuck = 0; this.crashes = []; this.crashDue = 1; this.nextId = 1; this.crossings = 0; this.rescued = 0;
     this.lots = new Map(); this.lot(''); this._read(net);
   }
   // The car park with this key: {a: its area, places, taken: how many are, full: how many vehicles found it full}. Areas can change at any time, so the list
@@ -1701,7 +1711,7 @@ class Sim {
   _car(t, more) {
     const k = TYPES[t.type], luck = t.eager * 1e4 % 1, to = t.dest ? this.net.seat(t.dest, t.to, t.type < 3, luck, isBus(t.type)) : {dest: undefined, spot: null};
     return {goal: t.dest, luck, spot: to.spot || null, id: this.nextId++, type: t.type, length: k.length, width: k.width, accel: k.accel, bend: k.bend, eager: t.eager, color: t.color, dest: to.dest, why: t.why, from: t.from || null, to: t.to || null, door: 0,
-      link: null, lane: 0, pos: 0, v: 0, next: undefined, nextLane: 0, turn: null, granted: null, behind: null, prev: null, prevLane: 0,
+      link: null, lane: 0, pos: 0, v: 0, next: undefined, nextLane: 0, turn: null, granted: null, crossed: 0, prev: null, prevLane: 0,
       line: null, leg: 0, stop: 0, dwell: 0, wait: 0, entered: this.now, halted: false, frozen: 0, born: this.now, ...more};
   }
   // Puts a trip in the queue to enter the map. It is dropped when no way leads to its destination.
@@ -1798,6 +1808,17 @@ class Sim {
     return true;
   }
   _plan(c) { if (c.next) c.nextLane = this._best(c, c.next, c.link, c.lane); }
+  // The nearest vehicle that came out of the same lane as c and still has its rear on the junction, where c can't pass it. t: c's path, at: how many metres
+  // along it c is. Who goes to another lane is out of the way once the two paths are far enough apart, even if it stands there.
+  _tail(c, t, at) {
+    let best = null;
+    for (const o of this.reserved[t.a.to]) {
+      const u = o.turn; if (!u || o === c || u.a !== t.a || u.i !== t.i || c.turn === t && o.crossed > c.crossed) continue;
+      const rear = u.length + o.pos - o.length; if (rear >= this.net.partsAt(t, c.length > 6, u, o.length > 6)) continue;
+      if (!best || rear - at < best.gap) best = {gap: rear - at, v: o.v};
+    }
+    return best;
+  }
   // Moves all vehicles of a lane, front to back. Speed follows the Intelligent Driver Model: accelerate towards limit, but keep the
   // distance want to whatever is ahead (gap metres away, moving at lead). Ahead can be the next vehicle, one on the turn, a stop or the stop line.
   _move(l, i) {
@@ -1813,18 +1834,12 @@ class Sim {
         if (c.granted) {
           const ahead = c.next.lanes[c.nextLane].cars;
           if (ahead.length) { const a = ahead[ahead.length - 1]; gap = d + c.granted.length + a.pos - a.length; lead = a.v; }
-          let b = lane.last;
-          for (let k = 0; b && b.turn && b.prev === l && b.pos - b.length < 0 && k < 9; k++, b = b.behind) {
-            const g = d + b.turn.length + b.pos - b.length; if (g < gap) { gap = g; lead = b.v; }
-          }
+          const b = this._tail(c, c.granted, -d); if (b && b.gap < gap) { gap = b.gap; lead = b.v; }
         } else gap = d + GAP - .5;
       }
       if (halt >= 0 && halt + GAP - .5 < gap) { gap = halt + GAP - .5; lead = 0; }
       if (held + GAP - .5 < gap) { gap = held + GAP - .5; lead = 0; }
-      if (c.pos >= 0) c.behind = null;
-      for (let b = c.behind, k = 0; b && b.turn && c.turn && b.turn.a === c.turn.a && b.turn.i === c.turn.i && k < 9; b = b.behind, k++) {
-        const g = b.turn.length + b.pos - b.length - c.turn.length - c.pos; if (g < gap) { gap = g; lead = b.v; }
-      }
+      if (c.turn) { const b = this._tail(c, c.turn, c.turn.length + c.pos); if (b && b.gap < gap) { gap = b.gap; lead = b.v; } }
       let limit = l.speed * c.eager;
       // slow down gently, so that the new speed is reached at the sign or the bump
       if (l.zones) {
@@ -1864,9 +1879,7 @@ class Sim {
   _cross(c, l, lane, i) {
     this._release(c);
     lane.cars.shift(); lane.used -= c.length + GAP;
-    c.behind = lane.last !== c ? lane.last : null;
-    for (let b = c.behind, k = 0; b && k < 20; b = b.behind, k++) if (b.behind === c) b.behind = null;
-    lane.last = c;
+    c.crossed = ++this.crossings;
     l.travel += (Math.max(this.now - c.entered, l.free) - l.travel) * .15;
     c.prev = l; c.prevLane = i; c.turn = c.granted; c.granted = null;
     c.pos -= lane.len + c.turn.length;
@@ -1899,6 +1912,7 @@ class Sim {
     const round = l.road.ring !== undefined && to.road.ring !== undefined && !(l.road.id >= 0 && l.phase >= 0);   // going on round: close up behind the next vehicle, never wait for a whole free stretch
     if (!free && !round && !this._room(to, c.nextLane, c)) return;
     if (!free && to.walks && !this._roomBefore(to, c.nextLane, c)) return;
+    if (!free && !round) { const b = this._tail(c, t, -d); if (b && b.v < .5) return; }      // whoever went first stands in the way: wait at the line, not in the middle of the junction
     if (to.road.ring !== undefined && l.road.ring === undefined) {   // keep a roundabout from filling up and locking
       let used = 0, len = 0; for (const o of net.rings[to.road.ring].links) for (const k of o.lanes) { used += k.used; len += k.len; }
       if (used + c.length + GAP > len * .7 && used > 0) return;
@@ -2045,8 +2059,6 @@ class Sim {
       k.cars.push(c); k.used += c.length + GAP; kept.add(c); this.count++;
       if (c.line) { c.stop = 0; this._skipStops(c); }
     }
-    for (const c of kept) if (!kept.has(c.behind)) c.behind = null;
-    for (const l of old.links) { const t = end(l); if (t) l.lanes.forEach((k, i) => { const j = slide(i, l, t); if (j < t.n && kept.has(k.last)) t.lanes[j].last = k.last; }); }
     for (const c of kept) {
       this._chooseNext(c);
       if (c.next === undefined) { const k = c.link.lanes[c.lane]; this._release(c); k.cars.splice(k.cars.indexOf(c), 1); k.used -= c.length + GAP; this.count--; }

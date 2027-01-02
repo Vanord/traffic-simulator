@@ -47,6 +47,7 @@ node tests/lights.js data/london.json
 node tests/twins.js data/london.json
 node tests/edges.js data/london.json
 node tests/give-way.js data/london.json
+node tests/widening.js
 node tests/bus-only.js data/london.json
 node tests/detail.js
 node tests/parking.js data/london.json
