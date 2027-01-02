@@ -38,7 +38,19 @@ A traffic simulator that runs in the browser.
 
 - Vehicles on a roundabout never stop to let others in, close up behind each other, and enter only when the street they leave by has room for them (`Sim._wayOut`).
 - Lane choices on the roundabout itself are in `nodes[id].joins = {arm: {lane: [refs]}}`. The entries use `roads[id].joins`, as at crossroads.
+- `nodes[id].ring = {r, lanes, more}`: the radius (up to 50 m), one to four lanes, and `more: {road: 1}` for one more lane on the outside of the stretch behind that street. With more than two lanes the island needs a radius of at least 6 m, or `check` refuses the plan.
+- The stretches of such a roundabout are roads that the network makes, with a negative `id`. A large roundabout (below) consists of ordinary streets with an `id` of 0 or more. Both have `road.ring`, so test `road.id < 0` where only the made ones are meant.
 - `node tests/roundabouts.js - data/london.json 1.6` builds roundabouts under heavy traffic and looks for lock-ups.
+
+## Large roundabouts, and lanes on a part
+
+- A roundabout with a radius over 34 m, such as one over a motorway, stays what it is on the map: a circle of one-way streets. Each stretch keeps its own lanes, limit, level and lights. The importer marks them with `round: true` on the road, and `plan.roads[id].round` turns that on or off.
+- `Network._loops` looks for marked streets that form a closed circle in the right direction, and makes `rings['c' + lowest road number]` with `loop: true`. Its junctions have `onLoop`. Without a closed circle the mark does nothing. `circleOf(i)` finds the circle through a street, for the button "Make this circle a roundabout".
+- Entries give way to the traffic going round, and everything in "Exits for each lane into a roundabout" works there too. Trips that would end on the circle end on the nearest street beside it.
+- Lanes follow an order (`_orderly`) on large roundabouts, and on made ones with three or more lanes or an extra lane on a part. Exits take lanes from the kerb, as many as they have. A lane ends at an exit when the next stretch has fewer. Made roundabouts with one or two lanes work as before.
+- A bypass to the first exit is an ordinary one-way road in `plan.built`, with the name "Bypass". The button (`bypass` in `app.js`) only draws it. It cuts two streets, so `reseat` follows the pieces to keep the exits of the lanes (`far`).
+- Not read from the map yet: which lane leads to which exit (`turn:lanes`, `destination:lanes`), and an extra lane on the last metres before the circle.
+- Check: `node tests/large-roundabouts.js data/london.json`, or with an .osm file behind it.
 
 ## Lights
 

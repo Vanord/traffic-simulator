@@ -111,7 +111,7 @@ class View {
   // The number of the level on every bridge and tunnel, such as +1 or −2.
   levelBadges(g) {
     const z = this.cam.z, put = []; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${11 / z}px Overpass, Arial`;
-    for (const {r} of this.roads) if (r.level && r.ring === undefined && this.sees(r.box)) {
+    for (const {r} of this.roads) if (r.level && r.id >= 0 && this.sees(r.box)) {
       const c = T.lengths(r.mid), L = c[c.length - 1]; if (L * z < 40) continue;
       const p = T.sample(r.mid, c, L * (L * z < 150 ? .5 : .2)), w = 22 / z, h = 15 / z; if (put.some(q => T.dist(q, p) < w * 1.1)) continue; put.push(p); g.fillStyle = r.level > 0 ? '#00539f' : '#4b3a78'; g.beginPath(); g.roundRect(p[0] - w / 2, p[1] - h / 2, w, h, 4 / z); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1 / z; g.stroke();
       g.fillStyle = '#fff'; g.fillText(T.signed(r.level), p[0], p[1] + .5 / z);
@@ -121,7 +121,7 @@ class View {
   posts(net) {
     const out = [], on = (a, b) => b.name === a.name && b.name && a.root !== undefined;
     for (const l of net.links) {
-      const r = l.road; if (r.ring !== undefined || r.level < 0) continue;
+      const r = l.road; if (r.id < 0 || r.level < 0) continue;
       const k = l.lanes[0], n = net.nodes[l.to], from = net.nodes[l.from], beside = (s, d) => { const q = T.sample(k.pts, k.cum, s), e = T.unit(q, T.sample(k.pts, k.cum, s + 1)), o = (W / 2 + d) * net.side; return [q[0] - e[1] * o, q[1] + e[0] * o]; };
       const before = l.into.filter(o => on(o.road, r)), one = !r.lanes[1 - l.dir];
       if ((!from.widen || from.pass) && !before.some(o => net.lastKmh(o) === r.kmh) && !(l.zones?.[0].pos < 12)) out.push({kind: 'kmh', v: r.kmh, p: beside(Math.min(6, k.len / 3), 2), road: r.id, rank: before.length ? 0 : 2});
@@ -254,7 +254,7 @@ class View {
     if (z > .9) for (const b of this.bumps) if (b.level >= 0) this.bump(g, b, '#2b2f38', '#f2b705');
     if (z > .9) for (const q of this.walks) if (q.level >= 0) this.walk(g, q, '#f4f4f0', K.road);
     if (!this.city) for (const {n} of this.areas) if (n.dome && this.sees(n.box)) this.dome(g, n, K);
-    if (!this.city) for (const id in net.rings) {
+    if (!this.city) for (const id in net.rings) if (!net.rings[id].loop) {
       const r = net.rings[id], q = r.r - r.half;
       g.beginPath(); g.arc(r.x, r.y, q - .4, 0, 7); g.fillStyle = K.park; g.fill(); g.lineWidth = .8; g.strokeStyle = K.mark; g.stroke();
       g.beginPath(); g.arc(r.x, r.y, q * .4, 0, 7); g.fillStyle = K.island; g.fill();
@@ -341,7 +341,7 @@ class View {
         add(i === l.n - 1 ? solid : dash, T.offsetLine(k.pts, -net.side * W / 2));
       });
       if (l.only) for (const k of l.lanes) add(bus, k.pts); else if (l.bus) add(bus, l.lanes[0].pts);
-      if (!n.gate && r.ring === undefined) {
+      if (!n.gate && r.id >= 0) {
         const a = l.lanes[0], b = l.lanes[l.n - 1], e = l.end, h = W / 2 - .2, s = net.side;
         const p = a.pts[a.pts.length - 1], q = b.pts[b.pts.length - 1];
         const across = (p, q) => [[p[0] - e[1] * h * s, p[1] + e[0] * h * s], [q[0] + e[1] * h * s, q[1] - e[0] * h * s]];
@@ -349,7 +349,7 @@ class View {
         else l.lanes.forEach((k, i) => { if (net.givesWay(l, i)) { const u = k.pts[k.pts.length - 1]; add(give, across(u, u)); } });      // only the lanes that meet somebody
         if ((l.goes || (l.n > 1 || l.masks) && !n.ringNode) && l.length > 18 && this.cam.z > 1.6 && !n.widen) l.lanes.forEach((k, i) => this.arrow(arrows, T.sample(k.pts, k.cum, k.len - 5), l.end, l.shown[i]));
       }
-      if (one && r.ring === undefined && l.length > 30) l.lanes.forEach(k => { const p = T.sample(k.pts, k.cum, k.len / 2), q = T.sample(k.pts, k.cum, k.len / 2 + 1); this.arrow(arrows, p, T.unit(p, q), 2); });
+      if (one && r.id >= 0 && l.length > 30) l.lanes.forEach(k => { const p = T.sample(k.pts, k.cum, k.len / 2), q = T.sample(k.pts, k.cum, k.len / 2 + 1); this.arrow(arrows, p, T.unit(p, q), 2); });
     }
     g.strokeStyle = K.pavement; g.lineWidth = .9; for (const x of this.roads) if (x.r.split && x.r.level === lv && x.r.lanes[0] && x.r.lanes[1] && this.sees(x.r.box)) g.stroke(line(T.offsetLine(x.r.mid, (x.r.lanes[1] - x.r.lanes[0]) * W / 2 * -net.side)));
     g.strokeStyle = '#d0142e66'; g.lineWidth = W - .5; g.stroke(bus);
@@ -438,7 +438,7 @@ class View {
     if (z > .7) for (const l of net.links) if (l.phase >= 0 && this.sees(l.road.box)) {
       const w = Math.max(.9, 3 / z), dye = ['#ff3b30', '#ffb300', '#35d45c']; g.lineWidth = w;
       if (l.turnLights && z > 2) { this.turnLights(g, l, w, dye); continue; }
-      const s = net.light(l, l.road.ring !== undefined ? l.out.find(b => b.road.ring !== undefined) : undefined); g.strokeStyle = dye[s];
+      const s = net.light(l, l.road.ring !== undefined && l.road.id < 0 ? l.out.find(b => b.road.ring !== undefined) : undefined); g.strokeStyle = dye[s];
       const p = l.lanes[0].pts, q = l.lanes[l.n - 1].pts, A = p[p.length - 1], B = q[q.length - 1], e = l.end, h = 1.3 * net.side;
       g.beginPath(); g.moveTo(A[0] - e[1] * h, A[1] + e[0] * h); g.lineTo(B[0] + e[1] * h, B[1] - e[0] * h); g.stroke();
     }
