@@ -559,7 +559,7 @@ class View {
       else { const h = T.dist(p0, J.at) * .4; g.strokeStyle = '#fff'; g.lineWidth = w; g.beginPath(); g.moveTo(...p0); g.quadraticCurveTo(p0[0] + e[0] * h, p0[1] + e[1] * h, J.at[0], J.at[1]); g.stroke(); }
     }
   }
-  // The dots and rings to drag between, and the + and - handles that add or remove a lane before the junction.
+  // The dots and rings to drag between, and the + and - handles that add or remove a lane before or after the junction.
   dots(g, J) {
     const pull = J.pull;
     if (pull && pull.ghost) {                                    // the lane as it would be when you let go

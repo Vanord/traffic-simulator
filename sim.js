@@ -527,6 +527,9 @@ function reseat(old, fresh, plan) {
     const end = +d ? 'a' : 'b', j = touch(+i, old.roads[i][end], end), v = plan.roads[i][f][d]; if (j === undefined) continue;
     entry(j)[f] = {...entry(j)[f], [d]: f === 'joins' ? refs(v) : f === 'exits' ? outs(v, old.roads[i][end]) : v};
   }
+  for (const i in plan.roads) if (old.roads[i]) for (const d in plan.roads[i].leave || {}) {      // these belong to the junction where the direction starts
+    const end = +d ? 'b' : 'a', j = touch(+i, old.roads[i][end], end); if (j !== undefined) entry(j).leave = {...entry(j).leave, [d]: plan.roads[i].leave[d]};
+  }
   return out;
 }
 
@@ -549,6 +552,7 @@ function reseat(old, fresh, plan) {
 //                      limits: {dir: [[m, kmh], ...]},         speed signs along the street, m metres after its start in the direction of travel
 //                      off: {bumps, walks, limits},            what the map has along the street and the plan takes away, by its metres, see postsAlong
 //                      extra: {dir: {kerb: m, mid: m}},        one more lane on that side for the last m metres before the junction, or one fewer when m is negative
+//                      leave: {dir: {kerb: m, mid: m}},        the same for the first m metres after the junction where that direction starts
 //                      joins: {dir: {lane: ['<link key>:<lane>', ...]}},   lanes without joins choose for themselves
 //                      exits: {dir: {lane: [road, ...]}},      lanes into a roundabout: the streets by which they may leave it. Others may use every exit
 //                      first: {dir: [lane, ...]}}}}            the same for the first exit only. Older plans have it, the page now writes exits
@@ -568,13 +572,13 @@ class Network {
     this.roads = level.roads.map((r, i) => {
       const e = plan.roads[i] || {};
       return {id: i, key: 'r' + i, a: r.a, b: r.b, pts: r.pts, name: r.name, cls: r.cls, level: r.level, lanes: !r.gone && e.lanes || r.lanes,
-        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!(e.noLorry ?? r.noLorry), round: e.round ?? !!r.round, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, exits: e.exits || {}, extra: e.extra, limits: {0: all(r, e, 'limit', 0), 1: all(r, e, 'limit', 1)}, bumps: all(r, e, 'bump'), walks: all(r, e, 'walk'), trim: [0, 0],
+        kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!(e.noLorry ?? r.noLorry), round: e.round ?? !!r.round, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, exits: e.exits || {}, extra: e.extra, leave: e.leave, limits: {0: all(r, e, 'limit', 0), 1: all(r, e, 'limit', 1)}, bumps: all(r, e, 'bump'), walks: all(r, e, 'walk'), trim: [0, 0],
         root: r.root ?? i, at: r.at || [0, 0], built: r.built, split: r.split};
     }).filter(r => r.lanes[0] + r.lanes[1] > 0);
     // A point where just two stretches meet is no junction: vehicles drive on, and only the number of lanes may change.
     const arms = this.nodes.map(() => []); for (const r of this.roads) { arms[r.a].push(r); arms[r.b].push(r); }
     this.nodes.forEach((n, i) => {
-      const [x, y] = arms[i]; if (arms[i].length !== 2 || x === y || n.gate || n.signal || n.control || n.end || [x, y].some(r => { const d = r.b === i ? 0 : 1; return r.joins[d] || r.arrows[d] || r.extra?.[d]; })) return;
+      const [x, y] = arms[i]; if (arms[i].length !== 2 || x === y || n.gate || n.signal || n.control || n.end || [x, y].some(r => { const d = r.b === i ? 0 : 1; return r.joins[d] || r.arrows[d] || r.extra?.[d] || r.leave?.[1 - d]; })) return;
       if (x.lanes.some((k, d) => !k !== !y.lanes[(x.b === i) === (y.a === i) ? d : 1 - d])) return; n.widen = n.pass = true; n.even = x.lanes[0] + x.lanes[1] === y.lanes[0] + y.lanes[1];
     });
     this._twins();
@@ -627,27 +631,31 @@ class Network {
   _aside(r) { return r.beside ? r.beside.edge + r.beside.dir * (r.lanes[0] + r.lanes[1]) * LANE / 2 : 0; }
   // The middle of street i where it is drawn. That is its line in the map, except for streets that _twins moved.
   lineOf(i) { return this.lines.get(i) || this.level.roads[i].pts; }
-  // A street with extra lanes near its ends is cut into pieces, each with its own number of lanes. The first piece in a
+  // A street with other lanes near its ends, before a junction (extra) or after one (leave), is cut into pieces, each with its own number of lanes. The first piece in a
   // direction keeps the street's own link key, the last one gets a +.
   _widen() {
     const out = [];
     for (const r of this.roads) {
       const L = lengths(r.pts).pop(), at = [], cuts = [], mouth = n => { const m = this.nodes[n]; return m.control === 'ring' ? (m.ring || {r: 16}).r + 6 : 8; };
-      for (const d of [0, 1]) if (r.extra?.[d] && r.lanes[d]) {
-        const least = mouth(d ? r.a : r.b) + 14, most = L - mouth(d ? r.b : r.a) - 16;
-        for (const side of ['kerb', 'mid']) if (r.extra[d][side]) {
-          if (most < least) { this.error = 'This street is too short to change lanes just before the junction.'; continue; }
-          const len = clamp(Math.abs(r.extra[d][side]), least, most); at.push({d, side, by: Math.sign(r.extra[d][side]), s: d ? len : L - len});
+      for (const d of [0, 1]) for (const out of [false, true]) {
+        const want = (out ? r.leave : r.extra)?.[d]; if (!want || !r.lanes[d]) continue;
+        const atB = out ? d === 1 : d === 0, least = mouth(atB ? r.b : r.a) + 14, most = L - mouth(atB ? r.a : r.b) - 16;      // atB: the junction is at the end of the points
+        for (const side of ['kerb', 'mid']) if (want[side]) {
+          if (most < least) { this.error = out ? 'This street is too short to change lanes just after the junction.' : 'This street is too short to change lanes just before the junction.'; continue; }
+          const len = clamp(Math.abs(want[side]), least, most); at.push({d, side, out, atB, by: Math.sign(want[side]), s: atB ? L - len : len});
         }
       }
       if (!at.length) { out.push(r); continue; }
       at.sort((x, y) => x.s - y.s);
-      for (const x of at) { const c = cuts.find(c => Math.abs(c.s - x.s) < 16); if (c) x.s = c.s; else cuts.push({s: x.s, origin: x.d ? r.a : r.b}); }
+      for (const x of at) { const c = cuts.find(c => Math.abs(c.s - x.s) < 16); if (c) x.s = c.s; else cuts.push({s: x.s, origin: x.atB ? r.b : r.a}); }
       const c = lengths(r.pts); let prev = r.a, s0 = 0;
       [...cuts, {s: L}].forEach((k, i, all) => {
         let to = r.b;
         if (k.origin !== undefined) { const p = sample(r.pts, c, k.s); to = this.nodes.length; this.nodes.push({id: to, x: p[0], y: p[1], gate: false, in: [], out: [], origin: k.origin, signal: false, signs: {}, widen: true}); }
-        const mid = (s0 + k.s) / 2, ext = [0, 1].map(d => { const has = side => at.find(x => x.d === d && x.side === side && (d ? mid < x.s : mid > x.s))?.by || 0; return {kerb: has('kerb'), mid: has('mid')}; });
+        const mid = (s0 + k.s) / 2, ext = [0, 1].map(d => { 
+          const has = (side, out) => at.find(x => x.d === d && x.side === side && x.out === out && (x.atB ? mid > x.s : mid < x.s))?.by || 0, before = {kerb: has('kerb', false), mid: has('mid', false)}, after = {kerb: has('kerb', true), mid: has('mid', true)};
+          return {kerb: clamp(before.kerb + after.kerb, -1, 1), mid: clamp(before.mid + after.mid, -1, 1), before, after};      // where both lie over each other, it is one lane that runs on
+        });
         if (r.lanes.some((n, d) => n && n + ext[d].kerb + ext[d].mid < 1)) { this.error = 'At least one lane has to stay open all the way.'; for (const e of ext) e.kerb = e.mid = 0; }
         const first = i === 0, last = i === all.length - 1, mark = (a, z) => a ? '' : z ? '+' : '~' + i, only = o => Object.fromEntries([0, 1].filter(d => (d ? first : last) && o[d]).map(d => [d, o[d]]));
         out.push({...r, a: prev, b: to, pts: cut(r.pts, s0, k.s), lanes: r.lanes.map((n, d) => n ? n + ext[d].kerb + ext[d].mid : 0), bus: r.bus.map((b, d) => b && !ext[d].kerb), arrows: only(r.arrows), joins: only(r.joins), first: only(r.first), exits: only(r.exits),

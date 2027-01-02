@@ -15,15 +15,15 @@ The arrow buttons under **Approaches** do the same for whole turns. Switch a tur
 
 On a [roundabout with two or more lanes](Junctions-and-roundabouts#roundabouts), dots on the streets are for entering and dots on the circle are for leaving.
 
-## Add or remove a lane before a junction
+## Add or remove a lane beside a junction
 
-Many jams need only one more lane for the last few metres.
+Many jams need only one more lane for the last few metres before a junction, or for the first few after it. Every street has one blue **+** for traffic coming in and one for traffic going out.
 
-- **Add one:** drag a blue **+** back along the street. How far you drag sets its length.
+- **Add one:** drag a blue **+** along the street, away from the junction. How far you drag sets its length. A lane going out ends after that distance, and vehicles merge.
 - **Take one away:** hold **Ctrl** while you drag.
 - **Undo it:** drag the handle into the junction.
 
-The **−** and **+** buttons under **Approaches** do the same without dragging. Very short streets have no room for this.
+The **−** and **+** buttons under **Approaches** do the same without dragging. There you also choose the side of the lane: at the kerb or at the middle of the street. Very short streets have no room for this.
 
 ## Lanes of a whole street
 

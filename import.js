@@ -769,7 +769,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
       const L = Math.round(old.roads[i].len ?? T.lengths(old.roads[i].pts).pop());
       if (e.bumps) e.bumps = e.bumps.map(m => L - m).reverse();
       if (e.walks) e.walks = e.walks.map(w => ({...w, at: L - w.at})).reverse();
-      for (const f of ['arrows', 'joins', 'extra', 'first', 'exits', 'limits']) if (e[f]) { const q = {}; for (const d in e[f]) q[1 - d] = e[f][d]; e[f] = q; }
+      for (const f of ['arrows', 'joins', 'extra', 'leave', 'first', 'exits', 'limits']) if (e[f]) { const q = {}; for (const d in e[f]) q[1 - d] = e[f][d]; e[f] = q; }
       if (e.off) e.off = T.postsTurned(e.off, L);
     }
     items.push(ok ? ['roads', k[0], e] : null);
