@@ -69,6 +69,10 @@ const LOTS = {
   rail: {label: 'Train station', why: 'rail', like: 'work', turn: .5, taken: {night: .1, morning: .3, school: .85, midday: .85, evening: .75}}};
 // PLACES: a car park without a number of places has this many. MOST_PLACES: the highest number. WALK_ON: how far away, in metres, drivers look for another one.
 const PLACES = 40, MOST_PLACES = 20000, WALK_ON = 800;
+// SWAP: the highest share of the usual trips that may use a car park of the map in place of stopping right at the door.
+const SWAP = .7;
+// FAR_STREET: a car park of the map needs a street this close, in metres.
+const FAR_STREET = 250;
 const lotOf = a => LOTS[Object.hasOwn(LOTS, a.use || '') ? a.use : 'general'], placesOf = a => a.places ?? PLACES;
 // How many places fit into an outline: about 25 m² each, with the lanes between them.
 const fitting = pts => clamp(Math.round(Math.abs(pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 250) * 5, 5, MOST_PLACES);
@@ -1259,12 +1263,18 @@ class Demand {
       if (!this.kind(a).lot) for (const k in this.all) this.all[k] = this.all[k].filter(t => !inPoly([t.x, t.y], a.pts));      // a car park takes no place away
       return {a, due: [0, 0], doors: this.doors(a)};
     });
+    // The car parks of the map. Their cars come out of the usual traffic, see swap().
+    this.lotsSet = this.settings.lots; this.version = (this.version || 0) + 1; this.swapFor = null; const doors = this.base.lotDoors || (this.base.lotDoors = new Map());
+    this.mapped = lotsOn(lv, areas, this.lotsSet).map(({i, a}) => {
+      const key = i + a.use, o = lv.parking[i]; if (!doors.has(key)) doors.set(key, this.doors(a).filter(t => this.streets[t.i].pts.some((p, j, P) => j && pointSeg([o.x, o.y], P[j - 1], p) < FAR_STREET))); return {i, a, doors: doors.get(key)};      // one that is far from every street of the map has no traffic
+    }).filter(m => m.doors.length);
     for (const a of areas) if (!a.kind && !['home', 'work'].some(k => this.all[k].some(t => inPoly([t.x, t.y], a.pts)))) this.streets.forEach((r, i) => {
       const c = lengths(r.pts), L = c[c.length - 1], p = sample(r.pts, c, L / 2);     // the map knows no homes here, but somebody drew it, so people live here
       if (inPoly(p, a.pts)) this.all.home.push({i, x: p[0], y: p[1], w: L / 12, name: ''});
     });
     const of = (o, p) => { let a = null; for (const x of areas) if (inPoly(p, x.pts)) a = x; this.factor.set(o, !a ? [1, 1, null] : a.kind ? [1, 1, a] : [a.out, a.in, a]); };
     for (const k in this.all) for (const t of this.all[k]) of(t, [t.x, t.y]);
+    for (const m of this.mapped) for (const t of m.doors) of(t, [t.x, t.y]);
     for (const l of this.entries) { const n = this.base.nodes[l.from]; of(l, [n.x, n.y]); }
     for (const n of this.exits) of(n, [n.x, n.y]);
     this.edges = this.settings.edges; this.edge = new Map();      // the person's settings for streets at the edge of the map, by junction there
@@ -1305,7 +1315,7 @@ class Demand {
   get busy() { const A = this.settings.day?.amount; return A ? amountAt(A, this.clock / 60) / 100 : this.now.busy; }
   get rate() { return (this.base.level.flow || 3000) * this.busy * this.settings.volume; }    // vehicles per hour, before any area
   // Makes the lists again when the areas or the edges have changed.
-  fresh() { if ((this.settings.areas || []) !== this.areas && (this.settings.areas || this.areas.length) || this.settings.edges !== this.edges) this.rebuild(); }
+  fresh() { if ((this.settings.areas || []) !== this.areas && (this.settings.areas || this.areas.length) || this.settings.edges !== this.edges || this.settings.lots !== this.lotsSet) this.rebuild(); }
   // The trips that start in the next dt seconds. most is the highest factor of any area or street at the edge: that many more trips are drawn, and one()
   // throws away the surplus elsewhere. That way areas raise traffic without changing the other trips.
   *trips(dt) {
@@ -1341,10 +1351,30 @@ class Demand {
   }
   // The share of places that is taken in a car park when the traffic starts.
   taken(a) { const h = this.hour, far = t => { const d = Math.abs(CLOCK[t] - h); return Math.min(d, 24 - d); }; return lotOf(a).taken[this.settings.day ? Object.keys(CLOCK).reduce((x, y) => far(y) < far(x) ? y : x) : this.settings.time]; }
+  // The shares of trips [passing through, coming in, going out, staying inside] now. In the morning people leave where homes are and arrive where jobs are,
+  // in the evening the other way round.
+  get mix() {
+    const T = this.now, h = .05 + .9 * this.homes, both = T.mix[1] + T.mix[2]; if (!T.tide) return T.mix;
+    return [T.mix[0], both * (.5 + Math.abs(T.tide) * ((T.tide > 0 ? 1 - h : h) - .5)), both * (.5 + Math.abs(T.tide) * ((T.tide > 0 ? h : 1 - h) - .5)), T.mix[3]];
+  }
+  // The car parks of the map get their cars from the usual traffic, or a city centre with thousands of places would lock up. swap(k, r, s) gives the spot of a
+  // car park that stands in for the place where a trip ends (k 0) or starts (1), or null when the trip stays as it is. r and s are between 0 and 1.
+  // So many trips are swapped that every car park has its typical traffic, but never more than SWAP of the trips that could be.
+  swap(k, r, s) {
+    if (!this.mapped.length) return null;
+    const T = this.now; if (this.swapFor !== T || this.swapBusy !== this.busy) {
+      this.swapFor = T; this.swapBusy = this.busy;
+      const v = this.mapped.map(m => this.typical(m.a)), all = o => Object.values(o).reduce((a, b) => a + b, 0), mix = this.mix, cars = this.shares.slice(0, 3).reduce((a, b) => a + b, 0) / all(this.shares), home = (T.why.home || 0) / all(T.why);
+      const there = Object.keys(T.why).reduce((a, w) => a + (w === 'home' ? 0 : T.why[w] * this.odds[w]), 0) / all(T.why), supply = [(mix[1] + mix[3]) * there, (mix[2] + mix[3]) * (home + (1 - home) * .2)].map(x => x * cars * this.rate);
+      this.swaps = [0, 1].map(j => { const w = v.map(x => x[j]), sum = all(w); return {share: supply[j] > 0 ? Math.min(SWAP, sum / supply[j]) : 0, from: sum ? table(this.mapped, w) : null}; });
+    }
+    const {share, from} = this.swaps[k]; if (!from || r >= share) return null;
+    const m = from.get(r / share); return m.doors[Math.floor(s * m.doors.length)];
+  }
   // Where vehicles turn in: spots on the streets inside the outline, or on the nearest street when there is none inside.
   doors(a) {
-    const lot = this.kind(a).lot ? {lot: lotKey(a)} : null, o = [], X = a.pts.reduce((s, p) => s + p[0], 0) / a.pts.length, Y = a.pts.reduce((s, p) => s + p[1], 0) / a.pts.length; let near = null, best = 1e9;
-    this.streets.forEach((r, i) => { const c = lengths(r.pts), L = c[c.length - 1]; for (let s = 10; s < L - 5; s += 25) { const p = sample(r.pts, c, s), d = Math.hypot(p[0] - X, p[1] - Y); if (inPoly(p, a.pts)) o.push({i, x: p[0], y: p[1], w: 1, name: a.name, at: true, ...lot}); if (d < best) { best = d; near = {i, x: X, y: Y, w: 1, name: a.name, at: true, ...lot}; } } });
+    const lot = this.kind(a).lot ? {lot: lotKey(a), why: lotOf(a).why} : null, o = [], X = a.pts.reduce((s, p) => s + p[0], 0) / a.pts.length, Y = a.pts.reduce((s, p) => s + p[1], 0) / a.pts.length; let near = null, best = 1e9;
+    this.streets.forEach((r, i) => { if (lot && (r.level || r.cls === 'motorway' || r.cls === 'trunk')) return; const c = lengths(r.pts), L = c[c.length - 1]; for (let s = 10; s < L - 5; s += 25) { const p = sample(r.pts, c, s), d = Math.hypot(p[0] - X, p[1] - Y); if (inPoly(p, a.pts)) o.push({i, x: p[0], y: p[1], w: 1, name: a.name, at: true, ...lot}); if (d < best) { best = d; near = {i, x: X, y: Y, w: 1, name: a.name, at: true, ...lot}; } } });
     if (!o.length) return near ? [near] : [];
     const few = Math.max(1, Math.ceil(o.length / 40)); return o.filter((_, k) => k % few === 0);
   }
@@ -1365,17 +1395,18 @@ class Demand {
   // One trip, or null. entry and gate: where it comes in from outside. street and dir: where it starts on the map. dest: see Network.ends.
   one() {
     const r = this.rng, d = Array.from({length: 12}, r), T = this.now;    // always twelve draws, so that plans stay comparable
-    const type = pick(this.shares, d[1]), h = .05 + .9 * this.homes, both = T.mix[1] + T.mix[2];
-    // in the morning people leave where homes are and arrive where jobs are, in the evening the other way round
-    const mix = T.tide ? [T.mix[0], both * (.5 + Math.abs(T.tide) * ((T.tide > 0 ? 1 - h : h) - .5)), both * (.5 + Math.abs(T.tide) * ((T.tide > 0 ? h : 1 - h) - .5)), T.mix[3]] : T.mix, kind = pick(mix, d[0]);
+    const type = pick(this.shares, d[1]), kind = pick(this.mix, d[0]), more = (x, n) => x * n % 1;      // more: another number from one that is drawn already
     const why = type === LORRY ? 'goods' : TYPES[type].ride ? 'ride' : draw(T.why, d[7]);
     const t = {type, why, eager: TYPES[type].eager * (.93 + .14 * d[2]), color: TYPES[type].paint[Math.floor(d[3] * TYPES[type].paint.length)]};
-    let from = null, to = null, f = 1, out = 1;
+    let from = null, to = null, f = 1, out = 1, was = null;      // was: the place that a car park stands in for
     if (kind > 1) {                                              // sets out from a place on this map
       const k = why === 'home' ? draw(T.back, d[8]) : why === 'goods' ? 'shop' : d[8] < .8 ? 'home' : 'work';
       from = this.from[k].get(d[4]) || this.from.home.get(d[4]) || this.from.work.get(d[4]);
+      if (from && type < 3 && k !== 'home' && !this.factor.get(from)[2]) { const o = this.swap(1, more(d[4], 7919), more(d[4], 104729)); if (o) { was = {from}; from = o; } }
     }
-    if ((kind === 1 || kind === 3) && d[9] < this.odds[why]) { const k = why === 'goods' ? d[10] < .6 ? 'shop' : 'work' : why === 'ride' ? d[10] < .5 ? 'home' : 'work' : why; to = this.to[k].get(d[5]); }
+    if ((kind === 1 || kind === 3) && d[9] < this.odds[why]) { const k = why === 'goods' ? d[10] < .6 ? 'shop' : 'work' : why === 'ride' ? d[10] < .5 ? 'home' : 'work' : why; to = this.to[k].get(d[5]); 
+      if (to && type < 3 && !was && why !== 'home' && !this.factor.get(to)[2]) { const o = this.swap(0, more(d[5], 7919), more(d[5], 104729)); if (o) { was = {to}; to = o; if (o.why !== 'parking') t.why = o.why; } }
+    }
     if (!from && !to) t.why = 'pass';                            // comes from elsewhere and goes elsewhere
     if (from) { t.street = this.streets[from.i].id; t.dir = d[6] < .5 ? 0 : 1; t.from = from; f *= this.factor.get(from)[0]; }
     else { const l = this.gates.get(d[4]); t.entry = l.key; t.gate = l.from; f *= this.factor.get(l)[0]; }
@@ -1386,8 +1417,17 @@ class Demand {
       const n = this.exits[pick(w, d[5])]; t.dest = 'n' + n.id; f *= this.factor.get(n)[1]; out = this.edge.get(n.id)?.out ?? 1;
     }
     f *= bothEnds(from ? 1 : this.edge.get(t.gate)?.in ?? 1, out);
+    if (was) {                                                   // the trip without the car park, for when nobody is parked there or no way leads to it
+      const r = x => this.streets[x.i].id; t.plain = {...t, why, ...was, ...(was.from ? {street: r(was.from)} : {dest: 'r' + r(was.to)})}; if (t.plain.dest === 'r' + t.plain.street) t.plain = null;
+    }
     return d[11] * this.most < f ? t : null;
   }
+}
+// The car parks of the map itself, as areas: [{i: its number in level.parking, a}]. Left out are those under an area that is marked as something, because
+// that area stands in their place. lots: what the person changed, [{at: [x, y], use, places}]. They are kept by position, like the edges of the map.
+function lotsOn(level, areas, lots) {
+  const L = level.parking || [], set = matchEdges(L.map((o, i) => ({i, at: [o.x, o.y]})), lots), own = new Map(set.map(([p, e]) => [p.i, e]));
+  return L.map((o, i) => ({i, a: {name: o.name || '', kind: 'parking', use: own.get(i)?.use || o.use, places: own.get(i)?.places ?? o.places, pts: o.pts, out: 1, in: 1}})).filter(({i}) => !(areas || []).some(a => a.kind && inPoly([L[i].x, L[i].y], a.pts)));
 }
 // A car park is known by its outline, so it stays the same one when somebody renames it or changes its traffic.
 const lotKey = a => a.pts.join(';');
@@ -1499,9 +1539,9 @@ class Sim {
   // The car park with this key: {a: its area, places, taken: how many are, full: how many vehicles found it full}. Areas can change at any time, so the list
   // is made again when they do. A car park keeps its cars, unless its outline, type or number of places changes.
   lot(key) {
-    const D = this.demand; D.fresh(); if (this.lotsFor !== D.areas) {
-      const old = this.lots; this.lotsFor = D.areas; this.lots = new Map();
-      for (const {a, doors} of D.marked) if (D.kind(a).lot) { const k = lotKey(a), was = old.get(k); this.lots.set(k, {a, doors, places: placesOf(a), taken: was && lotOf(was.a) === lotOf(a) && was.places === placesOf(a) ? was.taken : Math.round(placesOf(a) * D.taken(a)), full: was ? was.full : 0}); }
+    const D = this.demand; D.fresh(); if (this.lotsFor !== D.version) {
+      const old = this.lots; this.lotsFor = D.version; this.lots = new Map();
+      for (const {a, doors} of [...D.marked, ...D.mapped]) if (D.kind(a).lot) { const k = lotKey(a), was = old.get(k); this.lots.set(k, {a, doors, places: placesOf(a), taken: was && lotOf(was.a) === lotOf(a) && was.places === placesOf(a) ? was.taken : Math.round(placesOf(a) * D.taken(a)), full: was ? was.full : 0}); }
     }
     return this.lots.get(key);
   }
@@ -1609,7 +1649,7 @@ class Sim {
   }
   // Puts a trip in the queue to enter the map. It is dropped when no way leads to its destination.
   _spawn(t) {
-    const lot = t.from?.lot && this.lot(t.from.lot); if (lot && !lot.taken) return;      // nobody is parked there who could leave
+    const lot = t.from?.lot && this.lot(t.from.lot); if (lot && !lot.taken) return t.plain ? this._spawn(t.plain) : undefined;      // nobody is parked there who could leave
     const net = this.net, c = this._car(t), start = t.entry ? null : this._start(t, c), street = start && +start.dest.slice(1);
     let l = t.entry ? this._inlet(t) : null;
     if (!l) {
@@ -1618,8 +1658,7 @@ class Sim {
     }
     let next = this._hop(c, l);
     if (next === undefined && l.road.id >= 0) { const o = net.byKey.get('r' + l.road.id + (l.dir ? '>' : '<')); if (o && (!o.only || isBus(c.type)) && !t.entry && this._hop(c, o) !== undefined) { l = o; next = 1; } }
-    if (next === undefined) return;
-    if (next === null && c.dest[0] === 'r') return;
+    if (next === undefined || next === null && c.dest[0] === 'r') return t.plain ? this._spawn(t.plain) : undefined;
     this._queue(c, l, t.entry ? 0 : start.spot && start.spot.at ? this._along(l, start.spot, .15, .6) : l.length * .4);
     if (lot) lot.taken--;
   }
@@ -2003,5 +2042,5 @@ function measure(level, plan, seed, settings, minutes, onProgress) {
 const MPH = [[-5.8, 49.8, 1.8, 55.9], [-7.8, 55.3, -1, 61], [-8.1, 54.5, -5.4, 55.3], [-7, 54.1, -5.4, 54.6], [-2.8, 49.1, -1.9, 49.8],
   [-124.8, 32.5, -95, 49], [-106.5, 25.8, -80, 42], [-95, 42, -82.5, 47], [-81.8, 24.4, -80, 31], [-83.5, 32, -67, 42.9], [-79, 42.9, -71.5, 45], [-71.5, 42.9, -67, 47.2], [-169, 54, -141, 71.5], [-160.5, 18.8, -154.7, 22.4], [-67.4, 17.6, -64.5, 18.6]];
 const unitsAt = (lat, lon) => MPH.some(b => lon > b[0] && lon < b[2] && lat > b[1] && lat < b[3]) && !(lon > 1.4 && lat < 51.05) ? 'mph' : 'kmh';
-root.Traffic = {postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, lotsOn, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);

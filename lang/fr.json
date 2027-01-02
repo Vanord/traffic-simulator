@@ -932,15 +932,10 @@
  "Streets on different levels pass over or under each other without a junction. This street comes up or down to the junctions at its two ends. Split it first to change only a part.": "Les rues de niveaux différents passent l’une au-dessus de l’autre sans carrefour. Cette rue monte ou descend vers les carrefours à ses deux extrémités. Divisez-la d’abord pour n’en changer qu’une partie.",
  "On this level it would run into another street. Choose another one.": "À ce niveau, elle heurterait une autre rue. Choisissez un autre niveau.",
  "On this level it would run into {0}. Choose another one.": "À ce niveau, elle heurterait {0}. Choisissez un autre niveau.",
- "A map can have 20 areas. Delete one first.": "Une carte peut avoir 20 zones. Supprimez-en une d’abord.",
  "Car park": "Parking",
- "Type": "Type",
  "Parking places": "Places de parking",
  "The number of places is an estimate from the size of the car park.": "Le nombre de places est estimé d’après la taille du parking.",
  "The number of places comes from the map.": "Le nombre de places vient de la carte.",
- "The type is worked out from the map. You can change both.": "Le type est déduit de la carte. Vous pouvez changer les deux.",
- "This car park has no traffic of its own yet. Use it to let vehicles come and go, and to change its type and its places.": "Ce parking n’a pas encore de trafic propre. Utilisez-le pour que des véhicules arrivent et repartent, et pour changer son type et ses places.",
- "Use this car park": "Utiliser ce parking",
  "{0} of {1} places taken.": "{0} places occupées sur {1}.",
  "{0} {0|vehicle|vehicles} found it full.": "{0} {0|véhicule l’a trouvé|véhicules l’ont trouvé} complet.",
  "Type of car park": "Type de parking",
@@ -980,5 +975,10 @@
  "Show hills": "Montrer le relief",
  "Hide hills": "Masquer le relief",
  "heights:": "altitudes :",
- "With the hill here it has to climb or drop about {0} m for every 100 m. Real roads stay below {1} m. A longer way, or one that runs more along the hill, makes it flatter.": "Avec la colline ici, elle doit monter ou descendre d’environ {0} m tous les 100 m. Les vraies routes restent sous {1} m. Un trajet plus long, ou qui suit davantage la colline, la rend plus plate."
+ "With the hill here it has to climb or drop about {0} m for every 100 m. Real roads stay below {1} m. A longer way, or one that runs more along the hill, makes it flatter.": "Avec la colline ici, elle doit monter ou descendre d’environ {0} m tous les 100 m. Les vraies routes restent sous {1} m. Un trajet plus long, ou qui suit davantage la colline, la rend plus plate.",
+ "A map can have {0} areas. Delete one first.": "Une carte peut avoir {0} zones. Supprimez-en une d’abord.",
+ "No street of this map is close to it, so nobody parks here.": "Aucune rue de cette carte n’est proche, donc personne ne se gare ici.",
+ "You chose the number of places.": "Vous avez choisi le nombre de places.",
+ "The type is worked out from the map.": "Le type est déduit de la carte.",
+ "Its cars are part of the usual traffic of this map. For extra traffic, draw an area over it and mark that as a car park.": "Ses voitures font partie du trafic habituel de cette carte. Pour du trafic en plus, dessinez une zone par-dessus et marquez-la comme parking."
 }
