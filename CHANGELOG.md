@@ -6,6 +6,13 @@ What changed in each version of City traffic lab, for the people who use it. The
 
 Finished changes that are not on the website yet.
 
+### New
+
+- **Large roundabouts, such as those over a motorway, now work as roundabouts.** Click one and choose **Open the roundabout** to keep each lane going in for certain exits, or to change the lanes on one part only. On a map that you have already, press **Update this map** first. Traffic on such maps moves differently than before, so test results there can change. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
+- **Up to four lanes inside a roundabout**, and sizes up to 100 m. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
+- **One more lane on only a part of a roundabout**, from one street to the next. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
+- **A bypass to the first exit** with one button. Traffic that turns off there no longer enters the roundabout. ([#39](https://github.com/Vanord/traffic-simulator/pull/39))
+
 ### Better
 
 - **The car parks of an imported map work straight away.** Cars park there as part of the usual traffic. Click a sign to see how full it is and to change its type and its places. There is no button to press first, and they don't count as areas. ([#40](https://github.com/Vanord/traffic-simulator/pull/40))

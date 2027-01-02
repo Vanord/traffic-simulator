@@ -13,7 +13,7 @@ The arrow buttons under **Approaches** do the same for whole turns. Switch a tur
 
 ![Coloured arrows show where each lane leads](images/junction.jpg)
 
-On a [roundabout with two lanes](Junctions-and-roundabouts#roundabouts), dots on the streets are for entering and dots on the circle are for leaving.
+On a [roundabout with two or more lanes](Junctions-and-roundabouts#roundabouts), dots on the streets are for entering and dots on the circle are for leaving.
 
 ## Add or remove a lane before a junction
 

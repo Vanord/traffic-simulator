@@ -27,8 +27,8 @@ Vehicles give way only to traffic that can get in their way. If you [draw the la
 
 ![A roundabout with two lanes inside](images/roundabout.jpg)
 
-- **Size across** goes from 24 m to 60 m. If a size does not fit because another junction is too close, the page says so.
-- **Lanes inside** can be one or two. With two, you can choose the lanes for entering and leaving.
+- **Size across** goes from 24 m to 100 m. If a size does not fit because another junction is too close, the page says so.
+- **Lanes inside** can be one to four. With two or more, you can choose the lanes for entering and leaving.
 - The page warns you when the circle would cut into buildings. The simulator allows it, but a real city might not.
 - **Lights on it** puts lights on the roundabout, for one street or for all. Small roundabouts have little room for waiting vehicles, so lights often make them worse.
 
@@ -42,6 +42,27 @@ On a turbo roundabout every lane leads to certain exits, so drivers choose their
 - **In the panel:** under **Approaches**, each grey box is one lane going in, as the driver sees it. Press the letters of the exits it may use, or the circle for every exit.
 - **Share the exits like a turbo roundabout** does it for all streets with two or more lanes. The lane at the kerb gets the first exits, the lane at the middle the later ones.
 
-This works best with two lanes inside. Vehicles stay in their lane until just before their exit.
+This works best with two or more lanes inside. Vehicles stay in their lane until just before their exit.
+
+### One more lane on a part
+
+Often only the part between two streets is busy. Under **Approaches**, tick **One more lane on the roundabout from here to the next street**. The lane is on the outside.
+
+### A bypass to the first exit
+
+**Add a bypass to the first exit** draws a short one-way road from a street to the next exit. Traffic that turns off there no longer enters the roundabout. The page says so when there is no room for it. You can move its bends, or remove it, like [any road you draw](Streets-and-new-roads#draw-a-new-road).
+
+## Large roundabouts over motorways
+
+Large roundabouts on the map, such as those over a motorway, stay as wide and as round as they are. Click the roundabout, then **Open the roundabout**.
+
+- **Exits for each lane** works as on a small roundabout. Every street going in has its lanes, and every exit has a letter.
+- **Lanes from here to the next street** changes the lanes on one part only.
+- **Add a bypass to the first exit** is there for each street going in.
+- For lights, click one of the junctions on the circle.
+
+If a circle of one-way streets is not marked as a roundabout, click a part of it and press **Make this circle a roundabout**. **Treat it as ordinary streets** undoes it.
+
+On a map that you imported before, press [**Update this map**](Import-a-map#update-or-remove-a-map) first.
 
 [[Lanes]] explains how to draw which lane leads where.
