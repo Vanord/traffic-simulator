@@ -33,6 +33,10 @@ Choose **Car park** as the kind of an area. Then set:
 
 When all places are taken, drivers go on to the nearest car park of the same type, or a general one, within 800 m. If there is none, they leave the map.
 
+Every road that goes into a car park is an entrance, also when it ends in the middle. Without one, cars turn in from the nearest street. Click a car park to see its entrances as green dots on the map and as a list under **Roads that lead in**. The cars are shared equally between them.
+
+You can also link a road that does not go in, to a car park or to any other area. Click the road, hold **Ctrl** or **Shift** and click the area. It works the other way round too, and on a phone with the button **Link a road**. Do the same again, or press **Unlink**, to take the link away.
+
 Imported maps show the car parks of OpenStreetMap with a **P** and a picture of their type. The type is worked out from the map, and so is the number of places when nobody has entered it there. Cars use these car parks from the start, as part of the usual traffic of the map. Click a sign to see how full the car park is, and to change its type and its places. **As on the map** takes your changes back. For extra traffic, draw an area over a car park and mark that as a car park too. A map that you imported earlier needs **Import this map again** first. The built-in cities don't show car parks, but you can draw them there.
 
 ## Traffic at the edge of the map
