@@ -1664,6 +1664,7 @@ const brushHtml = () => brush.k === 'walk' ? '<h2>' + tr('Add a crossing') + '</
 // ---- the menu on the map ----
 // A row of round buttons at the bottom of the map. It offers only what is possible with what is chosen now.
 const ICON = {
+  keys: 'M2 6h20v12H2zM6 10v.1M10 10v.1M14 10v.1M18 10v.1M7 14h10',
   edge: 'M12 3v18M22 8H4M8 4L4 8l4 4M2 16h18M16 12l4 4-4 4',
   hills: 'M2 19l6-10 4 6 3-5 7 9zM17 5h.1', road: 'M7 21L10 3M17 21L14 3M12 5v2M12 11v2M12 17v2', area: 'M5 8l8-4 7 7-5 9-9-3z', sign: 'M12 14v8M12 2a6 6 0 100 12 6 6 0 000-12zM9 8h6', eye: 'M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z', done: 'M6 6l12 12M18 6L6 18', check: 'M5 13l5 5L20 7',
   free: 'M5 21V3M12 21V3M19 21c0-8-3-9-3-18', priority: 'M9 3v6H3M15 3v6h6M3 15h6v6M21 15h-6v6', zebra: 'M4 5v14M9.3 5v14M14.6 5v14M20 5v14', guard: 'M8 5a2 2 0 100 4 2 2 0 000-4zM4 21v-7a4 4 0 018 0v7M17 4a3 3 0 100 6 3 3 0 000-6zM17 10v11M12 14h5', lights: 'M8 2h8v20H8zM12 6v.1M12 12v.1M12 18v.1', mini: 'M12 10a2 2 0 100 4 2 2 0 000-4zM5 9a8 8 0 0113-2M19 15a8 8 0 01-13 2', ring: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 9a3 3 0 100 6 3 3 0 000-6z', reset: 'M5 5v5h5M5 10a8 8 0 112 8', straight: 'M5 19L19 5', curve: 'M4 19C4 9 11 5 20 5',
@@ -1675,9 +1676,38 @@ const PLACE = {
   shop: 'M2 4h3l3 11h10l3-8H6M9 19.5v.1M17 19.5v.1', fast: 'M4 10c0-7 16-7 16 0zM3 14h18M5 18h14c0 2-1 3-3 3H8c-2 0-3-1-3-3z', eat: 'M7 3v18M4 3v5c0 4 6 4 6 0V3M17 21V3c-4 2-4 9 0 11', pub: 'M5 6h11v15H5zM16 9h4v8h-4M9 10v7M12 10v7',
   hospital: 'M12 4v16M4 12h16', parking: 'M8 21V4h5a4.5 4.5 0 010 9H8', general: 'M8 21V4h5a4.5 4.5 0 010 9H8', airport: 'M12 2v20M12 9L3 15M12 9l9 6M12 19l-4 3M12 19l4 3', rail: 'M6 4h12v12H6zM6 10h12M9 13.5v.1M15 13.5v.1M8 16l-3 5M16 16l3 5', own: 'M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3-5.6-3.1-5.6 3.1 1.2-6.3L3 9.6l6.3-.8z'};
 T.pictures = PLACE; let menuWas = '';
+// Keys for the buttons of the menu. Without a choice of their own they have the numbers 1 to 9 and 0, in the order in which they stand.
+// ownKeys: the keys that the person chose, {button: key}, the same wherever that button shows. menuKeys: the keys of the buttons that show now, in order. menuIds: their names, without those that only close the menu.
+// keying: set while keys are being changed. {list: the buttons it began with, id: the button that waits for its key}.
+const ownKeys = Object.fromEntries(Object.entries(store.get('ctl-keys') || {}).filter(([, k]) => typeof k === 'string' && k.length === 1)), DIGITS = '1234567890';
+let menuKeys = [], menuIds = [], keying = null;
+// The key of each button in L. Who loses its number to another button gets the number that this one had, so the two swap.
+function keysFor(L) {
+  const K = L.map(b => b.quit ? 'Escape' : undefined), taken = new Set(), free = [], lost = [];
+  L.forEach((b, k) => { const own = ownKeys[b.id]; if (!b.quit && own && !taken.has(own)) { K[k] = own; taken.add(own); } });
+  L.map((_, k) => k).filter(k => !L[k].quit).slice(0, DIGITS.length).forEach((k, at) => { const d = DIGITS[at]; if (K[k]) { if (!taken.has(d)) free.push(d); } else if (taken.has(d)) lost.push(k); else K[k] = d; });
+  for (const k of lost) K[k] = free.shift();
+  return K;
+}
+// The key that was pressed, as it is kept. French keyboards have the numbers on Shift, so there the place of the key counts.
+const keyOf = e => e.key.length !== 1 ? e.key : /\d/.test(e.key) ? e.key : !e.shiftKey && /^Digit\d$/.test(e.code) ? e.code.at(-1) : e.key.toLowerCase();
+const keyName = k => k === 'Escape' ? tr('Esc') : k.toUpperCase().length === 1 ? k.toUpperCase() : k;
+// A key pressed while keys are being changed. True if it was for that.
+function keyPressed(e) {
+  if (e.key === 'Escape') { keying = null; menu(); return true; }
+  const k = keyOf(e), id = keying.id; if (!id || k.length !== 1 || k === ' ') return false;
+  if ('+-='.includes(k)) { toast(tr('This key zooms the map. Choose another one.')); return true; }
+  for (const x of keying.list) if (ownKeys[x] === k) delete ownKeys[x];
+  ownKeys[id] = k; store.set('ctl-keys', ownKeys); keying.id = null; menu(); return true;
+}
 function menu() {
   const box = $('menu'), svg = (k, turn) => `<svg viewBox="0 0 24 24"${turn === undefined ? '' : ` style="rotate:${Math.round(turn)}deg"`}><path d="${ICON[k] || PLACE[k]}"/></svg>`;
-  const dot = (act, icon, label, o = {}) => `<button data-do="${act}" ${o.v === undefined ? '' : `data-v="${o.v}"`} ${o.more || ''} ${o.on === undefined ? '' : `aria-pressed="${!!o.on}"`} ${o.off ? 'disabled' : ''} class="${o.cls || ''}"><i>${o.sign ? `<svg viewBox="0 0 40 40">${icon}</svg>` : svg(icon, o.turn)}</i>${label}</button>`;
+  // One button. id: its name for ownKeys, which has to stay the same when its value changes. quit: Esc does the same, except at a sign, where Esc only goes one step back.
+  const dot = (act, icon, label, o = {}) => ({id: o.id || act + (o.v === undefined ? '' : ':' + o.v), quit: ['back', 'nobrush', 'nopen', 'nopave', 'keysdone'].includes(act) && sub !== 'post' || act === 'sub' && o.v === '',
+    html(key, change) {
+      const [todo, v, on] = change ? ['keyfor', esc(this.id), this.id === keying.id] : [act, o.v, o.on];
+      return `<button data-do="${todo}" ${v === undefined ? '' : `data-v="${v}"`} ${o.more || ''} ${on === undefined ? '' : `aria-pressed="${!!on}"`} ${key && !change ? `aria-keyshortcuts="${esc(key)}"` : ''} ${o.off && !change ? 'disabled' : ''} class="${o.cls || ''}"><i>${o.sign ? `<svg viewBox="0 0 40 40">${icon}</svg>` : svg(icon, o.turn)}</i>${label}${key ? `<kbd aria-hidden="true">${esc(keyName(key))}</kbd>` : ''}</button>`;
+    }});
   const speed = (act, now) => roundLimits().map(v => dot(act, SIGN.kmh(v), unit(), {v, sign: true, cls: 'sign', on: now !== undefined && Math.abs(shown(now) - shown(v)) < 1, more: `aria-label="${tr('Speed limit {0}', `${shown(v)} ${unit()}`)}"`}));
   // One dot for everything an area can be, in the colour it gets on the map.
   const kindDots = now => [['', tr('As on the map'), 'asis'], ...Object.entries(T.KINDS).map(([k, x]) => [k, tr(x.name), k]), ...Object.entries(plan.kinds || {}).map(([k, x]) => [k, esc(named(x.name)), 'own'])].map(([v, label, k]) => dot('areakind', k, `<span>${label}</span>`, {v, on: v === (now || ''), cls: 'place', more: T.WHY[k] ? `style="--place:${T.WHY[k].color}"` : ''}));
@@ -1713,16 +1743,23 @@ function menu() {
     else if (sub === 'edge' && edgesAt(i).length) {
       const all = edgesAt(i), some = E => all.length > 1 ? ` (${tr(outward(E))})` : ''; title = all.map(E => `${all.length > 1 ? tr(WAYS[outward(E)].edge) + ': ' : ''}${edgeText(E, edgeSet(E))}`).join('. ');
       const say = {in: [tr('Coming in, less'), tr('Coming in, more')], out: [tr('Leaving, less'), tr('Leaving, more')]};
-      L = [...all.flatMap(E => ['in', 'out'].filter(w => w === 'in' ? E.comes : E.goes).flatMap(w => [-1, 1].map(d => dot('edgestep', d < 0 ? 'minus' : 'plus', say[w][d < 0 ? 0 : 1] + some(E), {v: d, more: `data-edge="${edges.indexOf(E)}" data-way="${w}"`, off: edgeSet(E)[w] === (d < 0 ? 0 : STEPS.at(-1))})))), back];
+      L = [...all.flatMap(E => ['in', 'out'].filter(w => w === 'in' ? E.comes : E.goes).flatMap(w => [-1, 1].map(d => dot('edgestep', d < 0 ? 'minus' : 'plus', say[w][d < 0 ? 0 : 1] + some(E), {v: d, id: `edgestep:${all.indexOf(E)}${w}${d}`, more: `data-edge="${edges.indexOf(E)}" data-way="${w}"`, off: edgeSet(E)[w] === (d < 0 ? 0 : STEPS.at(-1))})))), back];
     } else if (sub === 'kmh') L = [...speed('limit', e.kmh || r.kmh), back];
     else if (sub === 'way') L = [dot('way', 'both', tr('Both ways'), {v: 'both', on: now === 'both', turn: turn(0)}), ...[0, 1].map(d => dot('way', 'arrow', bound(i, d), {v: d, on: now === d, turn: turn(d)})), dot('way', 'closed', tr('Closed'), {v: 'closed', on: now === 'closed'}), ...[0, 1].filter(d => W[d]).map(d => dot('onlybus', SIGN.buses(), tr('Only buses {0}', boundLow(i, d)), {v: d, sign: true, cls: 'sign', on: !!onlyOf(i)[d]})), back];
-    else if (sub === 'level') { const v = r.level || 0; title = levelText(v); L = [dot('level', 'plus', tr('Higher'), {v: v + 1, off: v >= T.LEVELS}), dot('level', 'minus', tr('Lower'), {v: v - 1, off: v <= -T.LEVELS}), back]; }
+    else if (sub === 'level') { const v = r.level || 0; title = levelText(v); L = [dot('level', 'plus', tr('Higher'), {v: v + 1, id: 'level:up', off: v >= T.LEVELS}), dot('level', 'minus', tr('Lower'), {v: v - 1, id: 'level:down', off: v <= -T.LEVELS}), back]; }
     else if (inLoop()) { title = loopName(inLoop()); L = [dot('shareexits', 'ring', tr('Share the exits')), back]; }
-    else if (sub === 'lanes') L = [...[0, 1].filter(d => W[d]).flatMap(d => [dot('lanes', 'minus', tr('{0}, one fewer', bound(i, d)), {v: -1, more: `data-d="${d}"`, off: W[d] < 2}), dot('lanes', 'plus', tr('{0}, one more', bound(i, d)), {v: 1, more: `data-d="${d}"`, off: W[d] > 4})]), back];
-    else L = [dot('sub', SIGN.kmh(e.kmh || r.kmh), tr('Speed limit'), {v: 'kmh', sign: true, cls: 'sign'}), ...(edge ? [] : [dot('sub', 'both', tr('Direction'), {v: 'way', turn: turn(0)})]), ...(W[0] + W[1] ? [dot('sub', 'lanes', tr('Lanes'), {v: 'lanes'})] : []), dot('nolorry', SIGN.lorry(), tr('No lorries'), {sign: true, cls: 'sign', on: noLorry(i)}), ...(edgesAt(i).length ? [dot('sub', 'edge', tr('Traffic from outside'), {v: 'edge'})] : []), ...(W[0] + W[1] ? [dot('newwalk', SIGN.walk(), tr('Crossing'), {sign: true, cls: 'sign'})] : []), dot('sub', 'bridge', tr('Level'), {v: 'level'}), ...(loopOf(i) ? [dot('openround', 'ring', tr('Round­about'), {v: i})] : []), dot('split', 'split', tr('Split street')), ...splitsOf(i).map(([id, way]) => dot('unsplit', 'joined', tr(WAYS[way].short), {v: id})), ...(r.built ? [dot('bends', 'bends', tr('Move bends')), dot('noroad', 'bin', tr('Remove road'))] : loopOf(i) ? [] : [dot('bends', 'bends', tr('Bend or move')), ...(r.moved ? [dot('unmove', 'reset', tr('Old line'))] : [])]), ...(r.built && !partOf(i) ? [] : [dot('wipe', 'bin', partOf(i) ? tr('Delete part') : tr('Delete street'))]), ...(plan.roads[i] ? [dot('reset', 'reset', r.built ? tr('As drawn') : tr('As today'))] : []), dot('back', 'done', tr('Done'))];
+    else if (sub === 'lanes') L = [...[0, 1].filter(d => W[d]).flatMap(d => [dot('lanes', 'minus', tr('{0}, one fewer', bound(i, d)), {v: -1, id: `lanes:${d}-`, more: `data-d="${d}"`, off: W[d] < 2}), dot('lanes', 'plus', tr('{0}, one more', bound(i, d)), {v: 1, id: `lanes:${d}+`, more: `data-d="${d}"`, off: W[d] > 4})]), back];
+    else L = [dot('sub', SIGN.kmh(e.kmh || r.kmh), tr('Speed limit'), {v: 'kmh', sign: true, cls: 'sign'}), ...(edge ? [] : [dot('sub', 'both', tr('Direction'), {v: 'way', turn: turn(0)})]), ...(W[0] + W[1] ? [dot('sub', 'lanes', tr('Lanes'), {v: 'lanes'})] : []), dot('nolorry', SIGN.lorry(), tr('No lorries'), {sign: true, cls: 'sign', on: noLorry(i)}), ...(edgesAt(i).length ? [dot('sub', 'edge', tr('Traffic from outside'), {v: 'edge'})] : []), ...(W[0] + W[1] ? [dot('newwalk', SIGN.walk(), tr('Crossing'), {sign: true, cls: 'sign'})] : []), dot('sub', 'bridge', tr('Level'), {v: 'level'}), ...(loopOf(i) ? [dot('openround', 'ring', tr('Round­about'), {v: i, id: 'openround'})] : []), dot('split', 'split', tr('Split street')), ...splitsOf(i).map(([id, way]) => dot('unsplit', 'joined', tr(WAYS[way].short), {v: id, id: 'unsplit:' + way})), ...(r.built ? [dot('bends', 'bends', tr('Move bends')), dot('noroad', 'bin', tr('Remove road'))] : loopOf(i) ? [] : [dot('bends', 'bends', tr('Bend or move')), ...(r.moved ? [dot('unmove', 'reset', tr('Old line'))] : [])]), ...(r.built && !partOf(i) ? [] : [dot('wipe', 'bin', partOf(i) ? tr('Delete part') : tr('Delete street'))]), ...(plan.roads[i] ? [dot('reset', 'reset', r.built ? tr('As drawn') : tr('As today'))] : []), dot('back', 'done', tr('Done'))];
   } else { if (broken) title = tr('There is a gap in the streets.'); L = [dot('newroad', 'road', tr('New road')), dot('signs', 'sign', tr('Put up signs')), dot('newwalk', SIGN.walk(), tr('Crossing'), {sign: true, cls: 'sign'}), dot('draw', 'area', tr('Draw an area')), dot('eye', 'eye', opt.signs === false ? tr('Show signs') : tr('Hide signs')), ...(hills ? [dot('hills', 'hills', opt.hills === false ? tr('Show hills') : tr('Hide hills'))] : [])]; }
-  const html = L.length ? `${title ? `<p>${esc(title)}</p>` : ''}<div${long ? ' class="long"' : ''}>${L.join('')}</div>` : '';
-  if (html === menuWas) return; menuWas = html;
+  const list = L.filter(b => !b.quit).map(b => b.id), K = keysFor(L); if (keying && keying.list.join() !== list.join()) keying = null;      // something else was chosen meanwhile
+  let H = L.map((b, k) => b.html(K[k]));
+  if (keying) {
+    title = keying.id ? tr('Now press the new key for this button') : tr('Choose a button to give it another key'); H = L.flatMap((b, k) => b.quit ? [] : [b.html(K[k], true)]);
+    H.push(dot('keysback', 'reset', tr('Numbers again'), {off: !list.some(id => ownKeys[id])}).html(), dot('keysdone', 'check', tr('Done'), {cls: 'ok'}).html('Escape'));
+  }
+  menuKeys = keying ? [] : K; menuIds = list; const change = tr('Change the keys of these buttons');
+  const html = L.length ? `${title ? `<p>${esc(title)}</p>` : ''}<div${long ? ' class="long"' : ''}>${H.join('')}</div>${keying || !list.length ? '' : `<button class="keys" data-do="keys" title="${change}" aria-label="${change}">${svg('keys')}</button>`}` : '';
+  if (html === menuWas) return; menuWas = html; box.classList.toggle('bare', !title);
   const at = [...box.querySelectorAll('button')].indexOf(document.activeElement), along = long && box.querySelector('.long')?.scrollLeft; box.innerHTML = html; if (along) box.querySelector('.long').scrollLeft = along; box.hidden = !html; if (at >= 0) box.querySelectorAll('button')[at]?.focus({preventScroll: true});
 }
 // What the buttons for roads, signs and the menu do. They join the list in press().
@@ -1738,6 +1775,8 @@ const paving = (b, v, i) => ({
   turnround: () => { const P = pave.pts, flags = P.slice(1).map(p => p[2]).reverse(); pave.pts = P.slice().reverse().map((p, k) => [p[0], p[1], ...(k && flags[k - 1] ? [1] : [])]); paved(); },
   newwalk: () => { const kind = lastCrossing = Object.hasOwn(CROSSINGS, v) ? v : lastCrossing; choose(null); brush = {k: 'walk', v: kind === 'lights' ? undefined : {kind, ...(kind === 'guard' ? T.GUARD : {})}}; ghost = null; render(); },
   walkkind: () => { const was = postOf(mark)?.kind, kind = v === 'lights' ? undefined : v; if (was === kind) return; lastCrossing = v; setPost(mark, {...(v === 'guard' ? {...T.GUARD, school: undefined} : was === 'guard' ? T.WALK : {}), kind}); }, walktimes: () => { mark = {kind: 'walk', i, k: +b.dataset.k}; sub = 'post'; panel.scrollTop = 0; render(); },
+  keys: () => { keying = {id: null, list: menuIds}; menu(); }, keyfor: () => { keying.id = keying.id === v ? null : v; menu(); }, keysdone: () => { keying = null; menu(); },
+  keysback: () => { for (const id of keying.list) delete ownKeys[id]; store.set('ctl-keys', ownKeys); keying.id = null; menu(); },
   signs: () => { choose(null); brush = {}; if (opt.signs === false) { opt.signs = true; saveOpt(); } render(); }, sign: () => { if (v === 'walk') return paving(b, v, i).newwalk(); brush = isNaN(v) ? {k: v} : {k: 'kmh', v: +v, whole: brush?.whole}; render(); }, whole: () => { brush.whole = !brush.whole; ghost = null; render(); },
   repost: () => setPost(mark, +v), unpost: () => unpost(b.dataset.kind ? {kind: b.dataset.kind, i, d: +b.dataset.d, k: +b.dataset.k} : mark), nobrush: () => { brush = null; render(); }, hills: () => { opt.hills = view.hilly = opt.hills === false; view.dirty = true; saveOpt(); render(); }, eye: () => { opt.signs = opt.signs === false; saveOpt(); render(); },
   sub: () => { sub = v || null; render(); }, limit: () => edit(p => { road(p, i).kmh = +v; }), way: () => setDirs(i, v), onlybus: () => setOnly(i, +v, !onlyOf(i)[v]), nolorry: () => edit(p => { road(p, i).noLorry = !noLorry(i); })});
@@ -1916,10 +1955,12 @@ function bar() { $('play').textContent = running ? tr('Pause') : tr('Play'); for
 addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !level) return;
   const k = e.key, pan = 80 / view.cam.z, mod = e.ctrlKey || e.metaKey;
+  if (keying && !mod && !e.altKey && keyPressed(e)) return e.preventDefault();
   if (pave && (k === 'Enter' && e.target.tagName !== 'BUTTON' || k === 'Escape' || k === 'Backspace' || k === tr('Delete'))) { e.preventDefault(); if (k === 'Enter') finish(); else if (k === 'Escape') { pave = null; render(); } else if (pave.pick != null) unbend(); else unpave(); return; }
   if (pen && (k === 'Enter' && e.target.tagName !== 'BUTTON' || k === 'Escape' || k === 'Backspace')) { e.preventDefault(); if (k === 'Enter') shutPen(); else { if (k === 'Escape') pen = null; else pen.pts.pop(); render(); } return; }
   if (mod && k.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); } else if (mod && k.toLowerCase() === 'y') { e.preventDefault(); $('redo').click(); }
   else if (mod || e.altKey) return;
+  else if (k.length === 1 && menuKeys.includes(keyOf(e))) { e.preventDefault(); if (!e.repeat) $('menu').querySelectorAll('button')[menuKeys.indexOf(keyOf(e))].click(); }      // a click on a button that is off does nothing
   else if (k === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('play').click(); }
   else if (k === '+' || k === '=') view.zoom(1.3); else if (k === '-') view.zoom(1 / 1.3);
   else if (k === 'Escape' && pull) { pull = null; if (joins) joins.pull = null; }

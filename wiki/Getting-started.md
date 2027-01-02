@@ -32,6 +32,7 @@ To see this for everybody at once, switch on **Colour vehicles by where they are
 
 | Key | What it does |
 | --- | --- |
+| 1 to 9, and 0 | Press a round button at the bottom of the map |
 | Space | Pause and play |
 | + and − | Zoom |
 | Arrow keys | Move the map, after you click it |
@@ -42,3 +43,16 @@ To see this for everybody at once, switch on **Colour vehicles by where they are
 | Backspace | Remove the last point while you are drawing |
 
 On a Mac, use Cmd in place of Ctrl.
+
+### Keys for the round buttons
+
+Each round button at the bottom of the map shows its key in the corner. The numbers follow the order of the buttons, so they change with what you have chosen. With more than ten buttons, the last ones have no number, but you can give them a key.
+
+To choose your own key:
+
+1. Press the small keyboard in the corner of the menu.
+2. Click the button that should get another key.
+3. Press the key, for example **R** for **New road**. If another button there has that key already, it gets a free number.
+4. Press **Done**.
+
+A button keeps your key wherever it shows, and this browser remembers it. **Numbers again** takes away your own keys for the buttons you see. Space, **+**, **−** and **=** can't be chosen, because they pause and zoom. Touch screens don't show the keys.
