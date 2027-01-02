@@ -39,6 +39,7 @@ node tests/walks.js data/london.json
 node tests/school.js data/london.json
 node tests/whole.js data/london.json
 node tests/gone.js data/london.json
+node tests/moved.js data/london.json
 node tests/uturn.js
 node tests/levels.js data/london.json
 node tests/hills.js

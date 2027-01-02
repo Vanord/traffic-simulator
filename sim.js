@@ -338,6 +338,8 @@ const extended = new WeakMap();                                  // the latest r
 // which only decides between two that lie on the same line. The pieces keep their numbers, but have gone: id and no lanes. It knows both ends itself,
 // so it still takes away the same stretch after a split or a drawn road beside it has changed.
 // One of the type 'level' has the same pts and of, and puts that stretch on another level. The pieces then have lifted: id. Roads that come later in the list see it there.
+// One of the type 'move' has the same pts and of, and gives that stretch another line: to = its points from start to end, as in a drawn road. It stays the same street, with its lanes, name
+// and limits. An end that stays where it was keeps its junction; one that went elsewhere joins what is there. The pieces then have moved: [id, ...], the latest last.
 // Numbers of the map's own junctions and streets stay as they are; new ones come after them. Where a drawn road meets a street, that
 // street is cut in two: the first half keeps the number. road.root tells which pieces belong together ('b' and the id for a drawn road),
 // road.at how many metres of the whole street lie before and after the piece. wrong: why it can't be built.
@@ -345,12 +347,12 @@ function extend(map, plan) {
   map = map.map || map; const built = plan?.built; if (!built?.length) return map;
   const memo = extended.get(map) || new Map(), key = JSON.stringify(built); extended.set(map, memo);
   if (memo.has(key)) return memo.get(key);
-  const lv = {...map, map, nodes: map.nodes.slice(), roads: map.roads.slice(), wrong: null, parks: [], ends: [], loose: new Set()}, chains = new Map();
+  const lv = {...map, map, nodes: map.nodes.slice(), roads: map.roads.slice(), wrong: null, parks: [], ends: [], loose: new Set(), scale: new Map()}, chains = new Map();
   for (const b of built) { const why = addRoad(lv, b, chains); if (why) { lv.wrong = why; break; } }
   // what is left where a street was taken away: a dead end, a bend, or a smaller junction. Two streets need no lights and no roundabout
   for (const n of lv.loose) {
     const q = lv.nodes[n], arms = lv.roads.filter(r => !r.gone && touches(r, n)).length; if (q.gate) continue;
-    lv.ends = lv.ends.filter(x => x !== n); if (arms === 1 && !q.park) lv.ends.push(n);
+    lv.ends = lv.ends.filter(x => x !== n); if (!arms) lv.parks = lv.parks.filter(x => x !== n); if (arms === 1 && !q.park) lv.ends.push(n);
     lv.nodes[n] = {...q, end: arms === 1, ...(arms < 3 ? {ring: undefined, mini: false, signal: false} : {})};
   }
   if (chains.size) lv.bus_lines = (map.bus_lines || []).map(line => {  // buses drive on over all pieces of a street that was cut
@@ -368,7 +370,7 @@ function cutStreets(lv, stops, chains, least) {
   for (const m of stops) if (m.node === undefined) { const i = m.road; m.root = rootOf(i); m.on += lv.roads[i].at?.[0] || 0; }
   for (const m of stops) if (m.node === undefined) {
     const mine = lv.roads.map((r, i) => i).filter(i => rootOf(i) === m.root), i = mine.find(i => { const a = lv.roads[i].at?.[0] || 0; return m.on >= a && m.on <= a + lengths(lv.roads[i].pts).pop(); });
-    if (i === undefined) return 'The new road can’t join that street here.';
+    if (i === undefined) return 'This road can’t join that street here.';
     const r = lv.roads[i], full = lengths(r.pts).pop(), at = r.at || [0, 0], room = n => lv.nodes[n].gate && least > 2 ? 24 : least, lo = room(r.a), hi = full - room(r.b);
     if (hi < lo) return `${r.name || 'That street'} is too short for another junction.`;
     const s = clamp(m.on - at[0], lo, hi), p = sample(r.pts, lengths(r.pts), s), j = lv.roads.length;
@@ -378,8 +380,9 @@ function cutStreets(lv, stops, chains, least) {
     if (typeof m.root === 'number') { const ch = chains.get(m.root) || [m.root]; ch.splice(ch.indexOf(i) + 1, 0, j); chains.set(m.root, ch); }
   }
 }
-// Takes a stretch of a street out of lv, or puts it on another level. Nothing happens when that street is not there. Returns why it is not possible, or null.
-function takeAway(lv, b, chains) {
+// Finds the stretch of a street that an entry of a plan is about (b.pts: start, between, end) and cuts the street at both ends of it, where there is no junction already.
+// Returns {root, from, to}: which street, and the metres along it, where from is larger when the street runs the other way. null: that street is not there. A text: why it can't be cut.
+function stretchOf(lv, b, chains) {
   const rootOf = i => lv.roads[i].root ?? i, by = new Map(); lv.roads.forEach((r, i) => { if (r.gone) return; const k = rootOf(i); if (!by.has(k)) by.set(k, []); by.get(k).push(i); });
   const spot = (p, L) => { let o = {d: Infinity}; for (const i of L) { const k = project(p, lv.roads[i].pts); if (k.d < o.d) o = {d: k.d, road: i, on: k.s, s: (lv.roads[i].at?.[0] || 0) + k.s}; } return o; };
   let root, d = 6; for (const [k, L] of by) { const far = Math.max(...b.pts.map(p => spot(p, L).d)); if (far < d - .5 || far < d + .5 && k === b.of) { d = far; root = k; } }
@@ -387,19 +390,63 @@ function takeAway(lv, b, chains) {
   const A = spot(b.pts[0], by.get(root)), Z = spot(b.pts.at(-1), by.get(root)), stops = [];
   for (const m of [A, Z]) if (Math.min(m.on, lengths(lv.roads[m.road].pts).pop() - m.on) > 7) stops.push({road: m.road, on: m.on});      // closer to a junction it ends there
   if (Math.abs(A.s - Z.s) < 3) return null;
-  if (cutStreets(lv, stops, chains, 7)) return 'This street is too short to split it here.';
+  return cutStreets(lv, stops, chains, 7) ? 'This street is too short to split it here.' : {root, from: A.s, to: Z.s};
+}
+// The pieces of a street that lie in such a stretch.
+const piecesIn = (lv, {root, from, to}) => lv.roads.map((_, i) => i).filter(i => { const r = lv.roads[i], s = (r.at?.[0] || 0) + lengths(r.pts).pop() / 2; return !r.gone && (r.root ?? i) === root && s >= Math.min(from, to) && s <= Math.max(from, to); });
+// Takes a stretch of a street out of lv, or puts it on another level. Nothing happens when that street is not there. Returns why it is not possible, or null.
+function takeAway(lv, b, chains) {
+  const at = stretchOf(lv, b, chains); if (!at || typeof at === 'string') return at;
   const moved = [];
-  lv.roads.forEach((r, i) => {
-    if (r.gone || rootOf(i) !== root) return; const s = (r.at?.[0] || 0) + lengths(r.pts).pop() / 2; if (s < Math.min(A.s, Z.s) || s > Math.max(A.s, Z.s)) return;
-    if (b.type === 'level') { if ((r.level || 0) !== b.level) { lv.roads[i] = {...r, root, level: b.level, lifted: b.id}; moved.push([i, r.level || 0]); } return; }
-    lv.roads[i] = {...r, root, gone: b.id, lanes: [0, 0], only: undefined}; lv.loose.add(r.a); lv.loose.add(r.b);
-  });
+  for (const i of piecesIn(lv, at)) {
+    const r = lv.roads[i];
+    if (b.type === 'level') { if ((r.level || 0) !== b.level) { lv.roads[i] = {...r, root: at.root, level: b.level, lifted: b.id}; moved.push([i, r.level || 0]); } continue; }
+    lv.roads[i] = {...r, root: at.root, gone: b.id, lanes: [0, 0], only: undefined}; lv.loose.add(r.a); lv.loose.add(r.b);
+  }
   // two streets can't be in the same place on the same level. What the map had like that before is no reason to refuse
   for (const [i, was] of moved) { const q = lv.roads.find((q, j) => j !== i && !q.gone && (q.level || 0) === b.level && was !== b.level && !moved.some(m => m[0] === j) && crossings(lv.roads[i], q).length); if (q) return `On this level it would run into ${q.name || 'another street'}. Choose another one.`; }
   return null;
 }
+// Gives a stretch of a street another line. Nothing happens when that street is not there, or when it is no longer one piece. Returns why it is not possible, or null.
+function moveStreet(lv, b, chains) {
+  const at = stretchOf(lv, b, chains); if (!at || typeof at === 'string') return at;
+  const own = piecesIn(lv, at); if (own.length !== 1) return null;
+  const i = own[0], r = lv.roads[i], turned = at.from > at.to, near = (p, q) => dist(p, q) < 1, ends = [b.pts[0], b.pts.at(-1)], kept = [near(b.to[0], ends[0]), near(b.to.at(-1), ends[1])]; if (turned) kept.reverse();
+  if ([r.a, r.b].some((n, k) => lv.nodes[n].gate && !kept[k])) return 'This street leaves the map here, so this end has to stay.';
+  const over = new Set(lv.roads.filter(q => q !== r && !q.gone && (q.level || 0) === (r.level || 0) && crossings(r, q).length));      // the map lets these cross without a junction, and that stays so
+  lv.roads[i] = {...r, root: at.root, gone: b.id, lanes: [0, 0]}; [r.a, r.b].forEach((n, k) => { if (!kept[k]) lv.loose.add(n); });       // it is not in its own way
+  return layRoad(lv, b, chains, {i, r, kept, over, root: at.root, dots: turned ? turnDots(b.to) : b.to});
+}
+// The dots of a road in the other direction. The mark for a curve belongs to the bit that leads to a dot, so it moves on by one.
+const turnDots = P => { const Q = P.slice().reverse(); return Q.map((p, k) => [p[0], p[1], ...(k && Q[k - 1][2] ? [1] : [])]); };
+// Dots for a line that is there already, so that people can bend it: as few as keep it within FIT metres of where it was. It tries straight bits and curves, and takes what needs fewer.
+const FIT = 1.5;
+function dotsOf(line) {
+  const c = lengths(line), L = c[c.length - 1], all = [0, 1].map(curve => {
+    const at = [0, L], dots = () => at.map((s, k) => [...sample(line, c, s), ...(curve && k ? [1] : [])]);
+    while (at.length < 40) {
+      const S = shape(dots()); let d = FIT, far = -1;
+      for (const s of [...c, ...Array.from({length: Math.floor(L / 8)}, (_, k) => k * 8)]) { const k = project(sample(line, c, s), S).d; if (k > d && at.every(x => Math.abs(x - s) > 4)) { d = k; far = s; } }
+      if (far < 0) break; at.push(far); at.sort((x, y) => x - y);
+    }
+    return dots();
+  });
+  return all[1].length < all[0].length ? all[1] : all[0];
+}
+// A street that got another line is longer or shorter than it was. lv.scale says for each such street how metres along it in the map (o) become metres along it now (s),
+// as [[o, s], ...]; straight in between. alongTo takes a place on a street from one result of extend() to another. d: the direction that the metres are counted in.
+const span = (lv, root) => { const r = lv.roads.find((r, i) => (r.root ?? i) === root); return r ? (r.at?.[0] || 0) + lengths(r.pts).pop() + (r.at?.[1] || 0) : 0; };
+function onScale(K, v, back) {
+  if (!K) return v; const x = back ? 1 : 0, y = 1 - x; let k = 1; while (k < K.length - 1 && v > K[k][x]) k++;
+  const a = K[k - 1], b = K[k]; return v <= a[x] ? a[y] + v - a[x] : v >= b[x] ? b[y] + v - b[x] : a[y] + (v - a[x]) * (b[y] - a[y]) / (b[x] - a[x]);
+}
+function alongTo(from, to, root, d, s) {
+  const A = from.scale?.get(root), B = to.scale?.get(root); if (A === B) return s;
+  const v = onScale(B, onScale(A, +d ? span(from, root) - s : s, true)); return +d ? span(to, root) - v : v;
+}
 // Adds one drawn road to lv. Returns why that is not possible, or null.
 function addRoad(lv, b, chains) {
+  if (b.type === 'move') return moveStreet(lv, b, chains);
   if (b.type === 'gone' || b.type === 'level') return takeAway(lv, b, chains);
   if (b.type === 'split') {                                      // no road, only a place where a street becomes two. Nothing happens when that street is gone
     const p = b.pts[0]; let d = 6, road = -1; lv.roads.forEach((r, i) => { const k = r.gone ? 99 : project(p, r.pts).d; if (k < d) { d = k; road = i; } });
@@ -407,8 +454,13 @@ function addRoad(lv, b, chains) {
     const why = cutStreets(lv, [m], chains, b.near ? 2 : 20); if (why) return 'This street is too short to split it here.';
     lv.nodes[m.node].split = b.id; return null;
   }
-  const B = BUILD[b.type], pts = shape(b.pts), c = lengths(pts), L = c[c.length - 1], name = b.name || 'New road', root = 'b' + b.id, own = b.level ?? (b.over ? 1 : 0), any = b.level !== undefined;      // any: its ends may join streets on every level
-  if (L < 20) return 'A new road has to be at least 20 m long.';
+  return layRoad(lv, b, chains);
+}
+// Lays a road into lv and joins it with what is there. old: a street that gets another line, see moveStreet; without it this is a road that people drew.
+function layRoad(lv, b, chains, old) {
+  const B = old ? old.r : BUILD[b.type], pts = shape(old ? old.dots : b.pts), c = lengths(pts), L = c[c.length - 1], name = b.name || 'New road', root = old ? old.root : 'b' + b.id, own = old ? old.r.level || 0 : b.level ?? (b.over ? 1 : 0), any = !!old || b.level !== undefined;      // any: its ends may join streets on every level
+  const before = old && lengths(old.r.pts).pop(), mine = new Set();
+  if (L < (old ? Math.min(20, before - 1) : 20)) return 'A road has to be at least 20 m long.';
   const meets = [], reach = n => n.ring ? n.ring.r + 14 : JOIN, open = lv.nodes.map((n, i) => i).filter(i => !lv.nodes[i].gate && (!lv.loose.has(i) || lv.roads.some(r => !r.gone && touches(r, i)))), rootOf = i => lv.roads[i].root ?? i;
   // the junction near p. on: the level of the street that is joined there. A junction right above or below that street is another place
   const join = (p, on) => { let best = -1, d = Infinity; for (const i of open) { if (any && on !== undefined && near(lv.nodes[i], p) > 1 && !lv.roads.some(r => !r.gone && touches(r, i) && (r.level || 0) === on)) continue; const k = near(lv.nodes[i], p); if (k < reach(lv.nodes[i]) && k < d) { d = k; best = i; } } return best; };
@@ -416,6 +468,7 @@ function addRoad(lv, b, chains) {
   // both ends: at a junction, on a street, or loose
   for (const end of [0, 1]) {
     const p = end ? pts[pts.length - 1] : pts[0], s = end ? L : 0; let best = -1, d = 5;
+    if (old?.kept[end]) { meets.push({s, node: end ? old.r.b : old.r.a, end: true}); continue; }
     // where streets lie over each other, the end joins the one on its own level, else the one closest to the ground
     lv.roads.forEach((r, i) => { const v = r.level || 0, k = v && !any || r.gone ? 99 : project(p, r.pts).d; if (k >= 5) return; const e = k + (any && v !== own ? 5 + Math.abs(v) : 0); if (best < 0 || e < d) { d = e; best = i; } });
     const n = join(p, best < 0 ? undefined : lv.roads[best].level || 0); if (n >= 0) { meets.push({s, node: n, end: true}); continue; }
@@ -423,13 +476,14 @@ function addRoad(lv, b, chains) {
   }
   // every street on its own level that it crosses on the way becomes a junction
   const X = pts.map(p => p[0]), Y = pts.map(p => p[1]), box = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)];
-  for (let i = 3; i < pts.length; i++) for (let j = 1; j < i - 1; j++) if (crossing(pts[i - 1], pts[i], pts[j - 1], pts[j])) return 'A new road can’t cross itself.';
-  const level = r => !r.gone && (any ? (r.level || 0) === own : !b.over && !r.level);
+  for (let i = 3; i < pts.length; i++) for (let j = 1; j < i - 1; j++) if (crossing(pts[i - 1], pts[i], pts[j - 1], pts[j])) return 'A road can’t cross itself.';
+  const level = r => !r.gone && !old?.over.has(r) && (any ? (r.level || 0) === own : !b.over && !r.level);
+  const home = (r, s) => old && [old.r.a, old.r.b].some((n, k) => old.kept[k] && touches(r, n) && Math.abs(s - (k ? L : 0)) < JOIN);      // they meet at the junction where this street still ends. join() doesn't find the edge of the map
   lv.roads.forEach((r, i) => {
     if (!level(r)) return;
     for (let k = 1; k < r.pts.length; k++) {
       const u = r.pts[k - 1], v = r.pts[k]; if (Math.max(u[0], v[0]) < box[0] || Math.min(u[0], v[0]) > box[2] || Math.max(u[1], v[1]) < box[1] || Math.min(u[1], v[1]) > box[3]) continue;
-      for (let j = 1; j < pts.length; j++) { const t = crossing(pts[j - 1], pts[j], u, v); if (t) meet(c[j - 1] + t[0] * (c[j] - c[j - 1]), sample(pts, c, c[j - 1] + t[0] * (c[j] - c[j - 1])), i, false); }
+      for (let j = 1; j < pts.length; j++) { const t = crossing(pts[j - 1], pts[j], u, v), s = t && c[j - 1] + t[0] * (c[j] - c[j - 1]); if (t && !home(r, s)) meet(s, sample(pts, c, s), i, false); }
     }
   });
   meets.sort((x, y) => x.s - y.s || !!y.end - !!x.end);
@@ -437,39 +491,53 @@ function addRoad(lv, b, chains) {
   for (const m of meets) {
     const was = stops[stops.length - 1], same = was && (m.node !== undefined ? m.node === was.node : m.road === was.road && Math.abs(m.on - was.on) < JOIN);
     if (same && m.s - was.s < 60) { if (m.end && !was.end) stops[stops.length - 1] = m; continue; }
-    if (was && m.s - was.s < 7) return 'Two streets are too close together where the new road meets them. Move it a little.';
+    if (was && m.s - was.s < 7 && !(was.end && m.end && old?.kept[0] && old.kept[1])) return 'Two streets are too close together where this road meets them. Move it a little.';
     stops.push(m);
   }
-  if (!stops.length) return 'A new road has to join a street. Start or end it on one.';
+  if (!stops.length) return 'A road has to join a street. Start or end it on one.';
   const loose = [stops[0].s > 1, stops[stops.length - 1].s < L - 1];
   if (loose.some(Boolean) && !B.lanes[1]) return 'A one-way road has to join a street at both ends, or nobody could get in or out.';
-  if (loose[0] && stops[0].s < 12 || loose[1] && L - stops[stops.length - 1].s < 12) return 'The end of the new road is too close to a street. End it on that street, or further away.';
-  if (new Set(stops.filter(m => m.node !== undefined).map(m => m.node)).size < stops.filter(m => m.node !== undefined).length) return 'A new road can’t come back to a junction it has already joined.';
+  if (loose[0] && stops[0].s < 12 || loose[1] && L - stops[stops.length - 1].s < 12) return 'The end of this road is too close to a street. End it on that street, or further away.';
+  if (new Set(stops.filter(m => m.node !== undefined).map(m => m.node)).size < stops.filter(m => m.node !== undefined).length) return 'A road can’t come back to a junction it has already joined.';
   for (let s = 32; s < L - 32; s += 6) if (stops.every(m => Math.abs(m.s - s) > 30)) {
-    const p = sample(pts, c, s), r = lv.roads.find(r => level(r) && project(p, r.pts).d < 4); if (r) return `The new road lies on top of ${r.name || 'another street'}. Draw it beside that street, or change the street itself.`;
+    const p = sample(pts, c, s), r = (!old || project(p, old.r.pts).d > 2) && lv.roads.find(r => level(r) && project(p, r.pts).d < 4); if (r) return `This road lies on top of ${r.name || 'another street'}. Draw it beside that street, or change the street itself.`;
   }
   const short = cutStreets(lv, stops, chains, 7); if (short) return short;
-  for (const m of stops) if (lv.ends.includes(m.node)) { lv.ends.splice(lv.ends.indexOf(m.node), 1); lv.nodes[m.node] = {...lv.nodes[m.node], end: false}; }      // a dead end that goes on now
+  for (const m of stops) if (lv.ends.includes(m.node) && !(old && m.end && (m.s ? old.kept[1] : old.kept[0]))) { lv.ends.splice(lv.ends.indexOf(m.node), 1); lv.nodes[m.node] = {...lv.nodes[m.node], end: false}; }      // a dead end that goes on now
   for (const e of [0, 1]) if (loose[e]) { const p = e ? pts[pts.length - 1] : pts[0], m = {s: e ? L : 0, node: lv.nodes.length}; lv.nodes.push({x: p[0], y: p[1], gate: false, signal: false, end: true, park: !!b.park}); (b.park ? lv.parks : lv.ends).push(m.node); e ? stops.push(m) : stops.unshift(m); }
   for (let k = 1; k < stops.length; k++) {
     const u = stops[k - 1], v = stops[k], P = lv.nodes[u.node], Q = lv.nodes[v.node], a = [P.x, P.y], z = [Q.x, Q.y];
     let mid = cut(pts, u.s, v.s), skip = p => dist(mid[0], a) > .5 && dist(p, a) < JOIN || dist(mid[mid.length - 1], z) > .5 && dist(p, z) < JOIN;
-    lv.roads.push({a: u.node, b: v.node, pts: [a, ...mid.slice(1, -1).filter(p => !skip(p)), z], cls: b.cls || B.cls, name, lanes: B.lanes.slice(), kmh: b.kmh || B.kmh, level: own, root, at: [u.s, L - v.s], built: b.id, split: B.split});
+    const line = [a, ...mid.slice(1, -1).filter(p => !skip(p)), z];
+    if (old) {                                                   // the first piece keeps the number, and what stands along the street moves with it
+      const r = old.r, at = r.at || [0, 0], k1 = L / before, by = q => q.map(x => Array.isArray(x) ? [x[0] * k1, x[1]] : x * k1), all = {...(r.bumps ? {bumps: by(r.bumps)} : {}), ...(r.walks ? {walks: by(r.walks)} : {}), ...(r.limits ? {limits: Object.fromEntries(Object.entries(r.limits).map(([d, q]) => [d, by(q)]))} : {})};
+      const q = {...r, ...all, ...postsIn(all, u.s, v.s, L), a: u.node, b: v.node, pts: line, root, at: [at[0] + u.s, at[1] + L - v.s], moved: [...(r.moved || []), b.id]}; mine.add(q);
+      if (k === 1) lv.roads[old.i] = q; else { lv.roads.push(q); if (typeof root === 'number') { const ch = chains.get(root) || [root]; ch.splice(ch.indexOf(old.i) + k - 1, 0, lv.roads.length - 1); chains.set(root, ch); } }
+      continue;
+    }
+    lv.roads.push({a: u.node, b: v.node, pts: line, cls: b.cls || B.cls, name, lanes: B.lanes.slice(), kmh: b.kmh || B.kmh, level: own, root, at: [u.s, L - v.s], built: b.id, split: B.split}); mine.add(lv.roads[lv.roads.length - 1]);
+  }
+  if (old) {                                                     // the rest of the street now lies further along it, or less far
+    const x = old.r.at?.[0] || 0, y = x + before, more = L - before, total = y + (old.r.at?.[1] || 0);
+    lv.roads.forEach((r, i) => { if ((r.root ?? i) !== root || mine.has(r)) return; const at = r.at || [0, 0]; lv.roads[i] = {...r, root, at: at[0] >= y - .01 ? [at[0] + more, at[1]] : [at[0], at[1] + more]}; });
+    const was = lv.scale.get(root), knots = (was || [[0, 0], [total, total]]).slice(); for (const s of [x, y]) if (!knots.some(k => Math.abs(k[1] - s) < .01)) knots.push([onScale(was, s, true), s]);
+    lv.scale.set(root, knots.sort((p, q) => p[1] - q[1]).map(([o, s]) => [o, s <= x ? s : s >= y - .01 ? s + more : x + (s - x) * L / before]));
   }
   // a street that leaves a junction right beside another one can't be told apart from it
   for (const m of stops) {
     const arms = lv.roads.filter(r => !r.gone && touches(r, m.node)).map(r => { const q = r.a === m.node ? r.pts : r.pts.slice().reverse(), k = lengths(q); return {r, d: unit(q[0], sample(q, k, Math.min(22, k[k.length - 1])))}; });
-    for (const x of arms) if (x.r.root === root) for (const y of arms) if (y !== x && Math.abs(angleTo(x.d, y.d)) < .3) return `The new road meets ${y.r.name || 'another street'} at too sharp an angle. Let it arrive more from the side.`;
+    const way = old && m.end && (m.s ? old.kept[1] : old.kept[0]) && (() => { const q = m.s ? old.r.pts.slice().reverse() : old.r.pts; return unit(q[0], sample(q, lengths(q), Math.min(22, before))); })();      // how it left this junction before. What was as sharp then is no reason to refuse
+    for (const x of arms) if (mine.has(x.r)) for (const y of arms) if (y !== x && Math.abs(angleTo(x.d, y.d)) < Math.min(.3, way ? Math.abs(angleTo(way, y.d)) - .02 : 1)) return `This road meets ${y.r.name || 'another street'} at too sharp an angle. Let it arrive more from the side.`;
   }
   return null;
 }
 // Where a drawn road should reach the roundabout of radius R at junction n: a spot just outside the circle. From there it has to lead straight to
 // the middle, because a roundabout sorts its streets by the direction they come from. p: where somebody pointed. from: the next point of the road,
 // if there is one. The spot is the one closest to p that is clear of the other streets and can be seen from there, so that the road doesn't run
-// across the circle. own: the id of a drawn road that is being changed, which is not in its own way.
+// across the circle. own: the id of a drawn road that is being changed, or a Set with the pieces of a street, which are not in their own way.
 function ringSpot(level, n, R, p, from, own) {
   const q = level.nodes[n], c = [q.x, q.y], out = R + RIM, turn = a => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))), way = a => Math.atan2(a[1] - c[1], a[0] - c[0]);
-  const arms = level.roads.filter(r => !r.gone && touches(r, n) && (!own || r.built !== own)).flatMap(r => { const L = r.a === n ? r.pts : r.pts.slice().reverse(), k = lengths(L); return [out, 22].map(s => way(sample(L, k, Math.min(s, k[k.length - 1])))); });
+  const arms = level.roads.filter(r => !r.gone && touches(r, n) && !(own instanceof Set ? own.has(r) : own && r.built === own)).flatMap(r => { const L = r.a === n ? r.pts : r.pts.slice().reverse(), k = lengths(L); return [out, 22].map(s => way(sample(L, k, Math.min(s, k[k.length - 1])))); });
   const far = from ? dist(from, c) : 0, seen = far > out ? Math.acos(out / far) * .9 : 0, goal = dist(p, c) > R / 2 ? way(p) : from ? way(from) : null; if (goal === null) return c;      // the middle itself: any side will do, once it is known where the road goes
   let best = goal, cost = Infinity;
   for (let k = 0; k < 126; k++) { const a = goal + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * .05, gap = Math.min(9, ...arms.map(x => turn(x - a))), v = turn(a - goal) + Math.max(0, .5 - gap) * 50 + (seen ? Math.max(0, turn(a - way(from)) - seen) * 10 : 0); if (v < cost - 1e-6) { cost = v; best = a; } }
@@ -510,11 +578,11 @@ function reseat(old, fresh, plan) {
   const outs = (o, n) => Object.fromEntries(Object.entries(o).map(([l, list]) => [l, list.map(a => arm(a, n) ?? far(a)).filter(j => j !== undefined)]).filter(x => x[1].length));      // the streets by which a lane may leave the roundabout at junction n
   const entry = j => out.roads[j] || (out.roads[j] = {});
   for (const root of new Set(Object.keys(plan.roads).filter(i => old.roads[i]).map(i => rootOf(old, +i)))) for (const j of P.get(root) || []) {
-    const s = from(fresh, j) + full(fresh, j) / 2, list = O.get(root), i = list.find(i => s >= from(old, i) && s <= from(old, i) + full(old, i)) ?? list[list.length - 1], e = plan.roads[i];
+    const s = alongTo(fresh, old, root, 0, from(fresh, j) + full(fresh, j) / 2), list = O.get(root) || [], i = list.find(i => s >= from(old, i) && s <= from(old, i) + full(old, i)) ?? list[list.length - 1], e = plan.roads[i];
     if (e) for (const f of ['lanes', 'kmh', 'bus', 'only', 'noLorry', 'round']) if (e[f] !== undefined) entry(j)[f] = Array.isArray(e[f]) ? e[f].slice() : e[f];
   }
   // speed signs and bumps stay where they are: the piece of the street at that place, and the metres along it
-  const spot = (i, d, m) => { const at = (lv, j) => lv.roads[j].at?.[d] || 0, s = at(old, i) + m, j = (P.get(rootOf(old, i)) || []).find(j => s >= at(fresh, j) && s < at(fresh, j) + full(fresh, j)); return j === undefined ? null : [j, Math.round(s - at(fresh, j))]; };
+  const spot = (i, d, m) => { const at = (lv, j) => lv.roads[j].at?.[d] || 0, s = alongTo(old, fresh, rootOf(old, i), d, at(old, i) + m), j = (P.get(rootOf(old, i)) || []).find(j => s >= at(fresh, j) && s < at(fresh, j) + full(fresh, j)); return j === undefined ? null : [j, Math.round(s - at(fresh, j))]; };
   for (const i in plan.roads) if (old.roads[i]) {
     for (const d in plan.roads[i].limits || {}) for (const [m, kmh] of plan.roads[i].limits[d]) { const q = spot(+i, d, m); if (q) { const e = entry(q[0]), L = e.limits || (e.limits = {}); (L[d] || (L[d] = [])).push([q[1], kmh]); } }
     for (const m of plan.roads[i].bumps || []) { const q = spot(+i, 0, m); if (q) { const e = entry(q[0]); (e.bumps || (e.bumps = [])).push(q[1]); } }
@@ -569,7 +637,7 @@ class Network {
       const e = plan.roads[i] || {};
       return {id: i, key: 'r' + i, a: r.a, b: r.b, pts: r.pts, name: r.name, cls: r.cls, level: r.level, lanes: !r.gone && e.lanes || r.lanes,
         kmh: e.kmh || r.kmh, bus: e.bus || [false, false], only: e.only || r.only || [false, false], noLorry: !!(e.noLorry ?? r.noLorry), round: e.round ?? !!r.round, arrows: e.arrows || {}, joins: e.joins || {}, first: e.first || {}, exits: e.exits || {}, extra: e.extra, limits: {0: all(r, e, 'limit', 0), 1: all(r, e, 'limit', 1)}, bumps: all(r, e, 'bump'), walks: all(r, e, 'walk'), trim: [0, 0],
-        root: r.root ?? i, at: r.at || [0, 0], built: r.built, split: r.split};
+        root: r.root ?? i, at: r.at || [0, 0], built: r.built, split: r.split, moved: !!r.moved};
     }).filter(r => r.lanes[0] + r.lanes[1] > 0);
     // A point where just two stretches meet is no junction: vehicles drive on, and only the number of lanes may change.
     const arms = this.nodes.map(() => []); for (const r of this.roads) { arms[r.a].push(r); arms[r.b].push(r); }
@@ -611,7 +679,7 @@ class Network {
     const map = this.level.map || this.level; if (!twins.has(map)) twins.set(map, findTwins(map));
     twins.get(map).forEach((group, set) => {
       const all = group.map(({i, flip, lat}) => {
-        const own = this.roads.filter(r => r.root === i), lanes = [0, 1].map(d => Math.max(0, ...own.map(r => r.lanes[d]))), way = Math.sign(lanes[0]) - Math.sign(lanes[1]);
+        const own = this.roads.filter(r => r.root === i && !r.moved), lanes = [0, 1].map(d => Math.max(0, ...own.map(r => r.lanes[d]))), way = Math.sign(lanes[0]) - Math.sign(lanes[1]);
         return {own, flip, lat, n: Math.max(0, ...own.map(r => r.lanes[0] + r.lanes[1])), way: (flip ? -way : way) * this.side};       // way: 1 when its traffic belongs on the right of the line
       }).filter(t => t.n);
       if (all.length < 2) return;
@@ -2092,7 +2160,8 @@ class Sim {
     // where a place on the old street is on the new one, now that it may be cut into other pieces
     const was = l => old.chain(l.road.root, l.dir), now = l => net.chain(l.road.root, l.dir), spot = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < .5;
     const same = l => l.road.id < 0 || was(l).length === 1 && now(l).length === 1, twin = l => l.road.id < 0 ? net.byKey.get(l.key) : now(l)[0];
-    const moved = (l, pos) => { if (same(l)) return twin(l); const all = now(l); let k = all.length - 1; while (k > 0 && all[k].abs > l.abs + pos) k--; return all[k]; };
+    const place = (l, pos) => alongTo(old.level, net.level, l.road.root, l.dir, l.abs + Math.max(pos, 0)) + Math.min(pos, 0);      // a street may have got another line, and then it is longer or shorter
+    const moved = (l, pos) => { if (same(l)) return twin(l); const all = now(l); const s = place(l, pos); let k = all.length - 1; while (k > 0 && all[k].abs > s) k--; return all[k]; };
     const end = l => { if (same(l)) return twin(l); const list = was(l), all = now(l); return all.find(x => spot(net.nodes[x.to], old.nodes[l.to])) || (list[list.length - 1] === l ? all[all.length - 1] : undefined); };
     const slide = (i, a, b) => same(a) ? i : clamp(i - a.ext.kerb + b.ext.kerb, 0, b.n - 1);
     cars.sort((a, b) => b.link.abs + b.pos - a.link.abs - a.pos);
@@ -2104,7 +2173,7 @@ class Sim {
     for (const c of cars) {
       const l = moved(c.link, Math.max(c.pos, 0)), p = c.prev && end(c.prev);
       c.granted = null; c.wait = 0; c.halted = false; c.door = 0; if (c.quit) c.quit = net.byKey.get(c.quit.key) || null;
-      if (l && !same(c.link)) { c.pos += c.link.abs - l.abs; c.lane = slide(c.lane, c.link, l); }
+      if (l && !same(c.link)) { c.pos = place(c.link, c.pos) - l.abs; c.lane = slide(c.lane, c.link, l); }
       if (p) c.prevLane = slide(c.prevLane, c.prev, p);
       if (!l || c.lane >= l.n) continue;
       if (c.goal) { const to = net.seat(c.goal, c.to, c.type < 3, c.luck, isBus(c.type)); c.dest = to.dest; c.spot = to.spot; }
@@ -2133,7 +2202,7 @@ class Sim {
     this.waiting = this.waiting.filter(w => {
       const gate = old.nodes[w.link.from].gate, k = net.byKey.get(w.link.key), l = gate && !w.at ? k && k.from === w.link.from ? k : net.nodes[w.link.from].out[0] : moved(w.link, w.at);
       if (!l || l.only && !isBus(w.c.type)) return false;
-      if (w.at) w.at = Math.max(w.at + w.link.abs - l.abs, 1);
+      if (w.at) w.at = Math.max(place(w.link, w.at) - l.abs, 1);
       if (w.c.goal) { const to = net.seat(w.c.goal, w.c.to, w.c.type < 3, w.c.luck, isBus(w.c.type)); w.c.dest = to.dest; w.c.spot = to.spot; }
       if (w.c.line) { w.c.line = net.buses.find(b => b.index === w.c.line.index); if (!w.c.line) return false; w.link = w.c.line.links[0]; return true; }
       w.link = l; return this._hop(w.c, l) !== undefined;
@@ -2194,5 +2263,5 @@ function goesFirst(level) {
   if (lon > -11 && lon < -5 && lat > 51 && lat < 56) return is('right', true);      // Ireland
   const own = LAWS.find(b => lon > b[2] && lat > b[3] && lon < b[4] && lat < b[5]); return own ? is(own[0], own[1]) : is('left');
 }
-root.Traffic = {goesFirst, postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, lotsOn, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, GUARD, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
+root.Traffic = {goesFirst, postsAlong, postsTurned, SAME, BESIDE, RANKS, BUILD, RIM, extend, turnDots, dotsOf, ringSpot, reseat, shape, project, WHY, KINDS, LOTS, PLACES, MOST_PLACES, lotOf, placesOf, lotKey, lotsOn, fitting, countArea, countEdge, edgesOf, matchEdges, inPoly, unitsAt, ringFits, Network, Sim, Demand, check, measure, TYPES, TIMES, DAYS, WEEKDAY, CLOCK, hourOf, busyBy, amountAt, tidyAmount, MOST, LONGEST, LANE, DT, STUCK, AMBER, WALK, WALK_MOST, GUARD, PACE, LEVELS, LEVEL, STEEP, meetAt, slopeOf, dist, unit, sample, lengths, offsetLine, pointSeg, clamp, isBus};
 })(typeof self !== 'undefined' ? self : globalThis);

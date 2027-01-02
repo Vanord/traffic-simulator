@@ -275,6 +275,17 @@ A traffic simulator that runs in the browser.
 - A new road between two ends of one street takes over its name, kind (`cls`) and limit (`links` in `app.js`), so that it counts as the same street at junctions and for through traffic.
 - Check: `node tests/gone.js data/london.json`.
 
+## Streets with another line
+
+- In a plan: an entry `{id, type: 'move', pts: [start, between, end], of, to}` in `plan.built` gives that stretch of a street another line. It finds the stretch by place, like a deleted street does. `to` has the new points from start to end, written like the `pts` of a drawn road, with the middle of a roundabout at an end that lies on one.
+- It stays the same street: `road.root`, number, lanes, name, level and limit are kept, so trips still go there and a test compares it with today's. Its pieces have `road.moved`, the ids of all entries that moved them. `layRoad` does the work for these and for drawn roads, so both make junctions and are refused for the same reasons. What was there before is no reason to refuse: a sharp corner at a junction that the street keeps, or a street that it crosses without a junction.
+- An end closer than 1 m to where it was keeps its junction. Any other end joins what is there, or becomes a dead end. Like a deleted street, this can leave a gap (`hasGaps`). An end at the edge of the map can't move.
+- The street is longer or shorter afterwards. `level.scale` says how metres along it in the map become metres along it now, and `alongTo` uses it in `reseat` and `Sim.adopt`, so bumps, signs, crossings and vehicles keep their place.
+- In the page, `dotsOf` finds few dots for the line that is there, within 1.5 m of it. Changing the latest entry again replaces it. If something came after it in the list, a new entry is added, which starts from the line that people see. The list of changes shows them as one change, and removes them together.
+- A drawn road that is older than a move comes before it in the list, and could not join the street where it is now. `listWith` then puts the road after it, if that leaves fewer loose ends.
+- Streets of a large roundabout (`loopOf`) can't be moved in the page.
+- Check: `node tests/moved.js data/london.json`.
+
 ## Streets on top of each other
 
 - Two carriageways between the same two junctions often have the same line after an import, because the importer straightens streets. It joins opposite one-way halves into one street, but not two that run the same way or a one-way street beside a two-way one.
