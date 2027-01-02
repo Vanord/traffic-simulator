@@ -38,7 +38,19 @@ A traffic simulator that runs in the browser.
 
 - Vehicles on a roundabout never stop to let others in, close up behind each other, and enter only when the street they leave by has room for them (`Sim._wayOut`).
 - Lane choices on the roundabout itself are in `nodes[id].joins = {arm: {lane: [refs]}}`. The entries use `roads[id].joins`, as at crossroads.
+- `nodes[id].ring = {r, lanes, more}`: the radius (up to 50 m), one to four lanes, and `more: {road: 1}` for one more lane on the outside of the stretch behind that street. With more than two lanes the island needs a radius of at least 6 m, or `check` refuses the plan.
+- The stretches of such a roundabout are roads that the network makes, with a negative `id`. A large roundabout (below) consists of ordinary streets with an `id` of 0 or more. Both have `road.ring`, so test `road.id < 0` where only the made ones are meant.
 - `node tests/roundabouts.js - data/london.json 1.6` builds roundabouts under heavy traffic and looks for lock-ups.
+
+## Large roundabouts, and lanes on a part
+
+- A roundabout with a radius over 34 m, such as one over a motorway, stays what it is on the map: a circle of one-way streets. Each stretch keeps its own lanes, limit, level and lights. The importer marks them with `round: true` on the road, and `plan.roads[id].round` turns that on or off.
+- `Network._loops` looks for marked streets that form a closed circle in the right direction, and makes `rings['c' + lowest road number]` with `loop: true`. Its junctions have `onLoop`. Without a closed circle the mark does nothing. `circleOf(i)` finds the circle through a street, for the button "Make this circle a roundabout".
+- Entries give way to the traffic going round, and everything in "Exits for each lane into a roundabout" works there too. Trips that would end on the circle end on the nearest street beside it.
+- Lanes follow an order (`_orderly`) on large roundabouts, and on made ones with three or more lanes or an extra lane on a part. Exits take lanes from the kerb, as many as they have. A lane ends at an exit when the next stretch has fewer. Made roundabouts with one or two lanes work as before.
+- A bypass to the first exit is an ordinary one-way road in `plan.built`, with the name "Bypass". The button (`bypass` in `app.js`) only draws it. It cuts two streets, so `reseat` follows the pieces to keep the exits of the lanes (`far`).
+- Not read from the map yet: which lane leads to which exit (`turn:lanes`, `destination:lanes`), and an extra lane on the last metres before the circle.
+- Check: `node tests/large-roundabouts.js data/london.json`, or with an .osm file behind it.
 
 ## Lights
 
@@ -79,7 +91,9 @@ A traffic simulator that runs in the browser.
 - `Demand` draws the same trips for every plan, but a trip out of an empty car park is dropped, and that depends on how many cars got there. So two plans can differ by a few vehicles.
 - A car park is known by its outline (`lotKey`). It keeps its cars when the plan changes, unless its outline, type or number of places does.
 - The importer puts car parks in `level.parking`: `{use, places, guess, name, x, y, pts}`. `guess` marks a number worked out from the area and the levels. The type comes from the tags and the name, then from the grounds around it, then from the nearest station, airport, hospital or large shop. Places along a street are left out. Lanes inside a car park (`service=parking_aisle`) are not drawn as streets.
-- Car parks of the map only have a sign, and no traffic of their own, so the traffic of old maps stays as it is. "Use this car park" (`takeLot` in `app.js`) makes one an area. Maps wider than 12 km don't ask for car parks, and maps of 1.5 to 12 km only for those with an outline of more than 200 m.
+- Car parks of the map work at once, but bring no extra traffic, or a centre with thousands of places would lock up. `Demand.swap` lets a car park stand in for the place where a trip ends or starts: as many trips as the car parks typically have together, and at most 70% of the trips by car that end or start somewhere other than home (`SWAP`). The random numbers for that come from the twelve that `Demand.one` draws anyway. `trip.plain` is the trip without the car park, for when nobody is parked there or no way leads to it. Trips of areas with settings of their own are not touched.
+- What the person changes on them is in the plan as `lots: [{at: [x, y], use, places}]`, by position. `lotsOn` puts both together, and leaves out car parks under an area that is marked as something. They are no areas and don't count towards `MOST_AREAS`. One with no street within 250 m (`FAR_STREET`) gets no cars.
+- Maps wider than 12 km don't ask for car parks, and maps of 1.5 to 12 km only for those with an outline of more than 200 m.
 - The built-in cities have no `parking`. Older saved maps get it with "Import again".
 - A car park at the end of a drawn road (`park: true`) is something else: it has no type and no number of places.
 - Check: `node tests/parking.js data/london.json`.
