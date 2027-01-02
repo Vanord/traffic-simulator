@@ -76,7 +76,7 @@ Press **Put up signs** on the map, choose a sign, and click a street.
 | --- | --- |
 | Speed limit | Stands on the side you click, and counts up to the next sign or junction. Choose **Whole street** to set both directions of the whole street. |
 | Speed bump | Lies across all lanes. Vehicles slow down for it. |
-| Crossing with lights | People press a button to cross. See [Traffic lights](Traffic-lights#crossings-for-people-on-foot). |
+| Crossing | People cross here, with lights, without lights or with a school guard. See [Traffic lights](Traffic-lights#crossings-for-people-on-foot). |
 | No lorries | Counts for the whole street. |
 | Give way, Stop, Main road | Go to the nearest junction of that street. |
 

@@ -81,7 +81,7 @@ class View {
     this.roads = net.roads.map(r => ({r, path: line(r.mid), w: (r.lanes[0] + r.lanes[1]) * W}));
     // the shadow of a bridge stops short of its ends, so that it does not fall on the same street where that comes down
     for (const x of this.roads) if (x.r.level > 0) { const c = T.lengths(x.r.mid), L = c[c.length - 1], e = Math.min(8, L / 2); x.shade = line([T.sample(x.r.mid, c, e), ...x.r.mid.filter((_, i) => c[i] > e && c[i] < L - e), T.sample(x.r.mid, c, L - e)]); }
-    this.names = []; this.signs = this.posts(net); this.bumps = this.humps(net); this.walks = net.walks.map(w => ({p: w.p, d: w.d, w: w.w, level: w.road.level, walk: w, post: {kind: 'walk', i: w.road.id, k: w.k}}));
+    this.names = []; this.signs = this.posts(net); this.bumps = this.humps(net); this.walks = net.walks.map(w => ({p: w.p, d: w.d, w: w.w, level: w.road.level, kind: w.kind, walk: w, post: {kind: 'walk', i: w.road.id, k: w.k}}));
     // for the view of a whole city: all main streets in one shape, all others in another
     this.far = [new Path2D(), new Path2D(), new Path2D()];
     const box = (o, P, m) => { const X = P.map(p => p[0]), Y = P.map(p => p[1]); o.box = [Math.min(...X) - m, Math.min(...Y) - m, Math.max(...X) + m, Math.max(...Y) + m]; };
@@ -146,10 +146,10 @@ class View {
     g.save(); g.transform(d[0], d[1], -d[1], d[0], p[0], p[1]); g.fillStyle = fill; g.fillRect(-1.3, -w / 2, 2.6, w); g.fillStyle = mark; g.beginPath();
     for (let y = -w / 2 + .4; y < w / 2 - .5; y += 1.6) { g.moveTo(-1.1, y); g.lineTo(-1.1, y + 1); g.lineTo(-.1, y + .5); g.moveTo(1.1, y); g.lineTo(1.1, y + 1); g.lineTo(.1, y + .5); } g.fill(); g.restore();
   }
-  // A crossing with lights: bars across the whole street, with a line on both sides where vehicles wait. mark: the colour of the bars. ground: what lies under them.
-  walk(g, {p, d, w}, mark, ground) {
+  // A crossing for people on foot: bars across the whole street, or two rows of dots where a school guard works. walkers() adds the lights, if it has any. mark: the colour of the bars. ground: what lies under them.
+  walk(g, {p, d, w, kind}, mark, ground) {
     g.save(); g.transform(d[0], d[1], -d[1], d[0], p[0], p[1]); if (ground) { g.fillStyle = ground; g.fillRect(-1.9, -w / 2, 3.8, w); } g.fillStyle = mark; const n = Math.max(2, Math.round(w / 1.1)), b = w / n;
-    for (let i = 0; i < n; i++) g.fillRect(-1.5, -w / 2 + (i + .25) * b, 3, b / 2); g.restore();
+    for (let i = 0; i < n; i++) if (kind === 'guard') { g.fillRect(-1.6, -w / 2 + (i + .25) * b, .55, b / 2); g.fillRect(1.05, -w / 2 + (i + .25) * b, .55, b / 2); } else g.fillRect(-1.5, -w / 2 + (i + .25) * b, 3, b / 2); g.restore();
   }
   // People on foot: list = [{side, y, go}], see Sim._walk. They walk across a street w wide at p, where d is the way the street runs.
   people(g, p, d, w, list) {
@@ -159,13 +159,19 @@ class View {
       g.beginPath(); g.arc(x, v, r, 0, 7); g.fillStyle = ['#ffd166', '#7bdff2', '#f7aef8', '#b8f2a0'][Math.floor((f.y + 1) * 20) % 4]; g.fill(); g.lineWidth = r * .4; g.strokeStyle = '#14181c'; g.stroke();
     });
   }
+  // A school guard in yellow with a round stop sign: in the middle of the street while children cross, otherwise at the kerb.
+  guard(g, w) {
+    const out = w.live.phase > 1, s = out ? 0 : w.w / 2 + 1, y = out ? 0 : 2.4, x = w.p[0] + w.d[0] * y - w.d[1] * s, v = w.p[1] + w.d[1] * y + w.d[0] * s, r = Math.max(.6, 2.2 / this.cam.z), dot = (a, b, k, fill, edge) => { g.beginPath(); g.arc(a, b, k, 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = r * .35; g.strokeStyle = edge; g.stroke(); };
+    dot(x, v, r, '#e6ff00', '#14181c'); dot(x + r * 1.3, v - r * 1.3, r * .9, '#e02020', '#fff');
+  }
   // The lights and the people at crossings, and the people at junctions while the lights have a step in which every street waits.
-  walkers(g, net) {
+  walkers(g, net, schoolTime) {
     const z = this.cam.z, a = this.rect, in_ = p => p[0] > a[0] && p[0] < a[2] && p[1] > a[1] && p[1] < a[3];
     for (const q of this.walks) if (q.level >= 0 && in_(q.p)) {
-      const w = q.walk; g.strokeStyle = ['#ff3b30', '#ffb300', '#35d45c'][net.walkLight(w)]; g.lineWidth = Math.max(.9, 3 / z);
-      for (const l of w.road.lanes.map((n, d) => n && net.along(w.road.id, d).find(l => l.road === w.road))) if (l) { const at = l.walks.find(x => x.walk === w).at, A = l.lanes.map((k, i) => T.sample(k.pts, k.cum, Math.max(0, at[i] - 2.6))), e = l.dir ? [-w.d[0], -w.d[1]] : w.d, h = 1.3 * net.side, B = A[A.length - 1]; g.beginPath(); g.moveTo(A[0][0] - e[1] * h, A[0][1] + e[0] * h); g.lineTo(B[0] + e[1] * h, B[1] - e[0] * h); g.stroke(); }
+      const w = q.walk; if (!w.kind) { g.strokeStyle = ['#ff3b30', '#ffb300', '#35d45c'][net.walkLight(w)]; g.lineWidth = Math.max(.9, 3 / z);
+      for (const l of w.road.lanes.map((n, d) => n && net.along(w.road.id, d).find(l => l.road === w.road))) if (l) { const at = l.walks.find(x => x.walk === w).at, A = l.lanes.map((k, i) => T.sample(k.pts, k.cum, Math.max(0, at[i] - 2.6))), e = l.dir ? [-w.d[0], -w.d[1]] : w.d, h = 1.3 * net.side, B = A[A.length - 1]; g.beginPath(); g.moveTo(A[0][0] - e[1] * h, A[0][1] + e[0] * h); g.lineTo(B[0] + e[1] * h, B[1] - e[0] * h); g.stroke(); } }
       if (z > 2) this.people(g, w.p, w.d, w.w, w.live.folk);
+      if (w.kind === 'guard' && (schoolTime || w.live.folk.length)) this.guard(g, w);
     }
     if (z > 2) for (const {n} of this.areas) if (n.steps?.length && !net.rings[n.id] && !Object.keys(n.steps[n.now]).length && this.sees(n.box) && n.in.every(l => l.phase >= 0))
       for (const m of n.mouths) this.people(g, [m.p[0] - m.d[0] * 1.5, m.p[1] - m.d[1] * 1.5], m.d, m.h * 2, [0, 1, 2, 3].map(i => ({side: i % 2, y: Math.sin(n.id * 7 + i * 2.3), go: Math.max(0, n.clock * T.PACE - i * .5)})).filter(f => f.go < m.h * 2 + 1.6));
@@ -442,9 +448,11 @@ class View {
       const p = l.lanes[0].pts, q = l.lanes[l.n - 1].pts, A = p[p.length - 1], B = q[q.length - 1], e = l.end, h = 1.3 * net.side;
       g.beginPath(); g.moveTo(A[0] - e[1] * h, A[1] + e[0] * h); g.lineTo(B[0] + e[1] * h, B[1] - e[0] * h); g.stroke();
     }
-    if (z > .7 && !this.city) this.walkers(g, net);
+    const under = extra.ghost?.walk;                             // a crossing is marked below the people on it, a sign above everything
+    if (under && !this.city) this.ghost(g, extra.ghost);
+    if (z > .7 && !this.city) this.walkers(g, net, sim.demand.schoolTime);
     if (extra.signs && !this.city) this.drawSigns(g); else this.seen = [];
-    if (extra.ghost && !this.city) this.ghost(g, extra.ghost);
+    if (extra.ghost && !under && !this.city) this.ghost(g, extra.ghost);
     if (extra.pave) this.paving(g, extra.pave);
     this.pluses(g, extra.zone);
     if (extra.joins) this.dots(g, extra.joins);
