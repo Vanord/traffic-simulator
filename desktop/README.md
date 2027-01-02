@@ -4,6 +4,7 @@ City traffic lab as an app for Windows and Linux. It is an [Electron](https://ww
 
 - `main.js`: the window, the address `app://lab/` that serves the files, and what opens outside the app.
 - `package.json`: the versions of the tools, and which files go into the app (`extraResources`).
+- `overrides` in `package.json`: newer versions of packages that electron-builder brings along, because the ones it asks for have known security holes. They only run while the app is built and are not in the app. electron-builder 27 asks for fixed versions itself, so remove the overrides when updating to it, and check with `npm audit`.
 - `test.js`: starts the built app and uses it: tries junction types, saves a file, restarts, opens links.
 
 ## Try it
