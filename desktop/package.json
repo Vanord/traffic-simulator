@@ -92,5 +92,11 @@
     "electron-builder": "^26.18.0",
     "playwright-core": "^1.66.1"
   },
-  "desktopName": "city-traffic-lab.desktop"
+  "desktopName": "city-traffic-lab.desktop",
+  "overrides": {
+    "tar@7": "^8.2.1",
+    "minimatch@9": "^11.0.8",
+    "minimatch@10": "^11.0.8",
+    "semver@~7.7.3": "^7.8.6"
+  }
 }
