@@ -930,15 +930,10 @@
  "Streets on different levels pass over or under each other without a junction. This street comes up or down to the junctions at its two ends. Split it first to change only a part.": "Straßen auf verschiedenen Ebenen führen ohne Kreuzung über- oder untereinander hindurch. Diese Straße steigt oder fällt zu den Kreuzungen an ihren beiden Enden. Teile sie zuerst, um nur einen Abschnitt zu ändern.",
  "On this level it would run into another street. Choose another one.": "Auf dieser Ebene würde sie mit einer anderen Straße zusammenstoßen. Wähle eine andere Ebene.",
  "On this level it would run into {0}. Choose another one.": "Auf dieser Ebene würde sie mit {0} zusammenstoßen. Wähle eine andere Ebene.",
- "A map can have 20 areas. Delete one first.": "Eine Karte kann 20 Gebiete haben. Lösche zuerst eins.",
  "Car park": "Parkplatz",
- "Type": "Art",
  "Parking places": "Stellplätze",
  "The number of places is an estimate from the size of the car park.": "Die Zahl der Stellplätze ist nach der Größe des Parkplatzes geschätzt.",
  "The number of places comes from the map.": "Die Zahl der Stellplätze stammt aus der Karte.",
- "The type is worked out from the map. You can change both.": "Die Art ist aus der Karte abgeleitet. Du kannst beides ändern.",
- "This car park has no traffic of its own yet. Use it to let vehicles come and go, and to change its type and its places.": "Dieser Parkplatz hat noch keinen eigenen Verkehr. Nutze ihn, damit Fahrzeuge kommen und wegfahren, und um Art und Stellplätze zu ändern.",
- "Use this car park": "Diesen Parkplatz nutzen",
  "{0} of {1} places taken.": "{0} von {1} Stellplätzen belegt.",
  "{0} {0|vehicle|vehicles} found it full.": "{0} {0|Fahrzeug fand|Fahrzeuge fanden} ihn voll vor.",
  "Type of car park": "Art des Parkplatzes",
@@ -1006,5 +1001,10 @@
  "This circle can’t be a roundabout as it is. A mini roundabout on it may be the reason.": "Dieser Kreis kann so kein Kreisverkehr sein. Der Grund kann ein Minikreisverkehr darauf sein.",
  "Share the exits": "Ausfahrten aufteilen",
  "Large roundabouts, where lanes can be kept for certain exits": "Große Kreisverkehre, deren Spuren nur für bestimmte Ausfahrten gelten können",
- "There is no room for that many lanes. Choose a larger roundabout.": "Für so viele Spuren ist kein Platz. Wähle einen größeren Kreisverkehr."
+ "There is no room for that many lanes. Choose a larger roundabout.": "Für so viele Spuren ist kein Platz. Wähle einen größeren Kreisverkehr.",
+ "A map can have {0} areas. Delete one first.": "Eine Karte kann {0} Gebiete haben. Lösche zuerst eins.",
+ "No street of this map is close to it, so nobody parks here.": "Keine Straße dieser Karte liegt in der Nähe, deshalb parkt hier niemand.",
+ "You chose the number of places.": "Die Zahl der Stellplätze hast du gewählt.",
+ "The type is worked out from the map.": "Die Art ist aus der Karte abgeleitet.",
+ "Its cars are part of the usual traffic of this map. For extra traffic, draw an area over it and mark that as a car park.": "Seine Autos gehören zum üblichen Verkehr dieser Karte. Für zusätzlichen Verkehr zeichne ein Gebiet darüber und markiere es als Parkplatz."
 }

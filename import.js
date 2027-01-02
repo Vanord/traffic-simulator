@@ -781,6 +781,7 @@ function carryPlan(old, fresh, plan, more = []) {                 // more: split
   for (const k of ['days', 'kinds']) if (plan[k]) out[k] = JSON.parse(JSON.stringify(plan[k]));
   if (plan.areas) out.areas = plan.areas.map(a => ({...a, pts: a.pts.map(p => mv(p).map(Math.round))}));
   let edges = []; if (plan.edges) { edges = T.matchEdges(T.edgesOf(plain), plan.edges.map(e => ({...e, at: mv(e.at)})), 60).map(([E, e]) => ({...e, at: E.at.map(Math.round)})); if (edges.length) out.edges = edges; }
+  if (plan.lots) { const lots = T.matchEdges((plain.parking || []).map(o => ({at: [o.x, o.y]})), plan.lots.map(e => ({...e, at: mv(e.at)})), 30).map(([E, e]) => ({...e, at: E.at.map(Math.round)})); if (lots.length) out.lots = lots; }
   return {plan: out, kept: kept + built.length + edges.length, all: items.length + (plan.built || []).length + (plan.edges || []).length};
 }
 // ---- a city in a link ----

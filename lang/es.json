@@ -930,15 +930,10 @@
  "Streets on different levels pass over or under each other without a junction. This street comes up or down to the junctions at its two ends. Split it first to change only a part.": "Las calles de niveles distintos pasan unas sobre otras sin cruce. Esta calle sube o baja hasta los cruces de sus dos extremos. Divídela primero para cambiar solo una parte.",
  "On this level it would run into another street. Choose another one.": "En este nivel chocaría con otra calle. Elige otro nivel.",
  "On this level it would run into {0}. Choose another one.": "En este nivel chocaría con {0}. Elige otro nivel.",
- "A map can have 20 areas. Delete one first.": "Un mapa puede tener 20 zonas. Borra una primero.",
  "Car park": "Aparcamiento",
- "Type": "Tipo",
  "Parking places": "Plazas de aparcamiento",
  "The number of places is an estimate from the size of the car park.": "El número de plazas es una estimación según el tamaño del aparcamiento.",
  "The number of places comes from the map.": "El número de plazas viene del mapa.",
- "The type is worked out from the map. You can change both.": "El tipo se deduce del mapa. Puedes cambiar ambos.",
- "This car park has no traffic of its own yet. Use it to let vehicles come and go, and to change its type and its places.": "Este aparcamiento aún no tiene tráfico propio. Úsalo para que lleguen y salgan vehículos, y para cambiar su tipo y sus plazas.",
- "Use this car park": "Usar este aparcamiento",
  "{0} of {1} places taken.": "{0} de {1} plazas ocupadas.",
  "{0} {0|vehicle|vehicles} found it full.": "{0} {0|vehículo lo encontró|vehículos lo encontraron} lleno.",
  "Type of car park": "Tipo de aparcamiento",
@@ -1006,5 +1001,10 @@
  "This circle can’t be a roundabout as it is. A mini roundabout on it may be the reason.": "Este círculo no puede ser una rotonda tal como está. Quizá se deba a una minirrotonda en él.",
  "Share the exits": "Repartir las salidas",
  "Large roundabouts, where lanes can be kept for certain exits": "Rotondas grandes, cuyos carriles pueden reservarse para ciertas salidas",
- "There is no room for that many lanes. Choose a larger roundabout.": "No hay espacio para tantos carriles. Elige una rotonda más grande."
+ "There is no room for that many lanes. Choose a larger roundabout.": "No hay espacio para tantos carriles. Elige una rotonda más grande.",
+ "A map can have {0} areas. Delete one first.": "Un mapa puede tener {0} zonas. Borra una primero.",
+ "No street of this map is close to it, so nobody parks here.": "Ninguna calle de este mapa está cerca, así que nadie aparca aquí.",
+ "You chose the number of places.": "Elegiste el número de plazas.",
+ "The type is worked out from the map.": "El tipo se deduce del mapa.",
+ "Its cars are part of the usual traffic of this map. For extra traffic, draw an area over it and mark that as a car park.": "Sus coches forman parte del tráfico habitual de este mapa. Para añadir tráfico, dibuja una zona encima y márcala como aparcamiento."
 }
