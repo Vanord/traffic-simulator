@@ -9,10 +9,11 @@ Click any junction on the map to change it. Streets that arrive there get a lett
 | **Crossroads** | Traffic from the smaller streets waits for the bigger ones, unless you put up other signs. Between streets of the same size, the law of the country decides. |
 | **Mini roundabout** | A painted circle that everybody drives round. Real ones suit slow streets with one lane each way. |
 | **Roundabout** | A real island. Traffic already going round has priority. |
+| **No junction** | Every lane just leads on, and nobody stops or gives way. This works only where no way through crosses another, for example where a street joins with lanes of its own. Turns that would cross are closed. |
 
 Both kinds of roundabout need at least three streets.
 
-Every type can also have lights. Tick **Traffic lights** under the types, or press **Lights** on the map. The lights stay when you choose another type. You can give a light to only some of the streets, and the others then give way. See [Traffic lights](Traffic-lights).
+Every type except **No junction** can also have lights. Tick **Traffic lights** under the types, or press **Lights** on the map. The lights stay when you choose another type. You can give a light to only some of the streets, and the others then give way. See [Traffic lights](Traffic-lights).
 
 Not sure which to choose? **Try every type here** tests them all with the same traffic and puts the best one first. Press **Use** to put one in your plan.
 

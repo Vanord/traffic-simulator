@@ -68,6 +68,14 @@ A traffic simulator that runs in the browser.
 - When everybody waits for the next one, whoever has waited longest starts after `KNOT` seconds.
 - Check: `node tests/first.js data/london.json data/paris.json`.
 
+## No junction
+
+- `plan.nodes[id].control = 'free'` takes a junction away. `Network.openLanes` gives every lane its way on, side by side, so that no way crosses another. Turns that would cross are closed. Where that is impossible the network has an error and `check` refuses the plan. Own lines, arrows, signs and lights don't count there, and the page removes them when somebody chooses this type.
+- `node.open` holds the result. On such a node nobody waits for space behind it (`free` in `Sim._ask`). Where two lanes become one, or two long vehicles would touch, they still let each other pass.
+- Junctions of every type that are not lit get a part of this by themselves. `Network.lonely` also counts a lane that leads on into the same lane (`ownLane`) as free when the lane beside it has one of its own, even though drivers may change lanes there. When the queue reaches the junction, drivers stay in their lane. Whoever must change lanes is let in after `PATIENCE` seconds.
+- `Network._keepApart` bends turns sooner or later at junctions where no ways cross, so that they don't swing out towards the lanes beside them. Two buses then fit next to each other.
+- Check: `node tests/open-road.js data/london.json`.
+
 ## Lights
 
 - Lights go through steps. In a plan: `nodes[id].stages = [{<road>: 7 or [<road>, …]}]` says who has green in each step: 7 for everybody from that street, a list for those on the way to these streets. `greens` has the seconds. A street that is in no step has no light and gives way to the others. An empty step stops everybody who has a light.
