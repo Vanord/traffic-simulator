@@ -21,6 +21,7 @@ Finished changes that are not on the website yet.
 - **The car parks of an imported map work straight away.** Cars park there as part of the usual traffic. Click a sign to see how full it is and to change its type and its places. There is no button to press first, and they don't count as areas. ([#40](https://github.com/Vanord/traffic-simulator/pull/40))
 - A map can have 100 areas of your own, up from 20. ([#40](https://github.com/Vanord/traffic-simulator/pull/40))
 - **No more needless stops at a give way.** Vehicles drive on when nobody can get in their way, for example when the other street only turns into a lane of its own. Before, they also waited for long vehicles in the lane beside them, and for a queue that they would not have blocked. ([#36](https://github.com/Vanord/traffic-simulator/pull/36))
+- **Vehicles no longer block each other where a street gets more lanes**, for example just before a roundabout. Before, a vehicle on its way to a free lane could stop behind the end of a queue in the lane beside it, and everybody coming the other way waited for it. ([#42](https://github.com/Vanord/traffic-simulator/pull/42))
 - The give way line is now drawn only across the lanes that really have to give way. ([#36](https://github.com/Vanord/traffic-simulator/pull/36))
 
 ### Good to know
